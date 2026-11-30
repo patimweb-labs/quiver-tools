@@ -8,6 +8,14 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.3.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.2.1...v0.3.0) (2026-11-30)
+
+
+### Neu
+
+* Release mit PROGRAMME.json ([9cc890a](https://github.com/patimweb-labs/quiver-tools/commit/9cc890a7e3c79f8374484711b8067b2cf8485113))
+* Release mit PROGRAMME.json (alle Programme aller Systeme mit Prüfsumme) ([eee60e3](https://github.com/patimweb-labs/quiver-tools/commit/eee60e3fb51826e39250a86a3bb1843631ae8eac))
+
 ## [0.2.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.2.0...v0.2.1) (2026-11-26)
 
 

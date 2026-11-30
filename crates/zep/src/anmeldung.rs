@@ -850,7 +850,10 @@ impl Anmeldung {
 /// Das Gerüst einer unbekannten Seite ablegen (nur für den User lesbar).
 fn geruest_ablegen(ordner: &std::path::Path, geruest: &str) -> std::io::Result<std::path::PathBuf> {
     std::fs::create_dir_all(ordner)?;
-    let pfad = ordner.join(crate::werkzeug::LETZTE_SEITE);
+    let pfad = quiver_tools_kern::umzug::pfad(
+        &ordner.join(crate::werkzeug::LETZTE_SEITE_ALT),
+        &ordner.join(crate::werkzeug::LETZTE_SEITE),
+    );
     let mut optionen = std::fs::OpenOptions::new();
     optionen.write(true).create(true).truncate(true);
     #[cfg(unix)]

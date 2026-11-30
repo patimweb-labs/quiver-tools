@@ -160,12 +160,23 @@ impl Pfade {
         self.basis.as_deref().ok_or(PfadFehler::KeinDatenordner)
     }
 
+    /// Der Ordner der Schlüssel: `keys/`, wenn dort ein privater Schlüssel
+    /// liegt, sonst `schluessel/`, wenn dort einer liegt. Eine leere neue
+    /// Mappe (etwa nach einem gescheiterten Umzug) zählt nicht.
+    pub fn schluesselordner(&self) -> Result<PathBuf, PfadFehler> {
+        let basis = self.basis()?;
+        Ok(quiver_tools_kern::umzug::ordner_mit(
+            &basis.join(SCHLUESSEL_ALT),
+            &basis.join(SCHLUESSEL),
+            hat_privaten_schluessel,
+        ))
+    }
+
     /// Der private Schlüssel einer Verbindung: `<name>_ed25519` – mit dem
     /// Vertrag „Schlüssel vom Client“ als `<name>_ed25519.enc`.
     pub fn schluessel(&self, name: &str) -> Result<PathBuf, PfadFehler> {
         Ok(self
-            .basis()?
-            .join(SCHLUESSEL)
+            .schluesselordner()?
             .join(format!("{name}_ed25519{}", self.schutz.endung())))
     }
 
@@ -175,8 +186,7 @@ impl Pfade {
     /// (und damit unteilbar) statt eines Kopierens.
     pub fn vorlaeufig(&self, name: &str) -> Result<PathBuf, PfadFehler> {
         Ok(self
-            .basis()?
-            .join(SCHLUESSEL)
+            .schluesselordner()?
             .join(format!("{name}_ed25519.neu{}", self.schutz.endung())))
     }
 
@@ -196,27 +206,28 @@ impl Pfade {
     }
 
     /// Den Ordner der Schlüssel von `schluessel` auf `keys` umbenennen
-    /// (einmalig, direkt nach dem Start).
+    /// (beim Start).
     ///
-    /// Liegt schon etwas unter dem neuen Namen, gewinnt das Neue; der alte
-    /// Ordner bleibt als `schluessel.old-<zeit>` daneben liegen. Ein Fehler
-    /// hält den Start nicht auf – dann wird unter dem neuen Namen weiter
-    /// gearbeitet und der alte Ordner bleibt unangetastet.
+    /// Liegt schon etwas unter dem neuen Namen, wird nichts verschoben, nur
+    /// gewarnt; [`Pfade::schluesselordner`] entscheidet bei jedem Zugriff, was
+    /// brauchbar ist. Ein Fehler hält den Start nicht auf – dann wird mit dem
+    /// alten Ordner weitergearbeitet, und der nächste Start versucht es erneut.
     pub fn namens_umzug(&self) {
         let Ok(basis) = self.basis() else {
             return;
         };
-        match quiver_tools_kern::umzug::ordner(&basis.join(SCHLUESSEL_ALT), &basis.join(SCHLUESSEL))
-        {
+        match quiver_tools_kern::umzug::ordner_umbenennen(
+            &basis.join(SCHLUESSEL_ALT),
+            &basis.join(SCHLUESSEL),
+        ) {
             Ok(quiver_tools_kern::umzug::Umzug::Nichts) => {}
             Ok(quiver_tools_kern::umzug::Umzug::Umbenannt) => {
                 tracing::info!("{} heißt jetzt {}", SCHLUESSEL_ALT, SCHLUESSEL);
             }
-            Ok(quiver_tools_kern::umzug::Umzug::Beiseite(pfad)) => tracing::info!(
-                "{} lag schon vor; {} liegt jetzt als {} daneben.",
-                SCHLUESSEL,
+            Ok(quiver_tools_kern::umzug::Umzug::Beide) => tracing::info!(
+                "{} und {} liegen beide vor; es bleibt bei dem, was der Auflöser liefert.",
                 SCHLUESSEL_ALT,
-                pfad.display()
+                SCHLUESSEL
             ),
             Err(fehler) => {
                 tracing::warn!("Der Schlüsselordner ließ sich nicht umbenennen: {fehler}")
@@ -224,9 +235,9 @@ impl Pfade {
         }
     }
 
-    /// Legt `<basis>/keys` mit Rechten 0700 an.
+    /// Legt den aktuellen Schlüsselordner mit Rechten 0700 an.
     pub fn anlegen(&self) -> Result<(), PfadFehler> {
-        let ordner = self.basis()?.join(SCHLUESSEL);
+        let ordner = self.schluesselordner()?;
         ordner_anlegen(&ordner)
     }
 
@@ -252,7 +263,9 @@ impl Pfade {
             return Ok(false);
         }
         // Am neuen Ort liegt schon etwas: nichts überschreiben.
-        let neu_schluessel = neu_basis.join(SCHLUESSEL);
+        let neu_schluessel = self
+            .schluesselordner()
+            .map_err(|fehler| fehler.to_string())?;
         if neu_schluessel
             .read_dir()
             .map(|eintraege| eintraege.flatten().next().is_some())
@@ -342,6 +355,20 @@ impl Pfade {
             }
         }
     }
+}
+
+/// Liegt im Ordner mindestens ein privater Schlüssel? Mit Vertrag ist das
+/// eine `*.enc`; ohne Vertrag eine offene Datei, die nicht `.pub` ist. Eine
+/// leere Mappe oder eine Mappe voller `.pub` zählt nicht.
+fn hat_privaten_schluessel(ordner: &Path) -> bool {
+    let Ok(eintraege) = std::fs::read_dir(ordner) else {
+        return false;
+    };
+    eintraege.flatten().any(|eintrag| {
+        let name = eintrag.file_name();
+        let name = name.to_string_lossy();
+        eintrag.path().is_file() && !name.starts_with('.') && !name.ends_with(".pub")
+    })
 }
 
 /// Eine Datei übernehmen: Klartext kopieren oder (private Schlüssel)
@@ -658,5 +685,72 @@ mod tests {
         }
         assert!(basis.starts_with(std::env::temp_dir()), "{basis:?}");
         assert!(pfade.heim.is_none(), "im Test kein Home: {pfade:?}");
+    }
+    /// Liegt der neue Ordner leer da und der alte voll, gelten die alten
+    /// Schlüssel; nichts wird beiseitegelegt.
+    #[test]
+    fn ein_leerer_neuer_schluesselordner_laesst_die_alten_gelten() {
+        let temp = tempfile::tempdir().unwrap();
+        let basis = temp.path().join("ssh");
+        let alt = basis.join(SCHLUESSEL_ALT);
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("web-01_ed25519.enc"), b"x").unwrap();
+        std::fs::create_dir_all(basis.join(SCHLUESSEL)).unwrap();
+
+        let pfade = Pfade::mit_schutz(&basis, None, verschluesselt());
+        pfade.namens_umzug();
+
+        let datei = pfade.schluessel("web-01").unwrap();
+        assert_eq!(datei.parent(), Some(alt.as_path()), "{datei:?}");
+        assert_eq!(std::fs::read(&datei).unwrap(), b"x");
+        assert!(alt.exists(), "der alte Ordner ist weg");
+        assert!(basis.join(SCHLUESSEL).is_dir());
+        assert!(
+            std::fs::read_dir(&basis)
+                .unwrap()
+                .flatten()
+                .all(|eintrag| !eintrag.file_name().to_string_lossy().contains(".old-")),
+            "es wurde etwas beiseitegelegt"
+        );
+    }
+
+    /// Scheitert das Umbenennen des Schlüsselordners, bleibt der alte lesbar
+    /// und beschreibbar; der nächste Start holt den Umzug nach.
+    #[cfg(unix)]
+    #[test]
+    fn ein_gescheiterter_schluessel_umzug_bleibt_nutzbar_und_wird_nachgeholt() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().unwrap();
+        let basis = temp.path().join("ssh");
+        let alt = basis.join(SCHLUESSEL_ALT);
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("web-01_ed25519.enc"), b"x").unwrap();
+
+        let rechte = std::fs::metadata(&basis).unwrap().permissions();
+        std::fs::set_permissions(&basis, std::fs::Permissions::from_mode(0o500)).unwrap();
+
+        let pfade = Pfade::mit_schutz(&basis, None, verschluesselt());
+        pfade.namens_umzug();
+        let datei = pfade.schluessel("web-01").unwrap();
+        assert_eq!(datei.parent(), Some(alt.as_path()), "{datei:?}");
+        assert_eq!(std::fs::read(&datei).unwrap(), b"x");
+        let neuer = pfade.schluessel("web-02").unwrap();
+        datei_schreiben(&neuer, "y").unwrap();
+        assert!(neuer.starts_with(&alt), "{neuer:?}");
+        assert!(
+            !basis.join(SCHLUESSEL).exists(),
+            "es entstand ein leerer Ordner"
+        );
+
+        std::fs::set_permissions(&basis, rechte).unwrap();
+
+        let nochmal = Pfade::mit_schutz(&basis, None, verschluesselt());
+        nochmal.namens_umzug();
+        let neu = basis.join(SCHLUESSEL);
+        assert!(neu.is_dir(), "der Umzug wurde nicht nachgeholt");
+        assert!(!alt.exists());
+        assert_eq!(std::fs::read(neu.join("web-01_ed25519.enc")).unwrap(), b"x");
+        assert_eq!(std::fs::read(neu.join("web-02_ed25519.enc")).unwrap(), b"y");
     }
 }

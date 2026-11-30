@@ -63,7 +63,6 @@ impl DateiTresor {
                 grund.start_text(),
             ),
             Vertrag::NichtGesetzt => {
-                ordner_umbenennen();
                 let tresor = DateiTresor::im_ordner(zustandsordner());
                 for meldung in tresor.namens_umzug() {
                     tracing::info!("{meldung}");
@@ -92,28 +91,6 @@ const VAULT_ALT: &str = "tresor";
 #[cfg(not(test))]
 fn alter_ort() -> Option<PathBuf> {
     dirs::data_dir().map(|ordner| ordner.join("quiver-m365").join(VAULT_ALT))
-}
-
-/// Den eigenen Ordner von `quiver-m365/tresor` auf `quiver-m365/vault`
-/// umbenennen; liegt schon etwas am neuen Ort, gewinnt das Neue und der alte
-/// Ordner bleibt als `tresor.old-<zeit>` daneben liegen.
-#[cfg(not(test))]
-fn ordner_umbenennen() {
-    let Some(basis) = dirs::data_dir() else {
-        return;
-    };
-    let basis = basis.join("quiver-m365");
-    match quiver_tools_kern::umzug::ordner(&basis.join(VAULT_ALT), &basis.join(VAULT)) {
-        Ok(quiver_tools_kern::umzug::Umzug::Nichts) => {}
-        Ok(quiver_tools_kern::umzug::Umzug::Umbenannt) => {
-            tracing::info!("quiver-m365/tresor heißt jetzt quiver-m365/vault.")
-        }
-        Ok(quiver_tools_kern::umzug::Umzug::Beiseite(pfad)) => tracing::info!(
-            "quiver-m365/vault lag schon vor; quiver-m365/tresor liegt jetzt als {} daneben.",
-            pfad.display()
-        ),
-        Err(fehler) => tracing::warn!("Der Tresor-Ordner ließ sich nicht umbenennen: {fehler}"),
-    }
 }
 
 /// Der Ordner des Standard-Tresors.

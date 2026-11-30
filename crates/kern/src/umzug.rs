@@ -9,10 +9,21 @@
 //! gelöscht, solange nicht feststeht, dass am neuen Ort alles liegt (das prüft
 //! der Aufrufer, etwa beim Tresor über Zurücklesen und Vergleichen).
 //!
-//! Eine Regel für alle Fälle: liegt der alte und der neue Name vor, **gewinnt
-//! der neue**. Der alte wird dann nicht gelöscht, sondern als
-//! `<name>.old-<zeit>` daneben gelegt – so lässt sich jede Umstellung
-//! nachvollziehen und von Hand zurücknehmen.
+//! Ein Umzug kann scheitern: unter Windows hält ein Virenscanner oder eine
+//! Sicherung die Datei kurz offen, und `rename` schlägt fehl. Danach einfach
+//! unter dem neuen Namen weiterzuschreiben würde einen **leeren** Tresor
+//! anlegen; der alte, volle Ort bliebe liegen und beim nächsten Start würde
+//! „neu gewinnt, alt beiseite“ die Anmeldung kosten. Darum entscheidet hier
+//! nicht der Name, sondern der Inhalt: [`pfad`], [`ordner`] und [`tresor`]
+//! liefern den Namen, der tatsächlich brauchbar ist, und jeder Zugriff fragt
+//! neu. Scheitert der Umzug, wird weiter mit dem alten, vollen Ort gearbeitet –
+//! beim nächsten Start wird er erneut versucht.
+//!
+//! Liegen beide Namen vor, wird **nichts** beiseitegelegt, nur gewarnt. Eine
+//! überflüssige Datei ist besser als ein unzugängliches Geheimnis: der Auflöser
+//! nimmt das Brauchbare, und was daneben liegen bleibt, lässt sich jederzeit
+//! von Hand ansehen oder löschen. `<name>.old-<zeit>` entsteht nur noch dort,
+//! wo ein Aufrufer es ausdrücklich verlangt (Alt-Orte von vor 0.4.0).
 //!
 //! Die Zeit im Namen ist UTC und plattformneutral (`20260131T120000Z`); es gibt
 //! keinen Sonderfall je Betriebssystem.
@@ -27,8 +38,9 @@ pub enum Umzug {
     Nichts,
     /// Der alte Name ist jetzt der neue.
     Umbenannt,
-    /// Beides lag vor: der neue Name gewinnt, der alte liegt jetzt hier.
-    Beiseite(PathBuf),
+    /// Beides liegt vor: nichts wird angefasst. Welcher Name gilt, sagt der
+    /// Auflöser ([`pfad`], [`ordner`], [`tresor`]).
+    Beide,
 }
 
 /// Einen alten Dateinamen in `ordner` auf den neuen umbenennen.
@@ -39,19 +51,97 @@ pub fn datei(ordner: &Path, alt: &str, neu: &str) -> std::io::Result<Umzug> {
     verschieben(&ordner.join(alt), &ordner.join(neu))
 }
 
-/// Einen alten Ordnernamen auf den neuen umbenennen (gleiche Regel).
-pub fn ordner(alt: &Path, neu: &Path) -> std::io::Result<Umzug> {
+/// Einen alten Ordnernamen auf den neuen umbenennen.
+pub fn ordner_umbenennen(alt: &Path, neu: &Path) -> std::io::Result<Umzug> {
     if alt == neu {
         return Ok(Umzug::Nichts);
     }
     verschieben(alt, neu)
 }
 
+/// Der Pfad, den ein umbenannter Dateiname meint.
+///
+/// Brauchbar heißt: vorhanden **und** nicht leer. Der neue Name gilt, wenn er
+/// brauchbar ist; sonst der alte, wenn er brauchbar ist; sonst der vorhandene
+/// Name; fehlt beides, der neue.
+pub fn pfad(alt: &Path, neu: &Path) -> PathBuf {
+    aufloesen(alt, neu, &datei_brauchbar)
+}
+
+/// Der Ordner, den ein umbenannter Ordnername meint.
+///
+/// Brauchbar heißt: vorhanden **und** mindestens ein Eintrag darin.
+pub fn ordner(alt: &Path, neu: &Path) -> PathBuf {
+    aufloesen(alt, neu, &ordner_brauchbar)
+}
+
+/// Wie [`ordner`], aber mit eigener Prüfung – etwa für die SSH-Schlüssel, wo
+/// mindestens ein privater Schlüssel (`*.enc`) zählen muss.
+pub fn ordner_mit<F>(alt: &Path, neu: &Path, brauchbar: F) -> PathBuf
+where
+    F: Fn(&Path) -> bool,
+{
+    aufloesen(alt, neu, &brauchbar)
+}
+
+/// Der Name der Tresor-Datei im neuen und im alten Wortlaut.
+pub const TRESOR_DATEI: &str = "vault.json";
+/// Der bisherige Name derselben Datei.
+pub const TRESOR_DATEI_ALT: &str = "tresor.json";
+
+/// Der Tresor-Ordner, den ein umbenannter Ordnername meint.
+///
+/// Hier zählt nur eine **nicht leere Tresor-Datei** – eine Sperrdatei allein
+/// ist kein Tresor. Sonst würde ein halb angelegter neuer Ordner
+/// (`vault.lock` ohne Werte) den vollen alten verdrängen.
+pub fn tresor(alt: &Path, neu: &Path) -> PathBuf {
+    aufloesen(alt, neu, &|ordner| {
+        [TRESOR_DATEI, TRESOR_DATEI_ALT]
+            .iter()
+            .any(|name| datei_brauchbar(&ordner.join(name)))
+    })
+}
+
+/// Die eine Regel hinter allen Auflösern.
+fn aufloesen(alt: &Path, neu: &Path, brauchbar: &dyn Fn(&Path) -> bool) -> PathBuf {
+    if alt == neu {
+        return neu.to_path_buf();
+    }
+    if brauchbar(neu) {
+        return neu.to_path_buf();
+    }
+    if brauchbar(alt) {
+        return alt.to_path_buf();
+    }
+    // Beides unbrauchbar: der vorhandene Name bleibt, sonst der neue.
+    if neu.exists() || !alt.exists() {
+        neu.to_path_buf()
+    } else {
+        alt.to_path_buf()
+    }
+}
+
+/// Eine Datei zählt, wenn sie vorhanden und nicht leer ist.
+fn datei_brauchbar(pfad: &Path) -> bool {
+    std::fs::metadata(pfad)
+        .map(|daten| daten.is_file() && daten.len() > 0)
+        .unwrap_or(false)
+}
+
+/// Ein Ordner zählt, wenn er vorhanden und nicht leer ist.
+fn ordner_brauchbar(pfad: &Path) -> bool {
+    std::fs::read_dir(pfad)
+        .map(|mut eintraege| eintraege.next().is_some())
+        .unwrap_or(false)
+}
+
 /// Alte Namen durch neue ersetzen, alle in einem Ordner; Fehler sind eine
 /// Warnung und halten den Start nicht auf (die Dateien lassen sich neu
 /// erzeugen, ein Start mit dem alten Namen ist schlimmer als eine Warnung).
 ///
-/// Gibt die Meldungen zurück; der Aufrufer schreibt sie ins Log.
+/// Liegen beide Namen vor, wird nichts verschoben; der Auflöser entscheidet
+/// beim nächsten Zugriff. Gibt die Meldungen zurück; der Aufrufer schreibt sie
+/// ins Log.
 pub fn dateien_umbenennen(ordner: &Path, paare: &[(&str, &str)]) -> Vec<String> {
     let mut meldungen = Vec::new();
     for (alt, neu) in paare {
@@ -60,10 +150,9 @@ pub fn dateien_umbenennen(ordner: &Path, paare: &[(&str, &str)]) -> Vec<String> 
             Ok(Umzug::Umbenannt) => {
                 meldungen.push(format!("{alt} heißt jetzt {neu}."));
             }
-            Ok(Umzug::Beiseite(pfad)) => {
+            Ok(Umzug::Beide) => {
                 meldungen.push(format!(
-                    "{neu} lag schon vor; {alt} liegt jetzt als {} daneben.",
-                    pfad.display()
+                    "{alt} und {neu} liegen beide vor; es bleibt bei dem, was der Auflöser liefert."
                 ));
             }
             Err(fehler) => {
@@ -89,16 +178,15 @@ fn beiseite_zu(pfad: &Path, zeit: &str) -> PathBuf {
     pfad.with_file_name(name)
 }
 
-/// `von` nach `nach`: gibt es `nach` schon, wandert `von` als
-/// `<von>.old-<zeit>` beiseite und `nach` bleibt, wie es ist.
+/// `von` nach `nach`: gibt es `nach` schon, wird nichts verschoben. Ein
+/// fehlgeschlagenes Umbenennen wird gemeldet; der Aufrufer arbeitet mit dem
+/// Namen weiter, den der Auflöser liefert.
 fn verschieben(von: &Path, nach: &Path) -> std::io::Result<Umzug> {
     if !vorhanden(von) {
         return Ok(Umzug::Nichts);
     }
     if vorhanden(nach) {
-        let ziel = beiseite_name(von);
-        std::fs::rename(von, &ziel)?;
-        return Ok(Umzug::Beiseite(ziel));
+        return Ok(Umzug::Beide);
     }
     match std::fs::rename(von, nach) {
         Ok(()) => Ok(Umzug::Umbenannt),
@@ -230,30 +318,33 @@ mod tests {
         );
     }
 
-    /// Beides liegt vor: der neue Name gewinnt, der alte bleibt als
-    /// `<name>.old-<zeit>` erhalten – nichts wird gelöscht.
+    /// Beides liegt vor: nichts wird verschoben, der Auflöser nimmt den
+    /// brauchbaren Namen. Eine überflüssige Datei ist besser als ein
+    /// unzugängliches Geheimnis.
     #[test]
-    fn bei_beiden_gewinnt_das_neue_und_das_alte_bleibt_liegen() {
+    fn bei_beiden_wird_nichts_beiseitegelegt() {
         let ordner = tempfile::tempdir().unwrap();
         std::fs::write(ordner.path().join("tresor.json"), b"alt").unwrap();
         std::fs::write(ordner.path().join("vault.json"), b"neu").unwrap();
-        let Umzug::Beiseite(pfad) = datei(ordner.path(), "tresor.json", "vault.json").unwrap()
-        else {
-            panic!("das Alte muss beiseite liegen");
-        };
-        assert!(pfad.exists());
-        assert_eq!(std::fs::read(&pfad).unwrap(), b"alt");
-        assert!(pfad
-            .file_name()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .starts_with("tresor.json.old-"));
+        assert_eq!(
+            datei(ordner.path(), "tresor.json", "vault.json").unwrap(),
+            Umzug::Beide
+        );
         assert_eq!(
             std::fs::read(ordner.path().join("vault.json")).unwrap(),
             b"neu"
         );
-        assert!(!ordner.path().join("tresor.json").exists());
+        assert_eq!(
+            std::fs::read(ordner.path().join("tresor.json")).unwrap(),
+            b"alt"
+        );
+        assert!(
+            std::fs::read_dir(ordner.path())
+                .unwrap()
+                .flatten()
+                .all(|eintrag| !eintrag.file_name().to_string_lossy().contains(".old-")),
+            "es wurde etwas beiseitegelegt"
+        );
     }
 
     #[test]
@@ -263,22 +354,77 @@ mod tests {
         let neu = ordner.path().join("keys");
         std::fs::create_dir_all(&alt).unwrap();
         std::fs::write(alt.join("web-01_ed25519.enc"), b"x").unwrap();
-        assert_eq!(ordner_umbenennen(&alt, &neu), Umzug::Umbenannt);
+        assert_eq!(ordner_umbenennen(&alt, &neu).unwrap(), Umzug::Umbenannt);
         assert!(neu.join("web-01_ed25519.enc").exists());
 
         std::fs::create_dir_all(&alt).unwrap();
         std::fs::write(alt.join("db-02_ed25519.enc"), b"y").unwrap();
-        let Umzug::Beiseite(pfad) = ordner_umbenennen(&alt, &neu) else {
-            panic!("der alte Ordner muss beiseite liegen");
-        };
-        assert!(pfad.is_dir());
-        assert!(pfad.join("db-02_ed25519.enc").exists());
+        assert_eq!(ordner_umbenennen(&alt, &neu).unwrap(), Umzug::Beide);
+        assert!(alt.join("db-02_ed25519.enc").exists());
         assert!(neu.join("web-01_ed25519.enc").exists());
-        assert!(!alt.exists());
     }
 
-    fn ordner_umbenennen(alt: &Path, neu: &Path) -> Umzug {
-        ordner(alt, neu).unwrap()
+    #[test]
+    fn der_aufloeser_nimmt_das_brauchbare_neue() {
+        let ordner = tempfile::tempdir().unwrap();
+        let alt = ordner.path().join("tresor.json");
+        let neu = ordner.path().join("vault.json");
+        std::fs::write(&alt, b"alt").unwrap();
+        std::fs::write(&neu, b"neu").unwrap();
+        assert_eq!(pfad(&alt, &neu), neu);
+    }
+
+    #[test]
+    fn der_aufloeser_faellt_auf_das_alte_zurueck_wenn_das_neue_leer_ist() {
+        let ordner = tempfile::tempdir().unwrap();
+        let alt = ordner.path().join("tresor.json");
+        let neu = ordner.path().join("vault.json");
+        std::fs::write(&alt, b"alt").unwrap();
+        std::fs::write(&neu, b"").unwrap();
+        assert_eq!(pfad(&alt, &neu), alt);
+
+        // Auch ein fehlender neuer Name fällt auf das Alte zurück.
+        std::fs::remove_file(&neu).unwrap();
+        assert_eq!(pfad(&alt, &neu), alt);
+    }
+
+    #[test]
+    fn der_tresor_aufloeser_ignoriert_eine_sperrdatei_allein() {
+        let ordner = tempfile::tempdir().unwrap();
+        let alt = ordner.path().join("tresor");
+        let neu = ordner.path().join("vault");
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("vault.json"), b"werte").unwrap();
+        std::fs::create_dir_all(&neu).unwrap();
+        std::fs::write(neu.join("vault.lock"), b"").unwrap();
+
+        assert_eq!(tresor(&alt, &neu), alt, "die Sperre allein zählt nicht");
+    }
+
+    #[test]
+    fn der_ordner_aufloeser_nimmt_den_nicht_leeren_ordner() {
+        let temp = tempfile::tempdir().unwrap();
+        let alt = temp.path().join("schluessel");
+        let neu = temp.path().join("keys");
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("web-01_ed25519.enc"), b"x").unwrap();
+        std::fs::create_dir_all(&neu).unwrap();
+        assert_eq!(ordner(&alt, &neu), alt);
+
+        std::fs::write(neu.join("db-02_ed25519.enc"), b"y").unwrap();
+        assert_eq!(ordner(&alt, &neu), neu);
+    }
+
+    #[test]
+    fn ohne_beide_namen_gilt_der_neue() {
+        let ordner = tempfile::tempdir().unwrap();
+        let alt = ordner.path().join("tresor.json");
+        let neu = ordner.path().join("vault.json");
+        assert_eq!(pfad(&alt, &neu), neu);
+
+        // Der alte Name ist da, aber unbrauchbar: der vorhandene gilt.
+        std::fs::write(&alt, b"").unwrap();
+        assert_eq!(pfad(&alt, &neu), alt);
     }
 
     #[test]

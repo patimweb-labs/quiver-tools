@@ -103,7 +103,7 @@ pub struct Eintrag {
     pub felder: Vec<Feld>,
     /// Mehrere gleichartige Zugänge (`Werkzeug::mehrfach`), im Format von
     /// `quiver_domain::Mehrfach`. Dann ist `felder` leer und `laufzeit` hat
-    /// keine `umgebung`: die Werte kommen als JSON in `QUIVER_ZUGAENGE`.
+    /// keine `umgebung`: die Werte kommen als JSON in `QUIVER_ACCESS`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mehrfach: Option<Mehrfach>,
 }

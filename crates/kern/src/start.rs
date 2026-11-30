@@ -141,7 +141,7 @@ fn hilfe(name: &str, titel: &str, mehrfach: bool) -> String {
     let angaben = if mehrfach {
         format!(
             "Die Verbindungen legt der User im quiver-Fenster unter Tools → {titel} an;\n\
-             quiver übergibt sie als JSON in QUIVER_ZUGAENGE. Geheimnisse liegen in\n\
+             quiver übergibt sie als JSON in QUIVER_ACCESS. Geheimnisse liegen in\n\
              der Tresor-Datei von quiver und erreichen nie einen Agenten."
         )
     } else {
@@ -205,7 +205,7 @@ where
 /// der Zugang, nennt die Ausgabe die fehlenden Umgebungsvariablen – aber nie
 /// einen Wert.
 async fn testen<W: Werkzeug>(werkzeug: W) -> ExitCode {
-    // Mehrere Zugänge: die Liste liest das Werkzeug selbst (QUIVER_ZUGAENGE);
+    // Mehrere Zugänge: die Liste liest das Werkzeug selbst (QUIVER_ACCESS);
     // ein einzelnes Profil gibt es dafür nicht.
     if werkzeug.mehrfach().is_some() {
         return match werkzeug.testen(&Profil::leer()).await {

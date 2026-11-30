@@ -9,7 +9,7 @@
 //! beim Start **alle** als JSON in [`UMGEBUNG`]:
 //!
 //! ```text
-//! [{"name":"web-01","werte":{"host":"…","port":"22","benutzer":"…"}}]
+//! [{"name":"web-01","werte":{"host":"…","port":"22","user":"…"}}]
 //! ```
 //!
 //! Dieses Modul liest diese Liste. Es kennt weder quiver noch dessen
@@ -22,7 +22,11 @@ use serde::Deserialize;
 
 /// Name der Umgebungsvariable, in der quiver alle Zugänge übergibt
 /// (`quiver_domain::MEHRFACH_UMGEBUNG`).
-pub const UMGEBUNG: &str = "QUIVER_ZUGAENGE";
+pub const UMGEBUNG: &str = "QUIVER_ACCESS";
+
+/// Der bisherige Name derselben Variablen; ein älterer quiver-Client setzt ihn
+/// weiterhin. Er gilt nur, solange [`UMGEBUNG`] fehlt oder leer ist.
+pub const UMGEBUNG_ALT: &str = "QUIVER_ZUGAENGE";
 
 /// Ein Zugang aus der Liste, so wie quiver ihn übergibt.
 #[derive(Clone, PartialEq, Eq, Deserialize)]
@@ -46,9 +50,13 @@ impl std::fmt::Debug for Zugang {
 
 impl Zugang {
     /// Der Wert eines Feldes; leer oder nur Leerraum zählt als fehlend.
+    ///
+    /// Ein älterer Client kann das Feld noch unter seinem deutschen Namen
+    /// schicken; [`crate::umgebung::feld_alter_name`] nennt ihn.
     pub fn wert(&self, feld: &str) -> Option<&str> {
         self.werte
             .get(feld)
+            .or_else(|| crate::umgebung::feld_alter_name(feld).and_then(|alt| self.werte.get(alt)))
             .map(|wert| wert.trim())
             .filter(|wert| !wert.is_empty())
     }
@@ -58,15 +66,16 @@ impl Zugang {
 /// die Umgebungsvariable kann Geheimnisse enthalten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ZugaengeFehler {
-    /// `QUIVER_ZUGAENGE` ist gesetzt, aber kein gültiges JSON.
-    #[error("Die Zugänge in QUIVER_ZUGAENGE sind kein gültiges JSON.")]
+    /// `QUIVER_ACCESS` ist gesetzt, aber kein gültiges JSON.
+    #[error("Die Zugänge in QUIVER_ACCESS sind kein gültiges JSON.")]
     Kaputt,
 }
 
 /// Alle Zugänge aus der echten Umgebung des Prozesses.
 ///
 /// Fehlt die Variable (oder ist sie leer), gibt es keine Zugänge. Kaputtes
-/// JSON ist ein Fehler ohne Inhalt.
+/// JSON ist ein Fehler ohne Inhalt. Der alte Variablenname gilt weiter, bis
+/// der Client den neuen setzt.
 pub fn zugaenge() -> Result<Vec<Zugang>, ZugaengeFehler> {
     mit_umgebung(|name| std::env::var(name).ok())
 }
@@ -74,12 +83,13 @@ pub fn zugaenge() -> Result<Vec<Zugang>, ZugaengeFehler> {
 /// Alle Zugänge aus einer beliebigen Quelle (Tests, Sonderfälle).
 ///
 /// `lesen` bekommt den Namen der Umgebungsvariablen ([`UMGEBUNG`]) und liefert
-/// ihren Wert, falls gesetzt.
+/// ihren Wert, falls gesetzt. Wird nur der alte Name gesetzt, zählt er.
 pub fn mit_umgebung<F>(lesen: F) -> Result<Vec<Zugang>, ZugaengeFehler>
 where
     F: Fn(&str) -> Option<String>,
 {
-    let Some(roh) = lesen(UMGEBUNG) else {
+    let roh = crate::umgebung::mit_rueckfall(&lesen, UMGEBUNG, UMGEBUNG_ALT);
+    let Some(roh) = roh else {
         return Ok(Vec::new());
     };
     if roh.trim().is_empty() {
@@ -94,7 +104,10 @@ mod tests {
 
     fn aus(roh: Option<&str>) -> Result<Vec<Zugang>, ZugaengeFehler> {
         mit_umgebung(|name| {
-            assert_eq!(name, UMGEBUNG);
+            assert!(
+                name == UMGEBUNG || name == UMGEBUNG_ALT,
+                "unerwarteter Name {name}"
+            );
             roh.map(str::to_string)
         })
     }
@@ -103,6 +116,31 @@ mod tests {
     fn ohne_umgebung_gibt_es_keine_zugaenge() {
         assert_eq!(aus(None).unwrap(), Vec::new());
         assert_eq!(aus(Some("   ")).unwrap(), Vec::new());
+    }
+
+    /// Ein älterer quiver-Client setzt noch den deutschen Namen; die Liste
+    /// kommt trotzdem an. Setzt er beide, gewinnt der neue Name.
+    #[test]
+    fn der_alte_name_gilt_weiter_und_der_neue_gewinnt() {
+        assert_eq!(UMGEBUNG, "QUIVER_ACCESS");
+        assert_eq!(UMGEBUNG_ALT, "QUIVER_ZUGAENGE");
+        let alt = r#"[{"name":"nur-alt","werte":{}}]"#;
+        let neu = r#"[{"name":"nur-neu","werte":{}}]"#;
+        let aus_umgebung = |werte: &[(&str, &str)]| {
+            mit_umgebung(|name| {
+                werte
+                    .iter()
+                    .find(|(schluessel, _)| *schluessel == name)
+                    .map(|(_, wert)| (*wert).to_string())
+            })
+            .unwrap()
+        };
+        assert_eq!(aus_umgebung(&[(UMGEBUNG_ALT, alt)])[0].name, "nur-alt");
+        assert_eq!(aus_umgebung(&[(UMGEBUNG, neu)])[0].name, "nur-neu");
+        assert_eq!(
+            aus_umgebung(&[(UMGEBUNG, neu), (UMGEBUNG_ALT, alt)])[0].name,
+            "nur-neu"
+        );
     }
 
     #[test]

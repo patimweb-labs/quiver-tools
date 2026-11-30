@@ -119,22 +119,36 @@ pub fn profile_antwort(zugang: &Zugang) -> Result<CallToolResult, McpError> {
 pub const HARMLOSE_FELDER: &[&str] = &[
     // Adressen und Ziele
     "url",
-    "adresse",
+    "address",
     "host",
     "port",
     "imap_host",
     "imap_port",
-    "imap_sicherheit",
+    "imap_security",
     "smtp_host",
     "smtp_port",
-    "smtp_sicherheit",
+    "smtp_security",
     // Konto und System
     "name",
+    "user",
+    "client",
+    "language",
+    "project",
+    // Grenzen und Schalter
+    "only",
+    "write",
+    "folder",
+    "exchange_folder",
+    "verify_certificate",
+    "allow_insecure",
+    "ca_certificate",
+    // Die deutschen Namen aus 0.4.0 und früher: ein Zugang, den ein alter
+    // Client noch so schickt, soll im Profil nicht plötzlich fehlen.
+    "adresse",
     "benutzer",
     "mandant",
     "sprache",
     "projekt",
-    // Grenzen und Schalter
     "nur",
     "schreiben",
     "ordner",

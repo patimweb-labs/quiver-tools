@@ -22,7 +22,7 @@
 use rmcp::model::{CallToolResult, Tool};
 
 /// Feldname des Schalters „Schreiben erlauben“ im quiver-Fenster.
-pub const FELD_SCHREIBEN: &str = "schreiben";
+pub const FELD_SCHREIBEN: &str = "write";
 /// Beschriftung dieses Schalters.
 pub const TITEL_SCHREIBEN: &str = "Schreiben erlauben";
 

@@ -14,6 +14,13 @@ use quiver_zep::{starten, Zep, ZepServer};
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // Der Vertrag „Schlüssel vom Client“ gilt vor jedem Unterbefehl: hat quiver
+    // den Schlüssel angekündigt, muss er lesbar sein.
+    if let Err(fehler) = quiver_zep::vertrag_pruefen() {
+        eprintln!("quiver-zep: {}", fehler.start_text());
+        return ExitCode::FAILURE;
+    }
+
     if let Some(befehl) = befehle::aus_args(std::env::args().skip(1)) {
         return befehle::ausfuehren(befehl).await;
     }

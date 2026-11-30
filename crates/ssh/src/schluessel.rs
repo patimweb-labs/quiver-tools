@@ -8,12 +8,17 @@
 //! (Aufgabe 05). Bis dahin liegt er als `.neu` neben dem Ziel; scheitert etwas,
 //! werden die Dateien wieder entfernt. Der alte Schlüssel bleibt so lange
 //! unangetastet.
+//!
+//! Mit dem Vertrag „Schlüssel vom Client“ wird der private Teil verschlüsselt
+//! geschrieben und beim Gebrauch nur im Speicher entschlüsselt
+//! ([`crate::verschluesselt`]); der öffentliche Teil bleibt offen.
 
 use std::path::{Path, PathBuf};
 
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey, PublicKey};
 
 use crate::pfade::{self, PfadFehler};
+use crate::verschluesselt::Schutz;
 
 /// Ein erzeugtes Schlüsselpaar auf der Platte.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,8 +61,9 @@ pub enum SchluesselFehler {
 /// Erzeugt einen ed25519-Schlüssel und schreibt beide Dateien (0600).
 ///
 /// Der Kommentar landet als `quiver-ssh <name>` in der `.pub`-Zeile und damit
-/// in `authorized_keys`; so findet der User den Eintrag wieder.
-pub fn erzeugen(privat: &Path, kommentar: &str) -> Result<Paar, SchluesselFehler> {
+/// in `authorized_keys`; so findet der User den Eintrag wieder. `schutz`
+/// entscheidet, ob der private Teil verschlüsselt abgelegt wird.
+pub fn erzeugen(privat: &Path, kommentar: &str, schutz: &Schutz) -> Result<Paar, SchluesselFehler> {
     let mut schluessel = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519)
         .map_err(|fehler| SchluesselFehler::Erzeugen(privat.to_path_buf(), fehler.to_string()))?;
     schluessel.set_comment(kommentar);
@@ -66,7 +72,10 @@ pub fn erzeugen(privat: &Path, kommentar: &str) -> Result<Paar, SchluesselFehler
     let text = schluessel
         .to_openssh(LineEnding::LF)
         .map_err(|fehler| SchluesselFehler::Erzeugen(privat.to_path_buf(), fehler.to_string()))?;
-    pfade::datei_schreiben(privat, &text)?;
+    let abgelegt = schutz
+        .verpacken(&text)
+        .map_err(|fehler| SchluesselFehler::Erzeugen(privat.to_path_buf(), fehler.to_string()))?;
+    pfade::datei_schreiben(privat, &abgelegt)?;
 
     let zeile = zeile(&schluessel, kommentar)
         .map_err(|fehler| SchluesselFehler::Erzeugen(privat.to_path_buf(), fehler.to_string()))?;
@@ -80,9 +89,15 @@ pub fn erzeugen(privat: &Path, kommentar: &str) -> Result<Paar, SchluesselFehler
     })
 }
 
-/// Lädt einen privaten Schlüssel von der Platte.
-pub fn laden(privat: &Path) -> Result<PrivateKey, SchluesselFehler> {
-    russh::keys::load_secret_key(privat, None)
+/// Lädt einen privaten Schlüssel von der Platte – verschlüsselt nur mit dem
+/// passenden `schutz`, entschlüsselt im Speicher.
+pub fn laden(privat: &Path, schutz: &Schutz) -> Result<PrivateKey, SchluesselFehler> {
+    let roh = std::fs::read_to_string(privat)
+        .map_err(|fehler| SchluesselFehler::Lesen(privat.to_path_buf(), fehler.to_string()))?;
+    let klar = schutz
+        .auspacken(&roh)
+        .map_err(|fehler| SchluesselFehler::Lesen(privat.to_path_buf(), fehler.to_string()))?;
+    PrivateKey::from_openssh(&klar)
         .map_err(|fehler| SchluesselFehler::Lesen(privat.to_path_buf(), fehler.to_string()))
 }
 
@@ -158,7 +173,7 @@ mod tests {
     fn erzeugen_schreibt_beide_dateien_und_eine_zeile_mit_kommentar() {
         let temp = tempfile::tempdir().unwrap();
         let privat = temp.path().join("schluessel/web-01_ed25519");
-        let paar = erzeugen(&privat, "quiver-ssh web-01").unwrap();
+        let paar = erzeugen(&privat, "quiver-ssh web-01", &Schutz::Offen).unwrap();
 
         assert_eq!(paar.privat, privat);
         assert_eq!(paar.oeffentlich, pfade::oeffentlich(&privat));
@@ -173,12 +188,12 @@ mod tests {
         );
         assert_eq!(
             paar.fingerprint,
-            fingerprint(laden(&privat).unwrap().public_key())
+            fingerprint(laden(&privat, &Schutz::Offen).unwrap().public_key())
         );
         assert!(paar.fingerprint.starts_with("SHA256:"));
 
         // Der geladene Schlüssel passt zur Zeile.
-        let geladen = laden(&privat).unwrap();
+        let geladen = laden(&privat, &Schutz::Offen).unwrap();
         assert!(gleiches_material(
             &paar.zeile,
             &format!(
@@ -188,13 +203,41 @@ mod tests {
         ));
     }
 
+    /// Mit dem Vertrag liegt der private Teil verschlüsselt auf der Platte und
+    /// ist trotzdem mit demselben Schlüssel wieder lesbar.
+    fn client_schutz() -> Schutz {
+        Schutz::Verschluesselt(
+            quiver_tools_kern::schluessel::Schluessel::aus_hex(&"ab".repeat(32)).unwrap(),
+        )
+    }
+
+    #[test]
+    fn mit_vertrag_ist_der_private_schluessel_verschluesselt() {
+        let temp = tempfile::tempdir().unwrap();
+        let privat = temp.path().join("web-01_ed25519.enc");
+        let paar = erzeugen(&privat, "quiver-ssh web-01", &client_schutz()).unwrap();
+
+        let roh = std::fs::read_to_string(&privat).unwrap();
+        assert!(!roh.contains("PRIVATE KEY"), "Klartext auf der Platte");
+        assert!(crate::verschluesselt::ist_verpackt(&roh), "{roh}");
+        // Der öffentliche Teil bleibt offen und passt zum Schlüssel.
+        let oeffentlich = std::fs::read_to_string(&paar.oeffentlich).unwrap();
+        assert!(oeffentlich.starts_with("ssh-ed25519 "), "{oeffentlich}");
+
+        let geladen = laden(&privat, &client_schutz()).unwrap();
+        assert_eq!(fingerprint(geladen.public_key()), paar.fingerprint);
+
+        // Ohne den Schlüssel vom Client bleibt die Datei zu.
+        assert!(laden(&privat, &Schutz::Offen).is_err());
+    }
+
     #[test]
     fn uebernehmen_ersetzt_den_alten_schluessel_erst_jetzt() {
         let temp = tempfile::tempdir().unwrap();
         let alt = temp.path().join("a_ed25519");
-        let altes = erzeugen(&alt, "alt").unwrap();
+        let altes = erzeugen(&alt, "alt", &Schutz::Offen).unwrap();
         let vorlaeufig = temp.path().join("a_ed25519.neu");
-        let neues = erzeugen(&vorlaeufig, "neu").unwrap();
+        let neues = erzeugen(&vorlaeufig, "neu", &Schutz::Offen).unwrap();
 
         let uebernommen = uebernehmen(&neues, &alt).unwrap();
         assert_eq!(uebernommen.privat, alt);
@@ -212,7 +255,7 @@ mod tests {
     fn entfernen_raeumt_beide_dateien_weg() {
         let temp = tempfile::tempdir().unwrap();
         let privat = temp.path().join("x_ed25519");
-        let paar = erzeugen(&privat, "quiver-ssh x").unwrap();
+        let paar = erzeugen(&privat, "quiver-ssh x", &Schutz::Offen).unwrap();
         entfernen(&paar);
         assert!(!paar.privat.exists());
         assert!(!paar.oeffentlich.exists());

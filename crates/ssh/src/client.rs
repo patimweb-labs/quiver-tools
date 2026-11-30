@@ -167,7 +167,9 @@ pub async fn verbinden(
 
     let erfolgreich = match anmeldung {
         Anmeldung::Schluessel(datei) => {
-            let schluessel = russh::keys::load_secret_key(datei, None)
+            // Auch ein verschlüsselter Schlüssel wird hier nur im Speicher
+            // entschlüsselt; auf der Platte bleibt er zu.
+            let schluessel = crate::schluessel::laden(datei, pfade.schutz())
                 .map_err(|fehler| ClientFehler::Schluessel(fehler.to_string()))?;
             handle
                 .authenticate_publickey(

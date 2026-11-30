@@ -259,8 +259,9 @@ What it does on its own:
   `redirect_uris ["http://127.0.0.1"]`, `token_endpoint_auth_method "none"`. Everything
   else – authorization, token and registration endpoints, the scope (`mcp:use`), PKCE
   S256 – comes from the `/.well-known` metadata. Only the base address is hard-coded.
-- **Tokens:** the (rotating) refresh token in the encrypted vault file (`tresor/` in the state folder, key
-  `<url>`), the access token in memory only. A rotated refresh token is stored at once.
+- **Tokens:** the (rotating) refresh token in the encrypted vault file (`tresor/` in the state folder,
+  key `<url>`; started by quiver, the vault lives in the tool's data folder and is encrypted with the
+  key the client passes in), the access token in memory only. A rotated refresh token is stored at once.
 - **Background renewal:** while the process runs, the access token is renewed at 80 % of
   its lifetime, even when no tool is called – so the refresh token never expires from
   idleness.
@@ -734,9 +735,27 @@ port, project, folder, switches). A typo in a field type can no longer print a s
 - All writing goes through one `Ablage` with a fixed root: relative names only, no `..`,
   no absolute paths, no hidden names, no symlinks on any level, `create_new` (no
   overwriting), 10 MB per file.
+- **Key from the client.** When quiver starts a distributed tool (version ≥ 0.4.0) it sets
+  `QUIVER_TOOL_DATA=<folder of this entry>` and `QUIVER_KEY=stdin` and writes one
+  line to stdin before the MCP stream: 64 lowercase hex characters, the key for this entry.
+  The client keeps the master key in the system key store and derives one key per entry; the
+  tool never sees the master key, and the key itself never appears in an environment variable,
+  an argument, a log or a file. With that contract the vault lives in
+  `<QUIVER_TOOL_DATA>/tresor/tresor.json`, encrypted with the client key and **without** a
+  `tresor.schluessel` file next to it; SSH private keys live in `<QUIVER_TOOL_DATA>/ssh`
+  and are encrypted too (`*.enc`), while `.pub` and `known_hosts` stay readable. A vault from
+  the old location is moved once (decrypt, write, read back, compare – only then delete the old
+  one). Without the contract (tool started by hand, development) nothing changes: own folder,
+  key file next to the data.
+- If a vault file does not match the client key, it is renamed to
+  `tresor.json.unlesbar-<UTC time>`, a warning is logged and the tool continues with an empty
+  vault (sign in again). It is never deleted.
 - The tool vaults (`m365-anmeldung`, `zep`) never create a new key when the vault data is
   there but `tresor.schluessel` is missing: the call fails, both files stay untouched, and
   the message says to restore the key or sign in again in the quiver window.
+- Files and folders of vaults and SSH keys are `0600`/`0700` on Unix; on Windows they get a
+  DACL that names only the current user and switches inheritance off (`windows-sys`,
+  `SetNamedSecurityInfoW`).
 
 ### Tests
 

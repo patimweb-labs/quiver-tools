@@ -30,6 +30,7 @@ pub mod zeit;
 
 pub use browserwahl::BrowserWahl;
 pub use dateien_tools::KEIN_SCHREIBRECHT_HINWEIS;
+pub use quiver_tools_kern::schluessel::{vertrag_pruefen, Fehler as SchluesselFehler};
 pub use server::{
     Quiver, ANMELDUNG_HINWEIS, NICHT_ANGEMELDET_HINWEIS, ZUSTIMMUNG_ERWEITERT_HINWEIS,
     ZUSTIMMUNG_HINWEIS,

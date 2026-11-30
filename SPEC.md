@@ -106,6 +106,30 @@ Geheimnis drucken.
 - Fehlt in einem vorhandenen Tresor (`m365-anmeldung`, `zep`) die Schlüsseldatei, ist das ein
   Fehler: es wird **kein** neuer Schlüssel erzeugt und keine Datei angefasst.
 
+## 2e. Der Schlüssel vom Client (Vertrag v1)
+
+- Startet quiver ein verteiltes Tool in Version ≥ 0.4.0, setzt es zusätzlich zur gefilterten
+  Umgebung `QUIVER_TOOL_DATA=<absoluter Ordner>` und `QUIVER_KEY=stdin` und schreibt
+  **als Allererstes** eine Zeile auf stdin: 64 Kleinbuchstaben-Hex (32 Byte), dann `\n`. Danach
+  folgt der MCP-Strom. Fremde Befehle und ältere Tools bekommen nichts davon.
+- Der Schlüssel je Tool ist aus dem Hauptschlüssel des Clients abgeleitet; der Hauptschlüssel liegt
+  im Schlüsselspeicher des Systems. **Preis:** das Tool kann den Schlüssel nicht selbst erzeugen
+  oder ändern; es kann ihn nur lesen – und nur, wenn der Client es gestartet hat.
+- Das Tool liest die Zeile vor dem Start von rmcp aus `std::io::stdin()` (derselbe gepufferte
+  Eingang, den rmcp danach liest – kein Byte des MCP-Stroms geht verloren), höchstens 128 Byte und
+  mit 10 s Zeitlimit, prüft 64 Hex und überschreibt den Puffer. Fehlt oder passt sie nicht, endet
+  das Programm mit Meldung auf stderr (Exit ≠ 0). **Kein** Rückfall auf einen Dateischlüssel.
+- Ablage mit Vertrag: `<QUIVER_TOOL_DATA>/tresor/tresor.json` (XChaCha20-Poly1305) **ohne**
+  `tresor.schluessel`; SSH privat unter `<QUIVER_TOOL_DATA>/ssh/…` verschlüsselt, `.pub` und
+  `known_hosts` offen. Einmaliger Umzug vom bisherigen Ort: alt entschlüsseln, neu schreiben, neu
+  zurücklesen, vergleichen, **erst dann** alt löschen. Scheitert etwas, bleibt alt unangetastet und
+  das Tool läuft mit leerem neuen Tresor weiter.
+- Passt der Schlüssel nicht zur Datei, wird sie nach `tresor.json.unlesbar-<UTC-Zeit>` umbenannt,
+  gewarnt und mit leerem Tresor weitergearbeitet. Nie löschen, nie abstürzen. **Preis:** nach einem
+  Schlüsselwechsel ist eine neue Anmeldung nötig; die alte Datei bleibt als Beweis liegen.
+- Ohne `QUIVER_KEY` (Tool allein gestartet, Entwicklung) bleibt alles wie bisher: eigener
+  Ordner, Dateischlüssel. **Preis:** zwei Betriebsarten, die die Tests beide abdecken müssen.
+
 ## 3. Wo die Werte liegen
 
 - Offene Werte: Client-Konfiguration von quiver; sie erscheinen in `<tool>_profile`.

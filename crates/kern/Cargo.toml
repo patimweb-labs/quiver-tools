@@ -15,6 +15,18 @@ thiserror = "2"
 tracing = "0.1"
 reqwest = { workspace = true }
 url = "2"
+# Der Schlüssel vom Client wird beim Verwerfen genullt.
+zeroize = "1"
+
+# Rechte an Tresor und Schlüsseln: unter Windows eine DACL nur für den Benutzer.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Threading",
+  "Win32_System_SystemServices",
+] }
 
 [dev-dependencies]
 tempfile = "3"

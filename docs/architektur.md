@@ -33,6 +33,8 @@ eingebunden.
 | `net` | ein HTTP-Client (keine Weiterleitung, Frist, 8 MB), Adress- und Zertifikatsregel | keiner |
 | `schutz` | Schreibschutz aus der Werkzeugliste: was nicht `read_only_hint` ist, braucht `schreiben` | keiner |
 | `ablage` | Dateien nur im Arbeitsordner: relative Namen, keine Symlinks, kein Überschreiben | Dateisystem |
+| `schluessel` | Vertrag „Schlüssel vom Client“: `schluessel_vom_client`, `werkzeug_daten`, `auftrag`; Schlüssel wird beim Verwerfen genullt, `Debug` zeigt ihn nie | stdin + Umgebung |
+| `rechte` | Rechte an Tresor und Schlüsseln: Unix 0700/0600, Windows eine DACL ohne Vererbung nur für den Benutzer | Dateisystem |
 | `mcp` | `zugang`, `profile_tool`, `profile_antwort`, `server_info`, `kuerzen` | keiner |
 | `start` | `starten`, `aufruf_aus_args`, `Aufruf` (MCP, eintrag, testen, version, hilfe) | Prozess |
 | `zugaenge` | `Zugang { name, werte }`, `zugaenge()`, `mit_umgebung()` aus `QUIVER_ZUGAENGE` | Umgebungsvariable |
@@ -96,6 +98,28 @@ felder  = []
 laufzeit.umgebung = {}
 mehrfach = { titel: "Verbindungen", einzahl: "Verbindung", felder: [ … ] }
 ```
+
+## Der Schlüssel vom Client
+
+Startet quiver ein verteiltes Tool, kommt der Schlüssel für die eigene Ablage nicht aus einer
+Datei daneben, sondern vom Client (Einzelheiten: [../SPEC.md](../SPEC.md) §2e). Der Kern liest die
+Zeile **einmal je Prozess** aus dem gepufferten `std::io::stdin` – demselben Eingang, den danach
+rmcp benutzt – und merkt sie in einem `OnceLock`; `schluessel_vom_client`, `werkzeug_daten` und
+`auftrag` greifen nur noch darauf zu. `starten` prüft den Vertrag vor allem anderen: ein
+angekündigter, aber unlesbarer Schlüssel beendet das Programm mit Meldung, statt auf einen
+Dateischlüssel zurückzufallen.
+
+Die Tools fragen nur nach dem Ergebnis (`auftrag`): `Gesetzt { schluessel, daten }`,
+`NichtGesetzt` (altes Verhalten) oder `Ungueltig` (Meldung). Datenordner und Ablage:
+
+```
+<QUIVER_TOOL_DATA>/tresor/tresor.json       m365, zep – ohne tresor.schluessel
+<QUIVER_TOOL_DATA>/ssh/schluessel/*.enc     ssh – .pub und known_hosts offen
+```
+
+Ein vorhandener Tresor am bisherigen Ort wird einmalig übernommen (lesen, neu schreiben,
+zurücklesen, vergleichen, erst dann löschen); scheitert das, bleibt er liegen und das Tool
+startet mit leerem neuem Tresor.
 
 ## MCP
 
@@ -373,7 +397,7 @@ Dinge brauchen wirklich ein `cfg(unix)`:
 
 | Was | Unix | Windows |
 | --- | --- | --- |
-| Dateirechte | `0600`/`0700` für Schlüssel (`ssh`), Tresor (`zep`, `m365-anmeldung`) und Zustandsordner | kein Gegenstück: es bleibt bei der ACL, die der Ordner vom Benutzerprofil erbt. `rechte`/`nur_ich` sind dort ein No-op, und `#[cfg(unix)]`-Tests prüfen den Modus |
+| Dateirechte | `0600`/`0700` für Schlüssel (`ssh`), Tresor (`zep`, `m365-anmeldung`) und Zustandsordner | über `kern::rechte`: eine DACL ohne Vererbung, in der nur die SID des aktuellen Benutzers steht (`windows-sys`, `SetNamedSecurityInfoW`); `#[cfg(unix)]`-Tests prüfen den Modus, ein `#[cfg(windows)]`-Test die DACL |
 | Prozessende | SIGTERM-Wächter in `quiver-abap`: offene SAP-Sperren werden freigegeben (höchstens 5 s), Ende mit 143 | kein SIGTERM. Locks gibt nur `Drop` beim normalen Ende (stdin zu) frei; ein hart beendeter Prozess (`TerminateProcess`) bekommt keine Gelegenheit dazu |
 | Symlink-Tests | `std::os::unix::fs::symlink` | ohne Entwicklermodus oder Admin nicht anlegbar; die Fälle entfallen (`#[cfg(unix)]`), die Regel selbst prüft `pruefe_im_ordner` auch dort |
 

@@ -262,15 +262,56 @@ fn pflichtwert(profil: &Profil, feld: &str, titel: &str) -> anyhow::Result<Strin
     Ok(wert)
 }
 
-/// Wo der Sperrzustand liegt: `ZEP_ZUSTAND`, sonst im Zustandsordner des Users.
+/// Wo der Sperrzustand liegt: `ZEP_ZUSTAND`; startet quiver das Werkzeug
+/// (`QUIVER_TOOL_DATA`), der Datenordner von quiver; sonst der
+/// Zustandsordner des Users.
 ///
-/// Plattformneutral gelöst: kein `cfg(target_os)`, sondern die üblichen
-/// Umgebungsvariablen, zuletzt das temporäre Verzeichnis.
+/// Mit `QUIVER_TOOL_DATA` werden die Dateien vom alten Ort einmalig dorthin
+/// verschoben (Sperre, zuletzt gesehene Seite) – der Tresor zieht getrennt um.
 #[cfg(not(test))]
 pub fn zustandsordner() -> PathBuf {
     if let Some(pfad) = std::env::var_os("ZEP_ZUSTAND") {
         return PathBuf::from(pfad);
     }
+    if let Some(daten) = quiver_tools_kern::schluessel::werkzeug_daten() {
+        static UMZUG: std::sync::Once = std::sync::Once::new();
+        UMZUG.call_once(|| zustand_umziehen(&alter_zustandsordner(), &daten));
+        return daten;
+    }
+    alter_zustandsordner()
+}
+
+/// Sperre und zuletzt gesehene Seite vom alten Ort übernehmen (Umbenennen,
+/// sonst Kopieren und Löschen). Was schon am neuen Ort liegt, gewinnt.
+/// Fehler sind nur eine Warnung: beides lässt sich neu erzeugen.
+pub fn zustand_umziehen(alt: &std::path::Path, neu: &std::path::Path) {
+    for name in ["routine-gesperrt.json", "letzte-seite.txt"] {
+        let von = alt.join(name);
+        let nach = neu.join(name);
+        if !von.is_file() || nach.exists() {
+            continue;
+        }
+        let ergebnis = std::fs::create_dir_all(neu).and_then(|()| {
+            std::fs::rename(&von, &nach).or_else(|_| {
+                std::fs::copy(&von, &nach)?;
+                std::fs::remove_file(&von)
+            })
+        });
+        if let Err(fehler) = ergebnis {
+            eprintln!(
+                "Warnung: {} ließ sich nicht übernehmen: {fehler}",
+                von.display()
+            );
+        }
+    }
+    // Leer gewordenen alten Ordner entfernen (nur wenn wirklich leer).
+    let _ = std::fs::remove_dir(alt);
+}
+
+/// Der Zustandsordner ohne quiver: die üblichen Umgebungsvariablen, zuletzt
+/// das temporäre Verzeichnis (plattformneutral, kein `cfg(target_os)`).
+#[cfg(not(test))]
+pub fn alter_zustandsordner() -> PathBuf {
     let basis = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|heim| PathBuf::from(heim).join(".local/state")))
@@ -289,6 +330,12 @@ pub fn zustandsordner() -> PathBuf {
 #[cfg(test)]
 pub fn zustandsordner() -> PathBuf {
     std::env::temp_dir().join(format!("quiver-zep-test-{}", std::process::id()))
+}
+
+/// Im Unit-Test ist auch der „alte“ Ort der temporäre Ordner.
+#[cfg(test)]
+pub fn alter_zustandsordner() -> PathBuf {
+    zustandsordner()
 }
 
 /// Der Anmeldezustand für dieses Werkzeug: `None`, wenn der Zugang fehlt.
@@ -428,6 +475,36 @@ mod tests {
         let text = format!("{:?}", ZepKonfig::aus_profil(&profil()).unwrap());
         assert!(text.contains("ada"));
         assert!(!text.contains("streng-geheim-4711"));
+    }
+
+    #[test]
+    fn sperre_und_letzte_seite_ziehen_in_den_quiver_ordner() {
+        let wurzel = tempfile::tempdir().unwrap();
+        let alt = wurzel.path().join("alt");
+        let neu = wurzel.path().join("neu");
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("routine-gesperrt.json"), b"{\"grund\":\"x\"}").unwrap();
+        std::fs::write(alt.join("letzte-seite.txt"), b"seite").unwrap();
+        zustand_umziehen(&alt, &neu);
+        assert_eq!(
+            std::fs::read(neu.join("routine-gesperrt.json")).unwrap(),
+            b"{\"grund\":\"x\"}"
+        );
+        assert_eq!(
+            std::fs::read(neu.join("letzte-seite.txt")).unwrap(),
+            b"seite"
+        );
+        assert!(!alt.exists(), "der leere alte Ordner ist weg");
+
+        // Was am neuen Ort schon liegt, gewinnt; der alte bleibt dann liegen.
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("letzte-seite.txt"), b"alt").unwrap();
+        zustand_umziehen(&alt, &neu);
+        assert_eq!(
+            std::fs::read(neu.join("letzte-seite.txt")).unwrap(),
+            b"seite"
+        );
+        assert!(alt.join("letzte-seite.txt").is_file());
     }
 
     #[test]

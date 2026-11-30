@@ -48,9 +48,44 @@ pub trait Tresor: Send + Sync {
 pub use crate::dateitresor::DateiTresor;
 
 impl DateiTresor {
-    /// Der Tresor im Zustandsordner (`ZEP_ZUSTAND`, sonst `~/.local/state/quiver-zep`) unter `tresor`.
+    /// Der Standard-Tresor des Werkzeugs.
+    ///
+    /// Mit Vertrag „Schlüssel vom Client“ liegt er unter
+    /// `<QUIVER_TOOL_DATA>/tresor`, verschlüsselt mit dem Schlüssel vom
+    /// Client; ein vorhandener Tresor am alten Ort (Zustandsordner, sonst
+    /// `~/.local/state/quiver-zep`) wird einmalig übernommen. Ohne Vertrag
+    /// bleibt es beim alten Ort mit eigener Schlüsseldatei.
     pub fn standard() -> Self {
-        DateiTresor::im_ordner(crate::werkzeug::zustandsordner().join("tresor"))
+        match quiver_tools_kern::schluessel::auftrag() {
+            quiver_tools_kern::schluessel::Vertrag::Gesetzt { schluessel, daten } => {
+                let neu = DateiTresor::mit_client_schluessel(daten.join("tresor"), schluessel);
+                let alt = crate::werkzeug::alter_zustandsordner().join("tresor");
+                match neu.umzug_aus(&alt) {
+                    Ok(true) => tracing::info!(
+                        "Der Tresor aus {} wurde übernommen; der alte Ort ist leer.",
+                        alt.display()
+                    ),
+                    Ok(false) => {}
+                    Err(fehler) => eprintln!(
+                        "Warnung: Der Tresor aus {} ließ sich nicht übernehmen: {fehler} Der \
+                         alte bleibt unangetastet, das Werkzeug startet mit einem leeren Tresor.",
+                        alt.display()
+                    ),
+                }
+                neu
+            }
+            quiver_tools_kern::schluessel::Vertrag::Ungueltig { daten, grund } => {
+                DateiTresor::unlesbar(
+                    daten
+                        .map(|ordner| ordner.join("tresor"))
+                        .unwrap_or_else(|| crate::werkzeug::zustandsordner().join("tresor")),
+                    grund.start_text(),
+                )
+            }
+            quiver_tools_kern::schluessel::Vertrag::NichtGesetzt => {
+                DateiTresor::im_ordner(crate::werkzeug::zustandsordner().join("tresor"))
+            }
+        }
     }
 }
 

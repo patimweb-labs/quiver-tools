@@ -149,7 +149,11 @@ async fn einrichten(
     let _ = std::fs::remove_file(&vorlaeufig);
     let _ = std::fs::remove_file(pfade::oeffentlich(&vorlaeufig));
 
-    let paar = schluessel::erzeugen(&vorlaeufig, &format!("quiver-ssh {}", verbindung.name))?;
+    let paar = schluessel::erzeugen(
+        &vorlaeufig,
+        &format!("quiver-ssh {}", verbindung.name),
+        pfade.schutz(),
+    )?;
 
     let ergebnis = async {
         // Erste Anmeldung: ausdrücklich per Passwort, nicht per Schlüssel.

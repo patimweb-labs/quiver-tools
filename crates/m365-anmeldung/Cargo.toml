@@ -17,7 +17,11 @@ tracing.workspace = true
 axum = "0.8"
 base64 = "0.22"
 chacha20poly1305 = "0.10"
+# Der Datenordner des Eintrags kommt mit dem Vertrag „Schlüssel vom Client“.
 dirs = "6"
+quiver-tools-kern = { path = "../kern" }
+# UTC-Zeitstempel im Namen einer beiseitegelegten Tresor-Datei.
+jiff.workspace = true
 oauth2 = { version = "5", default-features = false, features = ["reqwest", "rustls-tls"] }
 open = "5"
 rand = "0.9"

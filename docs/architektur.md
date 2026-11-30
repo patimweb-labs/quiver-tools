@@ -37,7 +37,8 @@ eingebunden.
 | `rechte` | Rechte an Tresor und Schlüsseln: Unix 0700/0600, Windows eine DACL ohne Vererbung nur für den Benutzer | Dateisystem |
 | `mcp` | `zugang`, `profile_tool`, `profile_antwort`, `server_info`, `kuerzen` | keiner |
 | `start` | `starten`, `aufruf_aus_args`, `Aufruf` (MCP, eintrag, testen, version, hilfe) | Prozess |
-| `zugaenge` | `Zugang { name, werte }`, `zugaenge()`, `mit_umgebung()` aus `QUIVER_ZUGAENGE` | Umgebungsvariable |
+| `zugaenge` | `Zugang { name, werte }`, `zugaenge()`, `mit_umgebung()` aus `QUIVER_ACCESS` (früher `QUIVER_ZUGAENGE`) | Umgebungsvariable |
+| `umzug` | Dateien und Ordner im Datenordner umbenennen, Verdrängtes als `<name>.old-<UTC>` beiseitelegen | Dateisystem |
 
 Die Schnittstelle (`lib.rs`) legt der Architekt fest; die Umsetzung ergänzt sie nur.
 
@@ -70,7 +71,7 @@ Regeln, die im Code als Kommentar stehen und hier gelten:
   Liste benannter Verbindungen. Dann liefert `Werkzeug::mehrfach()` `Some((Titel,
   Einzahl))`, der Eintrag trägt die Felder unter `mehrfach` (und hat selbst keine
   `felder` und keine `umgebung`), und quiver übergibt alle Zugänge als JSON in
-  `QUIVER_ZUGAENGE`. `zugaenge::zugaenge()` liest sie; kaputtes JSON ist ein Fehler
+  `QUIVER_ACCESS` (früher `QUIVER_ZUGAENGE`). `zugaenge::zugaenge()` liest sie; kaputtes JSON ist ein Fehler
   **ohne Inhalt** (die Variable kann Geheimnisse enthalten).
 
 ## Der Bibliothekseintrag
@@ -113,8 +114,8 @@ Die Tools fragen nur nach dem Ergebnis (`auftrag`): `Gesetzt { schluessel, daten
 `NichtGesetzt` (altes Verhalten) oder `Ungueltig` (Meldung). Datenordner und Ablage:
 
 ```
-<QUIVER_TOOL_DATA>/tresor/tresor.json       m365, zep – ohne tresor.schluessel
-<QUIVER_TOOL_DATA>/ssh/schluessel/*.enc     ssh – .pub und known_hosts offen
+<QUIVER_TOOL_DATA>/vault/vault.json         m365, zep – ohne vault.key
+<QUIVER_TOOL_DATA>/ssh/keys/*.enc            ssh – .pub und known_hosts offen
 ```
 
 Ein vorhandener Tresor am bisherigen Ort wird einmalig übernommen (lesen, neu schreiben,
@@ -262,7 +263,7 @@ Aufgabe: angemeldet bleiben.
 | `routine` | der Ablauf ohne Browser: Formular, Zustimmung, Rückleitung abfangen, Code tauschen | je Ablauf |
 | `browser` | `Browser`-Naht: `OeffneBrowser` (Notfall), `KeinBrowser` | keiner |
 | `anmeldung` | Token, Tresor, Sperrschutz (nur nach echtem Fehlversuch), Hintergrund-Erneuerung, `status` | ein Token im Speicher, Refresh im Tresor |
-| `tresor` | `Tresor`-Naht: `DateiTresor` (`tresor/` im Zustandsordner), `SpeicherTresor` | Refresh-Token, `client_id` |
+| `tresor` | `Tresor`-Naht: `DateiTresor` (`vault/` im Zustandsordner), `SpeicherTresor` | Refresh-Token, `client_id` |
 | `sperre` | Sperrzustand als Datei (`routine-gesperrt.json`) | eine Datei |
 | `vermittler` | rmcp-Client zum ZEP-MCP, 401 → erneuern → einmal wiederholen | eine Verbindung |
 | `server` | der MCP-Server über stdio, Anmeldung und Liste beim Start, `list_changed` weitergeben | Werkzeugliste |
@@ -288,7 +289,7 @@ Schlüssel-Anmeldung** nach der ersten Passwort-Anmeldung.
 | Modul | Aufgabe | Zustand |
 |---|---|---|
 | `werkzeug` | `Ssh` (sechs Felder, `mehrfach`, `testen`), Namen der Feldkonstanten | keiner |
-| `verbindung` | `QUIVER_ZUGAENGE` → geprüfte `Verbindung`en, Auswahl (`waehlen`) | Umgebungsvariable |
+| `verbindung` | `QUIVER_ACCESS` → geprüfte `Verbindung`en, Auswahl (`waehlen`) | Umgebungsvariable |
 | `pfade` | `<daten>/quiver-tools/ssh/{schluessel,known_hosts}`, Rechte 0600/0700 | Dateien |
 | `schluessel` | ed25519 erzeugen, laden, `uebernehmen`, `gleiches_material` | Dateien |
 | `hostschluessel` | TOFU gegen eigene und `~/.ssh/known_hosts` (auch gehasht) | Dateien |
@@ -370,7 +371,7 @@ funktioniert: [adr/0004-zep-offizieller-mcp.md](adr/0004-zep-offizieller-mcp.md)
 - `crates/zep/tests/attrappe` bildet den ZEP-MCP nach: Metadaten, DCR, Anmelde- und
   Zustimmungsseite mit CSRF und Cookies, Token mit Rotation und `invalid_grant`, dazu
   ein Mini-MCP-Server hinter `Bearer`, der auf Wunsch `tools/list_changed` schickt.
-  Kein Test spricht mit zep-online.de; `ZEP_TRESOR=speicher` hält die Tresor-Datei aus
+  Kein Test spricht mit zep-online.de; `ZEP_VAULT=memory` hält die Tresor-Datei aus
   dem Spiel.
 - **Tests laufen nie im echten Zustand.** Wo ein Modul einen Ordner für Zustand wählt,
   liefert er unter `cfg(test)` einen temporären Ordner je Prozess – `zep::werkzeug::
@@ -378,14 +379,14 @@ funktioniert: [adr/0004-zep-offizieller-mcp.md](adr/0004-zep-offizieller-mcp.md)
   `m365_anmeldung::tresor` und `ssh::pfade::Pfade::aus_umgebung` (im Test ohne Home).
   Ein Wächter-Test je Crate prüft, dass dieser Ordner nicht unter `HOME` liegt; ein
   Test schreibt so nie eine `routine-gesperrt.json` in den Zustand des Users.
-  Integrationstests setzen weiterhin `ZEP_ZUSTAND`/`QUIVER_SSH_DATEN`, weil die
+  Integrationstests setzen weiterhin `ZEP_STATE`/`QUIVER_SSH_DATA`, weil die
   Bibliothek dort ohne `cfg(test)` läuft.
 - `crates/email/tests/imap_echt.rs` ist `#[ignore]` und spricht nur auf Anforderung mit
   einem echten IMAP-Server (`EMAIL_TEST_*`, z. B. GreenMail im Docker). Ohne diese
   Umgebung geht kein Test ins Netz.
 - Für SSH läuft ein echter `russh`-Server im Testprozess (`tests/attrappe`): Passwort-
   und Schlüssel-Anmeldung, `authorized_keys` im Speicher, ein simuliertes
-  `sudo -S -p ''` und SFTP über einen temp-Ordner. `HOME` und `QUIVER_SSH_DATEN` zeigen
+  `sudo -S -p ''` und SFTP über einen temp-Ordner. `HOME` und `QUIVER_SSH_DATA` zeigen
   auf temp-Ordner; die echte `~/.ssh` wird nie gelesen oder geschrieben.
 
 ## Plattformen: Linux, macOS, Windows
@@ -449,7 +450,7 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 | Modul | Aufgabe | Zustand |
 |---|---|---|
 | `werkzeug` | `Abap` (sieben Felder, `mehrfach` = „Systeme“, `testen`) | keiner |
-| `systeme` | `QUIVER_ZUGAENGE` → geprüfte `System`e, Auswahl (`waehlen`), Schalter `schreiben` | Umgebungsvariable |
+| `systeme` | `QUIVER_ACCESS` → geprüfte `System`e, Auswahl (`waehlen`), Schalter `write` | Umgebungsvariable |
 | `adt::client` | der **einzige** Ort mit Netzverkehr: Basic-Auth, `sap-client`/`sap-language`, Cookies je System, CSRF, 401, `stateful` | Token + Cookies je Client |
 | `adt::sitzung` | die stateful Sitzung je System: Lock-Tabelle, Sitzungsablauf, Freigabe beim Ende | Cookies, Token, Locks |
 | `adt::xml` | `quick-xml` → `Knoten`, Namensräume fallen weg | keiner |
@@ -464,7 +465,7 @@ Datenfluss eines **lesenden** Aufrufs (zustandslos):
 ```
 MCP tools/call
   → server::aufrufen          Name → Werkzeug, Argumente → Parametertyp
-  → server::waehlen           System aus QUIVER_ZUGAENGE (fehlt die Liste: Hinweistext)
+  → server::waehlen           System aus QUIVER_ACCESS (fehlt die Liste: Hinweistext)
   → adt::client::anfrage      Token (fetch) → Aufruf; 403 Required → Token neu, einmal wiederholen
   → adt::daten                XML → Daten
   → format                    Daten → knapper Text
@@ -537,7 +538,7 @@ die Semantik, nicht den Code (SPEC §6). Die Aufrufe sind an der REST-Dokumentat
 | Modul | Aufgabe | Zustand |
 |---|---|---|
 | `werkzeug` | `Devops` (vier Felder, `mehrfach` = „Organisationen“, `testen`) | keiner |
-| `organisationen` | `QUIVER_ZUGAENGE` → geprüfte `Organisation`en, Auswahl (`waehlen`), Schalter `schreiben`, Projekt aus Zugang oder Aufruf | Umgebungsvariable |
+| `organisationen` | `QUIVER_ACCESS` → geprüfte `Organisation`en, Auswahl (`waehlen`), Schalter `write`, Projekt aus Zugang oder Aufruf | Umgebungsvariable |
 | `client` | der **einzige** Ort mit Netzverkehr: Basic-Auth (`":"` + PAT), `api-version`, `429` mit `Retry-After`, JSON-Patch-Kopf | keiner |
 | `fehler` | `DevopsFehler`: 401, 203 mit HTML, HTTP, Netz, JSON – nie mit PAT | keiner |
 | `daten` | JSON → Werte: Punktpfade (Felder mit Punkt!), Listen mit und ohne `value`, Datum | keiner |
@@ -551,7 +552,7 @@ Datenfluss eines **lesenden** Aufrufs:
 ```
 MCP tools/call
   → server::aufrufen        Name → Werkzeug, Argumente → Parametertyp
-  → server::waehlen         Organisation aus QUIVER_ZUGAENGE (fehlt die Liste: Hinweistext)
+  → server::waehlen         Organisation aus QUIVER_ACCESS (fehlt die Liste: Hinweistext)
   → server::projekt         Projekt aus dem Aufruf, sonst aus dem Zugang, sonst Hinweis
   → client::anfrage         Basic(":"+PAT), api-version; 401/203 → Fehler; 429 → höchstens 2×
   → daten                   JSON → Werte

@@ -6,6 +6,15 @@
 - [ ] Mehrere Zugänge je Tool: heute genau ein Zugang `standard`. Ein zweites Wiki oder Postfach braucht einen zweiten Bibliothekseintrag.
 - [ ] „Testen“-Knopf in quiver: `Werkzeug::testen` und `quiver-<tool> testen` sind da, quiver ruft sie noch nicht auf.
 - [ ] `README.de.md` fehlt.
+- [ ] Deutsche Tool-Namen (Phase 2): `m365` (`mails_suchen`, `mail_lesen`, `mail_senden`, `termine`,
+  `termin_anlegen`, `dateien_suchen`, `termin_loeschen`, `mail_loeschen`) und daraus abgeleitete
+  Namen (`teams_*`, `planner_*`, `todo_*`, `kontakte_*`, `personen_*`, `onenote_*`, `dateien_*`,
+  `ordner_*`, `sharepoint_*`). Die Umbenennung braucht eine Migration der Freigaben und Allowlists
+  im Client.
+- [ ] Zwei Feldnamen bleiben deutsch, weil eine Umbenennung das gespeicherte Passwort im Client
+  verlöre: `anmelde_passwort` und `sudo_passwort` (SSH, in `QUIVER_ACCESS`). Phase 2 braucht eine
+  Migration auf der Client-Seite.
+- [ ] Ergebnisfelder von `zep` sind die des offiziellen ZEP-MCP und bleiben, wie ZEP sie liefert.
 - [ ] E-Mail: PDF-Text aus Anhängen (Vorlage `pdf-reader.ts`) fehlt vorerst; `email_read` nennt Anhänge nur.
 - [ ] E-Mail: `email_send` kennt weder HTML-Rumpf (`html`) noch lokale Anhänge (`attachmentPaths`) der Vorlage.
 - [ ] E-Mail: `email_read` lädt keine Anhänge herunter (`downloadDir` der Vorlage fehlt).
@@ -14,13 +23,22 @@
 - [ ] E-Mail: STARTTLS (IMAP) ist eigener Code und nur über den ignorierten `imap_echt`-Test gegen einen echten Server geprüft.
 - [ ] E-Mail: mehrere Nachrichten je Aufruf (UID-Bereiche, Massen-Flaggen) gibt es nicht; die Vorlage auch nicht.
 - [ ] ZEP: Den Aufbau der echten ZEP-Anmeldeseiten kennen wir nicht. Der HTML-Formularleser ist gegen die eigene Attrappe getestet; der begleitete erste Test ist `quiver-zep routine-pruefen`. MFA/Einmalcode/Captcha enden mit einer Meldung – dann bleibt `anmelden --browser`.
-- [ ] ZEP: `ZEP_TRESOR=speicher` (statt Tresor-Datei) ist ein Cheat für die Kindprozess-Tests und für Läufe ohne Tresor-Datei. Ticket: entweder einen Test-Tresor nur hinter `#[cfg(test)]` oder den Schalter dokumentiert lassen.
-- [ ] ZEP: Sperrzustand liegt je Zustandsordner (`ZEP_ZUSTAND`, sonst `$XDG_STATE_HOME/quiver-zep`). Zwei quiver-Profile auf einem Gerät teilen ihn – gewollt (ein Konto), aber nicht geprüft.
+- [ ] ZEP: `ZEP_VAULT=memory` (statt Tresor-Datei) ist ein Cheat für die Kindprozess-Tests und für Läufe ohne Tresor-Datei. Ticket: entweder einen Test-Tresor nur hinter `#[cfg(test)]` oder den Schalter dokumentiert lassen.
+- [ ] ZEP: Sperrzustand liegt je Zustandsordner (`ZEP_STATE`, sonst `$XDG_STATE_HOME/quiver-zep`). Zwei quiver-Profile auf einem Gerät teilen ihn – gewollt (ein Konto), aber nicht geprüft.
 - [ ] ZEP: Die Rückleitung wird als `http://127.0.0.1` registriert (Port egal, RFC 8252 §7.3). Akzeptiert ein Server das nicht, braucht der Notfall eine Registrierung je Port (ADR 0004).
 - [ ] ZEP: `tracing`-Ereignisse des Werkzeugs sind stumm, weil der Kern keinen Subscriber setzt – die Meldungen von `anmelden`/`routine-pruefen` gehen stattdessen auf stdout.
-- [ ] Mehrere Zugänge je Tool: Outline, E-Mail und ABAP haben weiterhin genau einen Zugang `standard`. Nur SSH nutzt `mehrfach` (`QUIVER_ZUGAENGE`). Ein zweites Wiki braucht einen zweiten Bibliothekseintrag.
+- [ ] Mehrere Zugänge je Tool: Outline, E-Mail und ABAP haben weiterhin genau einen Zugang `standard`. Nur SSH nutzt `mehrfach` (`QUIVER_ACCESS`). Ein zweites Wiki braucht einen zweiten Bibliothekseintrag.
 - [ ] „Testen“-Knopf in quiver: `Werkzeug::testen` und `quiver-<tool> testen` sind da, quiver ruft sie noch nicht auf.
 - [ ] `README.de.md` fehlt.
+- [ ] Deutsche Tool-Namen (Phase 2): `m365` (`mails_suchen`, `mail_lesen`, `mail_senden`, `termine`,
+  `termin_anlegen`, `dateien_suchen`, `termin_loeschen`, `mail_loeschen`) und daraus abgeleitete
+  Namen (`teams_*`, `planner_*`, `todo_*`, `kontakte_*`, `personen_*`, `onenote_*`, `dateien_*`,
+  `ordner_*`, `sharepoint_*`). Die Umbenennung braucht eine Migration der Freigaben und Allowlists
+  im Client.
+- [ ] Zwei Feldnamen bleiben deutsch, weil eine Umbenennung das gespeicherte Passwort im Client
+  verlöre: `anmelde_passwort` und `sudo_passwort` (SSH, in `QUIVER_ACCESS`). Phase 2 braucht eine
+  Migration auf der Client-Seite.
+- [ ] Ergebnisfelder von `zep` sind die des offiziellen ZEP-MCP und bleiben, wie ZEP sie liefert.
 - [ ] SSH: Tunnel (`ssh_tunnel`) fehlen – die Vorlage `pi-ssh` hat lokale und entfernte Portweiterleitungen, Aufgabe 05 nicht.
 - [ ] SSH: `ssh_doctor` (Diagnose: Host erreichbar, Schlüssel akzeptiert, SFTP verfügbar) fehlt.
 - [ ] SSH: Wird ein Schlüssel ersetzt, bleibt der alte Eintrag in der entfernten `authorized_keys` stehen; ein Aufräumschritt (Kommentar `quiver-ssh <name>` entfernen) fehlt.

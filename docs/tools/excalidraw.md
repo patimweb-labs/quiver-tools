@@ -47,23 +47,24 @@ page and the answer names the file to drag into it.
 
 `excalidraw_erstellen` takes a description instead of coordinates; the layout is
 computed by the drawing crate (`quiver-diagramm`) — layered, without overlap, with
-the text measured in the embedded font. The keys inside `model` are still German:
+the text measured in the embedded font. The older German keys and values
+(`knoten`, `kanten`, `richtung`, `raute` …) are still accepted:
 
 ```json
-{ "richtung": "unten",
-  "knoten": [ { "id": "start", "text": "Antrag", "form": "ellipse", "farbe": "blau" },
-              { "id": "pruefen", "text": "Prüfung", "form": "raute", "gruppe": "vorgang" } ],
-  "kanten": [ { "von": "start", "nach": "pruefen", "text": "eingereicht" } ],
-  "gruppen": [ { "id": "vorgang", "titel": "Vorgang" } ] }
+{ "direction": "down",
+  "nodes": [ { "id": "start", "text": "Request", "shape": "ellipse", "color": "blue" },
+             { "id": "review", "text": "Review", "shape": "rhombus", "group": "process" } ],
+  "edges": [ { "from": "start", "to": "review", "text": "submitted" } ],
+  "groups": [ { "id": "process", "title": "Process" } ] }
 ```
 
 | Model | File |
 | --- | --- |
-| Node `rechteck` / `raute` / `ellipse` | `rectangle` / `diamond` / `ellipse` |
-| Node `zylinder`, `notiz` | `rectangle` (Excalidraw knows neither) |
+| Node `rectangle` / `rhombus` / `ellipse` | `rectangle` / `diamond` / `ellipse` |
+| Node `cylinder`, `note` | `rectangle` (Excalidraw knows neither) |
 | Text of a node | `text` with `containerId` **and** the node in `boundElements` |
-| Edge `pfeil` / `gestrichelt` | `arrow`, `strokeStyle: dashed` when dashed |
-| Edge `linie` | `line` without arrow head |
+| Edge `arrow` / `dashed` | `arrow`, `strokeStyle: dashed` when dashed |
+| Edge `line` | `line` without arrow head |
 | Group | `frame` with `name`; the members carry `frameId` |
 
 Ids: `knoten-<id>`, `kante-<n>`, `gruppe-<id>`, `<element>-text`,

@@ -45,15 +45,16 @@ need the `revision` (SHA-256) the agent read before.
 ## The model
 
 `drawio_erstellen` and `drawio_seite_hinzufuegen` take a description instead of
-coordinates; the keys inside `model` are still German:
+coordinates. The older German keys and values (`knoten`, `kanten`, `richtung`,
+`raute` …) are still accepted:
 
 ```json
-{ "richtung": "unten",
-  "knoten": [ { "id": "start", "text": "Antrag", "form": "ellipse" },
-              { "id": "pruefen", "text": "Prüfung", "form": "raute" },
-              { "id": "ende", "text": "Fertig", "farbe": "gruen" } ],
-  "kanten": [ { "von": "start", "nach": "pruefen" },
-              { "von": "pruefen", "nach": "ende", "text": "ja" } ] }
+{ "direction": "down",
+  "nodes": [ { "id": "start", "text": "Request", "shape": "ellipse" },
+             { "id": "review", "text": "Review", "shape": "rhombus" },
+             { "id": "done", "text": "Done", "color": "green" } ],
+  "edges": [ { "from": "start", "to": "review" },
+             { "from": "review", "to": "done", "text": "yes" } ] }
 ```
 
 Ids from the model stay the cell ids; edges become `kante-1`, `kante-2`, … Two

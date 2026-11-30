@@ -3,7 +3,7 @@
 
 //! Ein Zephyr-Zugang, wie der User ihn im quiver-Fenster pflegt (Aufgabe 15).
 //!
-//! quiver übergibt **alle** Zugänge als JSON in `QUIVER_ZUGAENGE`
+//! quiver übergibt **alle** Zugänge als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `basis_url`,
 //! `api_token`, `projekt`, `nur` und `schreiben`. Dieses Modul macht daraus
 //! geprüfte [`Zugang`]en und wählt den richtigen aus. Das Token bleibt im
@@ -20,19 +20,19 @@ use quiver_tools_kern::zugaenge::{self, ZugaengeFehler};
 use url::Url;
 
 /// Feldname der Basisadresse (Standard: Zephyr Scale Cloud).
-pub const BASIS_URL: &str = "basis_url";
+pub const BASIS_URL: &str = "base_url";
 /// Feldname des API-Tokens (geheim, Pflicht).
 pub const TOKEN: &str = "api_token";
 /// Feldname des Standardprojekts (optional); leer heißt „je Aufruf angeben“.
-pub const PROJEKT: &str = "projekt";
+pub const PROJEKT: &str = "project";
 /// Feldname der erlaubten Projektschlüssel, kommagetrennt (optional).
-pub const NUR: &str = "nur";
+pub const NUR: &str = "only";
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
 pub const CA_ZERTIFIKAT: &str = quiver_tools_kern::net::FELD_CA_ZERTIFIKAT;
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**).
-pub const SCHREIBEN: &str = "schreiben";
+pub const SCHREIBEN: &str = "write";
 
 /// Die Adresse der öffentlichen Zephyr-Scale-Cloud (REST v2).
 pub const STANDARD_BASIS_URL: &str = "https://api.zephyrscale.smartbear.com/v2";
@@ -263,7 +263,7 @@ pub struct Sammlung {
 }
 
 impl Sammlung {
-    /// Aus der echten Umgebung (`QUIVER_ZUGAENGE`).
+    /// Aus der echten Umgebung (`QUIVER_ACCESS`).
     pub fn aus_umgebung() -> Result<Sammlung, SammelFehler> {
         Sammlung::aus_zugaengen(zugaenge::zugaenge()?)
     }

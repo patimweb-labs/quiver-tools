@@ -52,68 +52,91 @@ impl OutlineServer {
         vec![
             lese_werkzeug::<SammlungenParam>(
                 "outline_collections",
-                "Sammlungen",
-                "Listet die Sammlungen (oberste Abschnitte) des Outline mit ihren ids. Der Einstieg, wenn eine Sammlungs-id für outline_structure, outline_list oder outline_create gebraucht wird.",
+                "Collections",
+                "Lists the Outline collections (top-level sections) with their ids. The entry point \
+                 when a collection id is needed for outline_structure, outline_list or \
+                 outline_create.",
             ),
             lese_werkzeug::<StrukturParam>(
                 "outline_structure",
-                "Dokumentbaum",
-                "Zeigt den verschachtelten Dokumentbaum einer Sammlung (Titel und ids, Eltern und Kinder). Zeigt, wie ein Wiki-Abschnitt aufgebaut ist, bevor eine Seite angelegt oder verschoben wird.",
+                "Document tree",
+                "Shows the nested document tree of a collection (titles and ids, parents and \
+                 children). Shows how a wiki section is built before a document is created or moved.",
             ),
             lese_werkzeug::<SuchParam>(
                 "outline_search",
-                "Suche",
-                "Volltextsuche im Outline-Wiki: Treffer mit Textausschnitt und id, den ganzen Text holt outline_read. Zwei oder drei eigentümliche Wörter suchen besser als ein ganzer Satz.",
+                "Search",
+                "Full-text search in the Outline wiki: hits with a snippet and the id; outline_read \
+                 fetches the full text. Two or three distinctive words search better than a whole \
+                 sentence.",
             ),
             lese_werkzeug::<ListenParam>(
                 "outline_list",
-                "Dokumente auflisten",
-                "Listet Dokumente ohne Suchbegriff – standardmäßig die zuletzt geänderten. Filter nach Sammlung, nach Elterndokument oder die eigenen Entwürfe. Für die gezielte Suche outline_search nehmen.",
+                "List documents",
+                "Lists documents without a search term – by default the most recently changed. \
+                 Filter by collection, by parent document, or show your own drafts. For a targeted \
+                 search use outline_search.",
             ),
             lese_werkzeug::<LeseParam>(
                 "outline_read",
-                "Seite lesen",
-                "Liest den Markdown-Rumpf einer Seite über ihre id (aus outline_search, outline_list oder outline_structure). Optional die Kindseiten auflisten. Schreibt keine Datei – dafür gibt es outline_export.",
+                "Read document",
+                "Reads the Markdown body of a document by its id (from outline_search, outline_list or \
+                 outline_structure). Optionally lists the child documents. Writes no file – \
+                 outline_export does that.",
             ),
             lese_werkzeug::<KommentareParam>(
                 "outline_comments",
-                "Kommentare lesen",
-                "Liest die Kommentare einer Seite, Antworten unter ihrem Elternkommentar. Nützlich für offene Fragen und Rückmeldungen, die nie in den Seitentext gewandert sind.",
+                "Read comments",
+                "Reads the comments of a document, answers below their parent comment. Useful for open \
+                 questions and feedback that never made it into the document text.",
             ),
             schreib_werkzeug::<ErstellenParam>(
                 "outline_create",
-                "Seite anlegen",
-                "Legt eine neue Seite aus Markdown an – in einer Sammlung oder unter einer bestehenden Seite. Vorher suchen: eine vorhandene Seite zu ändern ist meist besser als eine zweite, fast gleiche anzulegen.",
+                "Create document",
+                "Creates a new document from Markdown – in a collection or below an existing document. \
+                 Search first: changing an existing document is usually better than creating a \
+                 second, nearly identical one.",
             ),
             schreib_werkzeug::<AendernParam>(
                 "outline_update",
-                "Seite ändern",
-                "Ändert eine Seite: Rumpf ersetzen, einen Abschnitt anhängen oder voranstellen, umbenennen, einen Entwurf veröffentlichen. Beim Ersetzen die Seite vorher lesen, damit nichts verloren geht.",
+                "Update document",
+                "Changes a document: replace the body, append or prepend a section, rename it, publish \
+                 a draft. When replacing, read the document first so nothing is lost.",
             ),
             schreib_werkzeug::<VerschiebenParam>(
                 "outline_move",
-                "Seite verschieben",
-                "Verschiebt eine Seite in eine andere Sammlung oder unter eine andere Elternseite; Kindseiten wandern mit. `to_top_level` hebt eine verschachtelte Seite an den Anfang ihrer Sammlung.",
+                "Move document",
+                "Moves a document into another collection or below another parent document; child \
+                 documents move along. `to_top_level` lifts a nested document to the top of its \
+                 collection.",
             ),
             schreib_werkzeug::<ArchivParam>(
                 "outline_archive",
-                "Seite archivieren",
-                "Archiviert eine Seite (umkehrbar, verschwindet aus der Sammlung), holt eine archivierte oder gelöschte Seite zurück oder macht aus einer Seite wieder einen Entwurf. Löschen nur, wenn die Seite wirklich weg soll.",
+                "Archive document",
+                "Archives a document (reversible, it disappears from the collection), brings back an \
+                 archived or deleted document, or turns a document into a draft again. Delete only \
+                 when the document really has to go.",
             ),
             schreib_werkzeug::<LoeschenParam>(
                 "outline_delete",
-                "Seite löschen",
-                "Legt eine Seite in den Papierkorb, von wo outline_archive sie zurückholt. Mit `permanent: true` wird sie endgültig gelöscht – nur, wenn das ausdrücklich verlangt ist. Archivieren ist meist die bessere Wahl.",
+                "Delete document",
+                "Moves a document to the trash, from where outline_archive brings it back. With \
+                 `permanent: true` it is deleted for good – only when that is explicitly asked for. \
+                 Archiving is usually the better choice.",
             ),
             schreib_werkzeug::<KommentarParam>(
                 "outline_comment",
-                "Kommentar schreiben",
-                "Schreibt einen Kommentar an eine Seite oder antwortet in einem Kommentarstrang. Für eine Frage oder einen Hinweis an die Menschen, denen die Seite gehört – statt sie still zu ändern.",
+                "Write comment",
+                "Writes a comment on a document or answers in a comment thread. For a question or a \
+                 note to the people who own the document – instead of changing it silently.",
             ),
             schreib_werkzeug::<ExportParam>(
                 "outline_export",
-                "Seiten exportieren",
-                "Schreibt eine Seite (optional mit Kindern) oder eine ganze Sammlung als Markdown-Dateien in den Arbeitsordner aus dem quiver-Fenster. Holt Wiki-Inhalte in ein Repository, ohne jede Seite durch das Modell zu schicken. Vorhandene Dateien werden nicht überschrieben.",
+                "Export documents",
+                "Writes a document (optionally with its children) or a whole collection as Markdown \
+                 files into the working folder from the quiver window. Brings wiki content into a \
+                 repository without sending every document through the model. Existing files are \
+                 not overwritten.",
             ),
             profile_tool(&self.zugang),
         ]
@@ -977,216 +1000,224 @@ fn suchkriterien(p: &SuchParam, suchbegriff: &str) -> Value {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `outline_collections`.
+/// Parameters of `outline_collections`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SammlungenParam {
-    /// Wie viele Sammlungen zurückkommen. Standard 50.
+    /// How many collections come back. Default 50.
     #[serde(default)]
     pub limit: Option<u32>,
-    /// Wie viele Sammlungen übersprungen werden (Seitenweise blättern). Standard 0.
+    /// How many collections are skipped (paging). Default 0.
     #[serde(default)]
     pub offset: Option<u32>,
 }
 
-/// Parameter von `outline_structure`.
+/// Parameters of `outline_structure`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct StrukturParam {
-    /// Kennung der Sammlung; steht in outline_collections.
+    /// Id of the collection; shown by outline_collections.
     pub collection_id: String,
 }
 
-/// Parameter von `outline_search`.
+/// Parameters of `outline_search`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SuchParam {
-    /// Suchwörter. Eigentümliche Substantive suchen besser als ganze Fragen.
+    /// Search words. Distinctive nouns search better than whole questions.
     pub query: String,
-    /// Wie viele Treffer zurückkommen. Standard 15.
+    /// How many hits come back. Default 15.
     #[serde(default)]
     pub limit: Option<u32>,
-    /// Wie viele Treffer übersprungen werden. Standard 0.
+    /// How many hits are skipped. Default 0.
     #[serde(default)]
     pub offset: Option<u32>,
-    /// Nur in dieser Sammlung suchen.
+    /// Search only in this collection.
     #[serde(default)]
     pub collection_id: Option<String>,
-    /// Nur diese Seite und ihre Kinder durchsuchen.
+    /// Search only this document and its children.
     #[serde(default)]
     pub document_id: Option<String>,
-    /// Nur Seiten in diesen Zuständen: draft, archived, published. Standard: veröffentlichte.
+    /// Only documents in these states: draft, archived, published. Default:
+    /// published.
     #[serde(default)]
     pub status_filter: Option<Vec<String>>,
-    /// Nur Seiten, die in diesem Zeitraum geändert wurden: day, week, month, year.
+    /// Only documents changed in this period: day, week, month, year.
     #[serde(default)]
     pub date_filter: Option<String>,
 }
 
-/// Parameter von `outline_list`.
+/// Parameters of `outline_list`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListenParam {
-    /// Nur Dokumente in dieser Sammlung.
+    /// Only documents in this collection.
     #[serde(default)]
     pub collection_id: Option<String>,
-    /// Nur direkte Kinder dieser Seite.
+    /// Only direct children of this document.
     #[serde(default)]
     pub parent_document_id: Option<String>,
-    /// Statt einer Liste die eigenen unveröffentlichten Entwürfe. Standard false.
+    /// Your own unpublished drafts instead of a list. Default false.
     #[serde(default)]
     pub drafts: Option<bool>,
-    /// Wie viele Dokumente zurückkommen. Standard 25.
+    /// How many documents come back. Default 25.
     #[serde(default)]
     pub limit: Option<u32>,
-    /// Wie viele Dokumente übersprungen werden. Standard 0.
+    /// How many documents are skipped. Default 0.
     #[serde(default)]
     pub offset: Option<u32>,
-    /// Sortierfeld: updatedAt (Standard), createdAt, title oder index.
+    /// Sort field: updatedAt (default), createdAt, title or index.
     #[serde(default)]
     pub sort: Option<String>,
-    /// ASC oder DESC. Standard DESC.
+    /// ASC or DESC. Default DESC.
     #[serde(default)]
     pub direction: Option<String>,
 }
 
-/// Parameter von `outline_read`.
+/// Parameters of `outline_read`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LeseParam {
-    /// Kennung des Dokuments (uuid) oder die Kürzung aus einer Outline-URL.
+    /// Id of the document (uuid) or the slug from an Outline URL.
     pub id: String,
-    /// Rumpf nach so vielen Zeichen kürzen. Standard 8000, 0 heißt ungekürzt.
-    #[serde(default)]
+    /// Shorten the body after this many characters. Default 8000; 0 means no
+    /// shortening.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
-    /// Auch die direkten Kindseiten auflisten. Standard false.
+    /// Also list the direct child documents. Default false.
     #[serde(default)]
     pub include_children: Option<bool>,
 }
 
-/// Parameter von `outline_comments`.
+/// Parameters of `outline_comments`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentareParam {
-    /// Kennung des Dokuments.
+    /// Id of the document.
     pub document_id: String,
-    /// Wie viele Kommentare zurückkommen. Standard 50.
+    /// How many comments come back. Default 50.
     #[serde(default)]
     pub limit: Option<u32>,
-    /// Wie viele Kommentare übersprungen werden. Standard 0.
+    /// How many comments are skipped. Default 0.
     #[serde(default)]
     pub offset: Option<u32>,
 }
 
-/// Parameter von `outline_create`.
+/// Parameters of `outline_create`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ErstellenParam {
-    /// Titel der Seite. Lieber genau und auffindbar als lang.
+    /// Title of the document. Better precise and findable than long.
     pub title: String,
-    /// Markdown-Rumpf. Den Titel nicht als Überschrift wiederholen – Outline zeigt ihn getrennt.
+    /// Markdown body. Do not repeat the title as a heading – Outline shows it
+    /// separately.
     #[serde(default)]
     pub text: Option<String>,
-    /// Sammlung, in der die Seite oben liegt. Nötig, wenn keine parent_document_id angegeben ist.
+    /// Collection the document sits in at the top. Needed when no
+    /// parent_document_id is given.
     #[serde(default)]
     pub collection_id: Option<String>,
-    /// Die Seite unter dieser Seite einhängen.
+    /// Attach the document below this document.
     #[serde(default)]
     pub parent_document_id: Option<String>,
-    /// Die Seite aus dieser Vorlage anlegen.
+    /// Create the document from this template.
     #[serde(default)]
     pub template_id: Option<String>,
-    /// Emoji oder Symbolname neben dem Titel.
+    /// Emoji or icon name next to the title.
     #[serde(default)]
     pub icon: Option<String>,
-    /// Sofort veröffentlichen. Standard true; false legt einen persönlichen Entwurf an.
+    /// Publish right away. Default true; false creates a personal draft.
     #[serde(default)]
     pub publish: Option<bool>,
 }
 
-/// Parameter von `outline_update`.
+/// Parameters of `outline_update`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Kennung des Dokuments.
+    /// Id of the document.
     pub id: String,
-    /// Markdown, das geschrieben, angehängt oder vorangestellt wird.
+    /// Markdown that is written, appended or prepended.
     #[serde(default)]
     pub text: Option<String>,
-    /// Wie `text` wirkt: replace (Standard, ersetzt alles), append (ans Ende), prepend (an den Anfang).
+    /// How `text` applies: replace (default, replaces everything), append (to
+    /// the end), prepend (to the start).
     #[serde(default)]
     pub mode: Option<String>,
-    /// Neuer Titel.
+    /// New title.
     #[serde(default)]
     pub title: Option<String>,
-    /// Neues Emoji oder Symbol.
+    /// New emoji or icon.
     #[serde(default)]
     pub icon: Option<String>,
-    /// Einen Entwurf veröffentlichen.
+    /// Publish a draft.
     #[serde(default)]
     pub publish: Option<bool>,
 }
 
-/// Parameter von `outline_move`.
+/// Parameters of `outline_move`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerschiebenParam {
-    /// Kennung des zu verschiebenden Dokuments.
+    /// Id of the document to move.
     pub id: String,
-    /// Zielsammlung.
+    /// Target collection.
     #[serde(default)]
     pub collection_id: Option<String>,
-    /// Ziel-Elternseite (hängt das Dokument darunter ein).
+    /// Target parent document (attaches the document below it).
     #[serde(default)]
     pub parent_document_id: Option<String>,
-    /// Aus der aktuellen Elternseite lösen und an den Anfang der Sammlung stellen. Standard false.
+    /// Detach from the current parent and put at the top of the collection.
+    /// Default false.
     #[serde(default)]
     pub to_top_level: Option<bool>,
-    /// Platz unter den neuen Geschwistern (0 = erstes).
+    /// Position among the new siblings (0 = first).
     #[serde(default)]
     pub index: Option<u32>,
 }
 
-/// Parameter von `outline_archive`.
+/// Parameters of `outline_archive`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ArchivParam {
-    /// Kennung des Dokuments.
+    /// Id of the document.
     pub id: String,
-    /// archive (Standard), restore oder unpublish.
+    /// archive (default), restore or unpublish.
     #[serde(default)]
     pub action: Option<String>,
 }
 
-/// Parameter von `outline_delete`.
+/// Parameters of `outline_delete`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LoeschenParam {
-    /// Kennung des Dokuments.
+    /// Id of the document.
     pub id: String,
-    /// Endgültig löschen statt in den Papierkorb legen. Nicht umkehrbar. Standard false.
+    /// Delete for good instead of moving to the trash. Cannot be undone.
+    /// Default false.
     #[serde(default)]
     pub permanent: Option<bool>,
 }
 
-/// Parameter von `outline_comment`.
+/// Parameters of `outline_comment`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentarParam {
-    /// Kennung des Dokuments, das kommentiert wird.
+    /// Id of the document being commented on.
     pub document_id: String,
-    /// Text des Kommentars.
+    /// Text of the comment.
     pub text: String,
-    /// In diesem Kommentarstrang antworten.
+    /// Answer inside this comment thread.
     #[serde(default)]
     pub parent_comment_id: Option<String>,
 }
 
-/// Parameter von `outline_export`.
+/// Parameters of `outline_export`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ExportParam {
-    /// Unterordner im Arbeitsordner aus dem quiver-Fenster (Feld „Arbeitsordner“).
-    /// Leer heißt: direkt in den Arbeitsordner. Absolute Pfade und `..` sind nicht erlaubt.
+    /// Subfolder inside the working folder from the quiver window (field
+    /// "Arbeitsordner"). Empty means: directly into the working folder.
+    /// Absolute paths and `..` are not allowed.
     #[serde(default)]
     pub target_dir: Option<String>,
-    /// Eine Seite exportieren. Schließt collection_id aus.
+    /// Export one document. Rules out collection_id.
     #[serde(default)]
     pub document_id: Option<String>,
-    /// Alle Seiten dieser Sammlung exportieren.
+    /// Export all documents of this collection.
     #[serde(default)]
     pub collection_id: Option<String>,
-    /// Mit document_id auch die verschachtelten Kindseiten exportieren. Standard false.
+    /// With document_id, also export the nested child documents. Default false.
     #[serde(default)]
     pub include_children: Option<bool>,
-    /// Höchstens so viele Dokumente schreiben. Standard 50.
+    /// Write at most this many documents. Default 50.
     #[serde(default)]
     pub limit: Option<u32>,
 }

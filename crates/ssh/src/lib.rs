@@ -6,7 +6,7 @@
 //! | Modul | Aufgabe | Zustand |
 //! |---|---|---|
 //! | [`werkzeug`] | die Felder einer Verbindung, `mehrfach`, `testen` | keiner |
-//! | [`verbindung`] | `QUIVER_ZUGAENGE` → geprüfte `Verbindung`en, Auswahl | Umgebungsvariable |
+//! | [`verbindung`] | `QUIVER_ACCESS` → geprüfte `Verbindung`en, Auswahl | Umgebungsvariable |
 //! | [`pfade`] | wo Schlüssel und `known_hosts` liegen, enge Rechte | Dateien |
 //! | [`verschluesselt`] | private Schlüssel verschlüsselt ablegen (Schlüssel vom Client) | Dateien |
 //! | [`schluessel`] | ed25519 erzeugen, laden, übernehmen, vergleichen | Dateien |

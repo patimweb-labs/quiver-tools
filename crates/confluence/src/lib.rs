@@ -6,7 +6,7 @@
 //! | Modul | Aufgabe | Zustand |
 //! |---|---|---|
 //! | [`werkzeug`] | die Felder einer Site, `mehrfach`, `testen` | keiner |
-//! | [`sites`] | `QUIVER_ZUGAENGE` → geprüfte `Site`s, Auswahl, `nur` | Umgebungsvariable |
+//! | [`sites`] | `QUIVER_ACCESS` → geprüfte `Site`s, Auswahl, `nur` | Umgebungsvariable |
 //! | [`client`] | der einzige Ort mit Netzverkehr (reqwest): Basic, Folgeseiten, 429 | keiner |
 //! | [`fehler`] | 401, 403, 409, HTTP, Netz – ohne Token | keiner |
 //! | [`daten`] | JSON → Werte (Punktpfade, Listen, Datum) | keiner |

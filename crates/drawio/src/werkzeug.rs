@@ -19,9 +19,9 @@ pub const NAME: &str = "drawio";
 /// Anzeigename im quiver-Fenster und in MCP.
 pub const TITEL: &str = "draw.io";
 /// Feld des Arbeitsordners.
-pub const ORDNER: &str = "ordner";
+pub const ORDNER: &str = "folder";
 /// Feld des Schalters „schreiben“.
-pub const SCHREIBEN: &str = "schreiben";
+pub const SCHREIBEN: &str = "write";
 /// Die eine erlaubte Dateiendung dieser Ablage.
 pub const ENDUNG: &str = "drawio";
 
@@ -132,7 +132,7 @@ mod tests {
         assert_eq!(Drawio.titel(), "draw.io");
         assert_eq!(
             felder.iter().map(|feld| feld.name).collect::<Vec<_>>(),
-            vec!["ordner", "schreiben"]
+            vec!["folder", "write"]
         );
         assert_eq!(felder[0].art, FeldArt::Ordner);
         assert!(felder[0].pflicht);
@@ -150,15 +150,15 @@ mod tests {
     #[test]
     fn schreiben_ist_ohne_wert_an() {
         assert!(schreiben_erlaubt(&profil(&[])));
-        assert!(schreiben_erlaubt(&profil(&[("schreiben", "an")])));
-        assert!(!schreiben_erlaubt(&profil(&[("schreiben", "aus")])));
-        assert!(!schreiben_erlaubt(&profil(&[("schreiben", " AUS ")])));
-        assert!(!schreiben_erlaubt(&profil(&[("schreiben", "false")])));
+        assert!(schreiben_erlaubt(&profil(&[("write", "an")])));
+        assert!(!schreiben_erlaubt(&profil(&[("write", "aus")])));
+        assert!(!schreiben_erlaubt(&profil(&[("write", " AUS ")])));
+        assert!(!schreiben_erlaubt(&profil(&[("write", "false")])));
     }
 
     #[test]
     fn der_ordner_kommt_aus_dem_profil() {
         assert_eq!(ordner(&profil(&[])), "");
-        assert_eq!(ordner(&profil(&[("ordner", "/tmp/x")])), "/tmp/x");
+        assert_eq!(ordner(&profil(&[("folder", "/tmp/x")])), "/tmp/x");
     }
 }

@@ -29,13 +29,13 @@ fn eintrag(
     let mut werte: std::collections::BTreeMap<String, String> = [
         ("url", adresse),
         ("pat", pat),
-        ("schreiben", if schreiben { "an" } else { "aus" }),
+        ("write", if schreiben { "an" } else { "aus" }),
     ]
     .into_iter()
     .map(|(feld, wert)| (feld.to_string(), wert.to_string()))
     .collect();
     if let Some(projekt) = projekt {
-        werte.insert("projekt".to_string(), projekt.to_string());
+        werte.insert("project".to_string(), projekt.to_string());
     }
     Eintrag {
         name: name.to_string(),
@@ -232,7 +232,7 @@ async fn das_projekt_kommt_aus_dem_zugang_oder_aus_dem_aufruf() {
     let text = antwort(
         &server,
         "devops_repos",
-        json!({ "verbindung": "kunde", "projekt": "Anderes" }),
+        json!({ "verbindung": "kunde", "project": "Anderes" }),
     )
     .await;
     assert!(text.contains(REPO), "{text}");

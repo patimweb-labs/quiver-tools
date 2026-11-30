@@ -3,7 +3,7 @@
 
 //! Ein SAP-System, wie der User es im quiver-Fenster pflegt (Aufgabe 07).
 //!
-//! quiver übergibt **alle** Systeme als JSON in `QUIVER_ZUGAENGE`
+//! quiver übergibt **alle** Systeme als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `benutzer`, `url`,
 //! `mandant`, `sprache`, `passwort`, `zertifikat_pruefen`, `schreiben`. Dieses Modul macht
 //! daraus geprüfte [`System`]e und wählt das richtige aus. Das Passwort bleibt
@@ -15,19 +15,19 @@ use std::collections::BTreeMap;
 use quiver_tools_kern::zugaenge::{self, ZugaengeFehler};
 
 /// Feldname des SAP-Benutzers (Pflicht).
-pub const BENUTZER: &str = "benutzer";
+pub const BENUTZER: &str = "user";
 /// Feldname der ADT-Adresse (Pflicht), z. B. `https://sap-dev.firma.de:44300`.
 pub const URL: &str = "url";
 /// Feldname des Mandanten (Pflicht), z. B. `100`.
-pub const MANDANT: &str = "mandant";
+pub const MANDANT: &str = "client";
 /// Feldname der Anmeldesprache (Standard `DE`).
-pub const SPRACHE: &str = "sprache";
+pub const SPRACHE: &str = "language";
 /// Feldname des SAP-Passworts (geheim, Pflicht).
-pub const PASSWORT: &str = "passwort";
+pub const PASSWORT: &str = "password";
 /// Feldname des Schalters „Serverzertifikat prüfen“ (Standard an).
-pub const ZERTIFIKAT_PRUEFEN: &str = "zertifikat_pruefen";
+pub const ZERTIFIKAT_PRUEFEN: &str = "verify_certificate";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**, Aufgabe 08).
-pub const SCHREIBEN: &str = "schreiben";
+pub const SCHREIBEN: &str = "write";
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
@@ -227,7 +227,7 @@ pub struct Sammlung {
 }
 
 impl Sammlung {
-    /// Aus der echten Umgebung (`QUIVER_ZUGAENGE`).
+    /// Aus der echten Umgebung (`QUIVER_ACCESS`).
     pub fn aus_umgebung() -> Result<Sammlung, SammelFehler> {
         Sammlung::aus_zugaengen(zugaenge::zugaenge()?)
     }

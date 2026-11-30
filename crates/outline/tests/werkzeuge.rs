@@ -98,7 +98,7 @@ async fn lesende_werkzeuge_holen_und_formatieren() {
     let text = ruf(
         &server,
         "outline_read",
-        json!({ "id": "d1", "max_zeichen": 20 }),
+        json!({ "id": "d1", "max_chars": 20 }),
     )
     .await
     .unwrap();

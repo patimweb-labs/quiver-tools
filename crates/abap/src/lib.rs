@@ -6,7 +6,7 @@
 //! | Modul | Aufgabe | Zustand |
 //! |---|---|---|
 //! | [`werkzeug`] | die Felder eines Systems, `mehrfach`, `testen` | keiner |
-//! | [`systeme`] | `QUIVER_ZUGAENGE` → geprüfte `System`e, Auswahl | Umgebungsvariable |
+//! | [`systeme`] | `QUIVER_ACCESS` → geprüfte `System`e, Auswahl | Umgebungsvariable |
 //! | [`adt::client`] | der einzige Ort mit Netzverkehr (reqwest) | Token + Cookies je System |
 //! | [`adt::sitzung`] | die zustandsbehaftete Sitzung je System, Lock-Tabelle | Cookies, Token, Locks |
 //! | [`adt::xml`] | XML → Baum, ohne Namensräume | keiner |

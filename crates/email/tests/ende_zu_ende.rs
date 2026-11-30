@@ -243,21 +243,21 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
     assert_eq!(eintrag["laufzeit"]["art"], json!("stdio"));
     assert_eq!(eintrag["laufzeit"]["befehl"], json!("/pfad/quiver-email"));
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["EMAIL_ADRESSE"],
-        json!("${adresse}")
+        eintrag["laufzeit"]["umgebung"]["EMAIL_ADDRESS"],
+        json!("${address}")
     );
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["EMAIL_PASSWORT"],
-        json!("${passwort}")
+        eintrag["laufzeit"]["umgebung"]["EMAIL_PASSWORD"],
+        json!("${password}")
     );
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["EMAIL_IMAP_SICHERHEIT"],
-        json!("${imap_sicherheit}")
+        eintrag["laufzeit"]["umgebung"]["EMAIL_IMAP_SECURITY"],
+        json!("${imap_security}")
     );
 
     let felder = eintrag["felder"].as_array().unwrap();
     assert_eq!(felder.len(), 12);
-    assert_eq!(felder[0]["name"], json!("adresse"));
+    assert_eq!(felder[0]["name"], json!("address"));
     assert_eq!(felder[0]["quelle"], json!("client"));
     assert_eq!(felder[0]["pflicht"], json!(true));
     assert_eq!(felder[0]["standard"], json!(null));
@@ -271,14 +271,14 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
 
     let passwort = felder
         .iter()
-        .find(|feld| feld["name"] == json!("passwort"))
+        .find(|feld| feld["name"] == json!("password"))
         .unwrap();
     assert_eq!(passwort["quelle"], json!("geheim"));
     assert_eq!(passwort["pflicht"], json!(true));
 
     let schalter = felder
         .iter()
-        .find(|feld| feld["name"] == json!("zertifikat_pruefen"))
+        .find(|feld| feld["name"] == json!("verify_certificate"))
         .unwrap();
     assert_eq!(schalter["standard"], json!("an"));
     assert_eq!(schalter["quelle"], json!("client"));
@@ -286,7 +286,7 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
     // Der Schreibschutz ist im Zweifel aus.
     let schreiben = felder
         .iter()
-        .find(|feld| feld["name"] == json!("schreiben"))
+        .find(|feld| feld["name"] == json!("write"))
         .unwrap();
     assert_eq!(schreiben["art"], json!("schalter"));
     assert_eq!(schreiben["standard"], json!("aus"));
@@ -299,10 +299,10 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-email"));
     befehl.arg("testen");
     for name in [
-        "EMAIL_ADRESSE",
+        "EMAIL_ADDRESS",
         "EMAIL_IMAP_HOST",
         "EMAIL_SMTP_HOST",
-        "EMAIL_PASSWORT",
+        "EMAIL_PASSWORD",
     ] {
         befehl.env_remove(name);
     }
@@ -310,10 +310,10 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
-    assert!(stderr.contains("EMAIL_ADRESSE"), "{stderr}");
+    assert!(stderr.contains("EMAIL_ADDRESS"), "{stderr}");
     assert!(stderr.contains("EMAIL_IMAP_HOST"), "{stderr}");
     assert!(stderr.contains("EMAIL_SMTP_HOST"), "{stderr}");
-    assert!(stderr.contains("EMAIL_PASSWORT"), "{stderr}");
+    assert!(stderr.contains("EMAIL_PASSWORD"), "{stderr}");
 }
 
 #[test]

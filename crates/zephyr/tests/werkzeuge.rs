@@ -35,18 +35,18 @@ fn eintrag(
     schreiben: bool,
 ) -> Eintrag {
     let mut werte: std::collections::BTreeMap<String, String> = [
-        ("basis_url", basis),
+        ("base_url", basis),
         ("api_token", token),
-        ("schreiben", if schreiben { "an" } else { "aus" }),
+        ("write", if schreiben { "an" } else { "aus" }),
     ]
     .into_iter()
     .map(|(feld, wert)| (feld.to_string(), wert.to_string()))
     .collect();
     if let Some(projekt) = projekt {
-        werte.insert("projekt".to_string(), projekt.to_string());
+        werte.insert("project".to_string(), projekt.to_string());
     }
     if let Some(nur) = nur {
-        werte.insert("nur".to_string(), nur.to_string());
+        werte.insert("only".to_string(), nur.to_string());
     }
     Eintrag {
         name: name.to_string(),
@@ -270,7 +270,7 @@ async fn das_projekt_kommt_aus_dem_zugang_oder_aus_dem_aufruf() {
     let text = antwort(
         &server,
         "zephyr_testfaelle",
-        json!({ "verbindung": "ops", "projekt": PROJEKT_2 }),
+        json!({ "verbindung": "ops", "project": PROJEKT_2 }),
     )
     .await;
     assert!(text.contains("OPS-T1"), "{text}");
@@ -673,7 +673,7 @@ async fn nur_beschraenkt_das_schreiben_auf_erlaubte_projekte() {
     let text = antwort(
         &server,
         "zephyr_testfall_anlegen",
-        json!({ "name": "Neu", "projekt": PROJEKT_2 }),
+        json!({ "name": "Neu", "project": PROJEKT_2 }),
     )
     .await;
     assert!(text.contains("beschränkt"), "{text}");
@@ -1132,7 +1132,7 @@ async fn ein_projekt_das_der_server_nicht_kennt_wird_abgelehnt() {
     let fehler = fehlertext(
         &server,
         "zephyr_testfall_anlegen",
-        json!({ "name": "Neu", "projekt": "GIBTSNICHT" }),
+        json!({ "name": "Neu", "project": "GIBTSNICHT" }),
     )
     .await;
     assert!(
@@ -1491,7 +1491,7 @@ async fn nur_beschraenkt_auch_das_lesen() {
     let text = antwort(
         &server,
         "zephyr_testfaelle",
-        json!({ "projekt": PROJEKT_2 }),
+        json!({ "project": PROJEKT_2 }),
     )
     .await;
     assert!(text.contains("beschränkt"), "{text}");

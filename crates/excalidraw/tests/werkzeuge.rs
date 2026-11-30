@@ -763,5 +763,5 @@ fn das_profil_werkzeug_zeigt_den_ordner_ohne_geheimnis() {
         antwort.contains(&ordner.path().to_string_lossy().to_string()),
         "{antwort}"
     );
-    assert!(antwort.contains("schreiben: an"), "{antwort}");
+    assert!(antwort.contains("write: an"), "{antwort}");
 }

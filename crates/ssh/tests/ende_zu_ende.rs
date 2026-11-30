@@ -3,8 +3,8 @@
 
 //! Ende-zu-Ende: `quiver-ssh` als **Kindprozess** über stdio (SPEC §7).
 //!
-//! So startet quiver das Programm wirklich: es setzt `QUIVER_ZUGAENGE`,
-//! `QUIVER_SSH_DATEN` und `HOME`, und spricht JSON-RPC auf stdin/stdout. Die
+//! So startet quiver das Programm wirklich: es setzt `QUIVER_ACCESS`,
+//! `QUIVER_SSH_DATA` und `HOME`, und spricht JSON-RPC auf stdin/stdout. Die
 //! Attrappe antwortet auf `127.0.0.1`; `HOME` ist ein temp-Ordner, damit
 //! niemals die echte `~/.ssh` gelesen oder geschrieben wird.
 
@@ -34,8 +34,8 @@ impl Kind {
         let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-ssh"));
         // Nichts aus der Umgebung des Testlaufs soll hineinspielen.
         befehl
-            .env_remove("QUIVER_ZUGAENGE")
-            .env_remove("QUIVER_SSH_DATEN")
+            .env_remove("QUIVER_ACCESS")
+            .env_remove("QUIVER_SSH_DATA")
             .env_remove("HOME")
             .env_remove("USERPROFILE");
         for (name, wert) in umgebung {
@@ -160,8 +160,8 @@ impl Kind {
 /// Die Umgebung, die quiver für eine Verbindung setzen würde.
 fn umgebung(daten: &Path, home: &Path, zugaenge: &Value) -> Vec<(&'static str, String)> {
     vec![
-        ("QUIVER_ZUGAENGE", zugaenge.to_string()),
-        ("QUIVER_SSH_DATEN", daten.display().to_string()),
+        ("QUIVER_ACCESS", zugaenge.to_string()),
+        ("QUIVER_SSH_DATA", daten.display().to_string()),
         ("HOME", home.display().to_string()),
     ]
 }
@@ -179,7 +179,7 @@ fn kindprozess_richtet_den_schluessel_ein_und_nutzt_ihn_danach() {
 
         let austausch = tempfile::tempdir().unwrap();
         let mut eintrag = attrappe::zugang("web-01", server.port, Some(attrappe::PASSWORT), None);
-        eintrag["werte"]["austauschordner"] = json!(austausch.path().to_str().unwrap());
+        eintrag["werte"]["exchange_folder"] = json!(austausch.path().to_str().unwrap());
         let mit_passwort = json!([eintrag]);
 
         // Erster Lauf: Passwort-Anmeldung richtet den Schlüssel ein.
@@ -212,10 +212,8 @@ fn kindprozess_richtet_den_schluessel_ein_und_nutzt_ihn_danach() {
             "Passwort auf stderr: {stderr}"
         );
 
-        // Der Schlüssel liegt unter QUIVER_SSH_DATEN/quiver-tools/ssh.
-        let schluessel = daten
-            .path()
-            .join("quiver-tools/ssh/schluessel/web-01_ed25519");
+        // Der Schlüssel liegt unter QUIVER_SSH_DATA/quiver-tools/ssh.
+        let schluessel = daten.path().join("quiver-tools/ssh/keys/web-01_ed25519");
         assert!(schluessel.exists(), "{} fehlt", schluessel.display());
         assert!(daten.path().join("quiver-tools/ssh/known_hosts").exists());
 
@@ -243,9 +241,9 @@ fn kindprozess_richtet_den_schluessel_ein_und_nutzt_ihn_danach() {
 #[test]
 fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
     let (daten, home) = pfade();
-    // Kein QUIVER_ZUGAENGE, aber eigene Pfade – nie die echte ~/.ssh.
+    // Kein QUIVER_ACCESS, aber eigene Pfade – nie die echte ~/.ssh.
     let umgebung = [
-        ("QUIVER_SSH_DATEN", daten.path().display().to_string()),
+        ("QUIVER_SSH_DATA", daten.path().display().to_string()),
         ("HOME", home.path().display().to_string()),
     ];
     let mut kind = Kind::starte(&umgebung);
@@ -304,12 +302,12 @@ fn eintrag_enthaelt_mehrfach_mit_sechs_feldern() {
     assert_eq!(
         namen,
         vec![
-            "benutzer",
+            "user",
             "host",
             "port",
             "anmelde_passwort",
-            "schreiben",
-            "austauschordner"
+            "write",
+            "exchange_folder"
         ]
     );
     assert_eq!(felder[0]["quelle"], json!("client"));
@@ -329,8 +327,8 @@ fn testen_ohne_zugaenge_endet_mit_fehler_und_nennt_die_variable() {
     let (daten, home) = pfade();
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-ssh"))
         .arg("testen")
-        .env_remove("QUIVER_ZUGAENGE")
-        .env("QUIVER_SSH_DATEN", daten.path())
+        .env_remove("QUIVER_ACCESS")
+        .env("QUIVER_SSH_DATA", daten.path())
         .env("HOME", home.path())
         .env_remove("USERPROFILE")
         .output()
@@ -338,7 +336,7 @@ fn testen_ohne_zugaenge_endet_mit_fehler_und_nennt_die_variable() {
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
-    assert!(stderr.contains("QUIVER_ZUGAENGE"), "{stderr}");
+    assert!(stderr.contains("QUIVER_ACCESS"), "{stderr}");
 }
 
 #[test]

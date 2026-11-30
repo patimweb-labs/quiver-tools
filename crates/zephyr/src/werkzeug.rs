@@ -5,7 +5,7 @@
 //!
 //! Wie `quiver-devops` hat Zephyr **mehrere** Zugänge: der User legt im
 //! quiver-Fenster Zugänge an (`Eintrag.mehrfach`), quiver übergibt sie als JSON
-//! in `QUIVER_ZUGAENGE`. Die Felder eines Zugangs stehen darum unter `mehrfach`
+//! in `QUIVER_ACCESS`. Die Felder eines Zugangs stehen darum unter `mehrfach`
 //! und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
@@ -171,13 +171,13 @@ mod tests {
         assert_eq!(
             felder.iter().map(|feld| feld.name).collect::<Vec<_>>(),
             vec![
-                "basis_url",
+                "base_url",
                 "api_token",
-                "projekt",
-                "nur",
-                "unverschluesselt_erlauben",
-                "ca_zertifikat",
-                "schreiben"
+                "project",
+                "only",
+                "allow_insecure",
+                "ca_certificate",
+                "write"
             ]
         );
         // Reihenfolge und Art wie in der Aufgabe vorgegeben.

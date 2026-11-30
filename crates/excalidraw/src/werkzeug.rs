@@ -17,9 +17,9 @@ pub const NAME: &str = "excalidraw";
 /// Anzeigename im quiver-Fenster und in MCP.
 pub const TITEL: &str = "Excalidraw";
 /// Feld „Arbeitsordner“.
-pub const ORDNER: &str = "ordner";
+pub const ORDNER: &str = "folder";
 /// Feld „Schreiben erlauben“.
-pub const SCHREIBEN: &str = "schreiben";
+pub const SCHREIBEN: &str = "write";
 
 /// Das Excalidraw-Werkzeug.
 #[derive(Debug, Clone, Copy, Default)]
@@ -130,7 +130,7 @@ mod tests {
         let felder = werkzeug.felder();
         assert_eq!(
             felder.iter().map(|feld| feld.name).collect::<Vec<_>>(),
-            vec!["ordner", "schreiben"]
+            vec!["folder", "write"]
         );
         assert_eq!(felder[0].art, FeldArt::Ordner);
         assert!(felder[0].pflicht);
@@ -141,18 +141,18 @@ mod tests {
 
     #[test]
     fn der_schalter_ist_ohne_angabe_an() {
-        assert!(schreiben_an(&profil(&[("ordner", "/tmp/x")])));
-        assert!(schreiben_an(&profil(&[("schreiben", "an")])));
-        assert!(!schreiben_an(&profil(&[("schreiben", "aus")])));
-        assert!(!schreiben_an(&profil(&[("schreiben", " false ")])));
-        assert!(!schreiben_an(&profil(&[("schreiben", "nein")])));
-        assert!(schreiben_an(&profil(&[("schreiben", "ja")])));
+        assert!(schreiben_an(&profil(&[("folder", "/tmp/x")])));
+        assert!(schreiben_an(&profil(&[("write", "an")])));
+        assert!(!schreiben_an(&profil(&[("write", "aus")])));
+        assert!(!schreiben_an(&profil(&[("write", " false ")])));
+        assert!(!schreiben_an(&profil(&[("write", "nein")])));
+        assert!(schreiben_an(&profil(&[("write", "ja")])));
     }
 
     #[test]
     fn der_ordner_wird_getrimmt_und_leer_ist_nichts() {
-        assert_eq!(ordner(&profil(&[("ordner", " /tmp/x ")])), Some("/tmp/x"));
-        assert_eq!(ordner(&profil(&[("ordner", "   ")])), None);
+        assert_eq!(ordner(&profil(&[("folder", " /tmp/x ")])), Some("/tmp/x"));
+        assert_eq!(ordner(&profil(&[("folder", "   ")])), None);
         assert_eq!(ordner(&profil(&[])), None);
     }
 

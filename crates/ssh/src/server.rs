@@ -3,7 +3,7 @@
 
 //! Der MCP-Server: sechs Werkzeuge über stdio (Aufgabe 05).
 //!
-//! Die Verbindungen kommen aus `QUIVER_ZUGAENGE` (mehrere je Tool). Fehlt die
+//! Die Verbindungen kommen aus `QUIVER_ACCESS` (mehrere je Tool). Fehlt die
 //! Liste, antwortet jedes Werkzeug mit dem Hinweis auf das quiver-Fenster –
 //! **kein** MCP-Fehler. Jedes Werkzeug nimmt `verbindung`; bei genau einer
 //! Verbindung darf der Name fehlen.
@@ -52,7 +52,7 @@ pub struct SshServer {
 }
 
 impl SshServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`,
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`,
     /// `QUIVER_SSH_DATEN`, `HOME`).
     pub fn neu(zugang: Zugang) -> Self {
         SshServer {
@@ -88,47 +88,48 @@ impl SshServer {
         let mut werkzeuge = vec![
             lese_werkzeug::<StatusParam>(
                 "ssh_status",
-                "Verbindungen",
-                "Listet die im quiver-Fenster eingetragenen SSH-Verbindungen: Name, benutzer@host:port, \
-                 ob ein Schlüssel eingerichtet ist (mit Fingerabdruck), ob ein Passwort für sudo \
-                 hinterlegt ist und ob der Host-Schlüssel schon bekannt ist. Öffnet keine Verbindung.",
+                "Connections",
+                "Lists the SSH connections configured in the quiver window: name, user@host:port, \
+                 whether a key is set up (with fingerprint), whether a password for sudo is stored, \
+                 and whether the host key is already known. Opens no connection.",
             ),
             lese_werkzeug::<ListenParam>(
                 "ssh_list",
-                "Verzeichnis lesen",
-                "Listet ein entferntes Verzeichnis über SFTP: Rechte, Größe, Name; Ordner mit / am Ende. \
-                 Besser als `ls` über ssh_exec, weil das Ergebnis schon sortiert und ohne Rauschen ist.",
+                "List directory",
+                "Lists a remote directory over SFTP: permissions, size, name; directories end with /. \
+                 Better than `ls` through ssh_exec, because the result is already sorted and free of \
+                 noise.",
             ),
             schreib_werkzeug::<ExecParam>(
                 "ssh_exec",
-                "Befehl ausführen",
-                "Führt einen Befehl auf der entfernten Maschine aus und gibt stdout, stderr und den \
-                 Exit-Code zurück. Mit `sudo: true` läuft er als `sudo -S -p '' -- sh -c '<befehl>'`; das \
-                 Passwort kommt aus dem quiver-Fenster und wird nur an sudo übergeben, nie auf der \
-                 Kommandozeile. Befehle laufen ohne Terminal – Programme, die eine Eingabe erwarten, \
-                 warten bis zum Zeitlimit.",
+                "Run command",
+                "Runs a command on the remote machine and returns stdout, stderr and the exit code. \
+                 With `sudo: true` it runs as `sudo -S -p '' -- sh -c '<command>'`; the password comes \
+                 from the quiver window and is only handed to sudo, never put on the command line. \
+                 Commands run without a terminal, so programs that expect input wait until the time \
+                 limit.",
             ),
             schreib_werkzeug::<UploadParam>(
                 "ssh_upload",
-                "Datei hochladen",
-                "Kopiert eine Datei aus dem Austauschordner über SFTP auf die entfernte Maschine. \
-                 `lokal` ist relativ zum Austauschordner aus dem quiver-Fenster und verlässt ihn nie; \
-                 `entfernt` enthält den Dateinamen, eine vorhandene Datei wird dort überschrieben.",
+                "Upload file",
+                "Copies a file from the exchange folder to the remote machine over SFTP. `local` is \
+                 relative to the exchange folder from the quiver window and never leaves it; `remote` \
+                 includes the file name, and an existing file there is overwritten.",
             ),
             schreib_werkzeug::<DownloadParam>(
                 "ssh_download",
-                "Datei herunterladen",
-                "Kopiert eine Datei über SFTP von der entfernten Maschine in den Austauschordner. \
-                 `lokal` ist relativ zum Austauschordner; vorhandene Dateien werden nie überschrieben. \
-                 Für Binärdateien besser als `cat` über ssh_exec.",
+                "Download file",
+                "Copies a file from the remote machine into the exchange folder over SFTP. `local` is \
+                 relative to the exchange folder; existing files are never overwritten. Better than \
+                 `cat` through ssh_exec for binary files.",
             ),
             schreib_werkzeug::<EinrichtenParam>(
                 "ssh_schluessel_einrichten",
-                "Schlüssel einrichten",
-                "Richtet die Schlüssel-Anmeldung neu ein: meldet sich mit dem Passwort an, \
-                 erzeugt einen ed25519-Schlüssel, trägt ihn in ~/.ssh/authorized_keys ein, prüft eine \
-                 neue Verbindung nur mit dem Schlüssel und ersetzt erst dann den alten Schlüssel. \
-                 Nötig nach einem Server-Neuaufbau, wenn die normale Anmeldung den Schlüssel ablehnt.",
+                "Set up key",
+                "Sets up key authentication anew: signs in with the password, creates an ed25519 key, \
+                 adds it to ~/.ssh/authorized_keys, checks a new connection using only the key, and \
+                 only then replaces the old key. Needed after a server rebuild when normal sign-in \
+                 rejects the key.",
             ),
         ];
         if !austausch {
@@ -148,7 +149,11 @@ impl SshServer {
         if !ist_lesend(&werkzeuge, name) {
             let gewaehlt = argumente
                 .as_ref()
-                .and_then(|karte| karte.get("verbindung"))
+                .and_then(|karte| {
+                    // Der englische Name gilt; ein gespeicherter Prompt eines
+                    // Agenten kann noch den deutschen nennen.
+                    karte.get("connection").or_else(|| karte.get("verbindung"))
+                })
                 .and_then(|wert| wert.as_str());
             if let Ok(verbindung) = self.waehlen(gewaehlt) {
                 if !verbindung.schreiben_erlaubt() {
@@ -560,73 +565,78 @@ fn sudo_abgelehnt(stderr: &str) -> bool {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `ssh_status`.
+/// Parameters of `ssh_status`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct StatusParam {
-    /// Nur diese Verbindung zeigen. Ohne Angabe: alle.
-    #[serde(default)]
+    /// Only this connection; without it, all of them.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `ssh_list`.
+/// Parameters of `ssh_list`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListenParam {
-    /// Entferntes Verzeichnis, z. B. /var/log oder . . Standard: das Anmeldeverzeichnis.
-    #[serde(default)]
+    /// Remote directory, e.g. /var/log or . . Default: the login directory.
+    #[serde(rename = "path", alias = "pfad", default)]
     pub pfad: Option<String>,
-    /// Verbindung; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Connection; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `ssh_exec`.
+/// Parameters of `ssh_exec`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ExecParam {
-    /// Verbindung; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Connection; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Die Befehlszeile, wie sie in `sh -c` läuft.
+    /// The command line, exactly as `sh -c` runs it.
+    #[serde(rename = "command", alias = "befehl")]
     pub befehl: String,
-    /// Mit sudo ausführen (`sudo -S -p '' -- sh -c '<befehl>'`). Standard false.
-    #[serde(default)]
+    /// Run with sudo (`sudo -S -p '' -- sh -c '<command>'`). Default false.
+    #[serde(rename = "sudo", default)]
     pub sudo: Option<bool>,
-    /// Zeitlimit in Sekunden, 1–600. Standard 60.
-    #[serde(default)]
+    /// Time limit in seconds, 1–600. Default 60.
+    #[serde(rename = "timeout", alias = "zeitlimit", default)]
     pub zeitlimit: Option<u32>,
-    /// Höchstens so viele Zeichen je stdout/stderr. Standard 8000.
-    #[serde(default)]
+    /// At most this many characters per stdout/stderr. Default 8000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `ssh_upload`.
+/// Parameters of `ssh_upload`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct UploadParam {
-    /// Verbindung; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Connection; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Datei auf diesem Gerät. Absolute Pfade sind am sichersten.
+    /// File on this machine. Absolute paths are safest.
+    #[serde(rename = "local", alias = "lokal")]
     pub lokal: String,
-    /// Ziel auf der entfernten Maschine, mit Dateinamen.
+    /// Target on the remote machine, including the file name.
+    #[serde(rename = "remote", alias = "entfernt")]
     pub entfernt: String,
 }
 
-/// Parameter von `ssh_download`.
+/// Parameters of `ssh_download`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DownloadParam {
-    /// Verbindung; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Connection; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Datei auf der entfernten Maschine.
+    /// File on the remote machine.
+    #[serde(rename = "remote", alias = "entfernt")]
     pub entfernt: String,
-    /// Ziel auf diesem Gerät, mit Dateinamen.
+    /// Target on this machine, including the file name.
+    #[serde(rename = "local", alias = "lokal")]
     pub lokal: String,
 }
 
-/// Parameter von `ssh_schluessel_einrichten`.
+/// Parameters of `ssh_schluessel_einrichten`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct EinrichtenParam {
-    /// Verbindung; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Connection; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
@@ -637,13 +647,12 @@ impl ServerHandler for SshServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "SSH/SFTP: Befehle ausführen, Verzeichnisse lesen, Dateien übertragen und die \
-                 Schlüssel-Anmeldung einrichten. Die {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}en) legt der \
-                 User im quiver-Fenster unter Tools → {TITEL} an; jedes Werkzeug nimmt `verbindung`, \
-                 bei genau einer Verbindung darf der Name fehlen. Fehlt die Liste, sagen die \
-                 Werkzeuge das als Text. quiver-ssh meldet sich nach der ersten Einrichtung nur noch \
-                 mit einem Schlüssel an; das Passwort wird nur für die Einrichtung und für sudo \
-                 gebraucht und steht in keiner Antwort."
+                "SSH/SFTP: run commands, read directories, transfer files and set up key \
+                 authentication. The user creates the {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}en) in the \
+                 quiver window under Tools → {TITEL}; every tool takes `connection`, and with exactly \
+                 one connection the name may be left out. If the list is missing, the tools say so as \
+                 plain text. After the first setup quiver-ssh signs in with a key only; the password is \
+                 needed for the setup and for sudo, and never appears in an answer."
             ))
     }
 
@@ -718,11 +727,11 @@ mod tests {
                 assert_eq!(hinweise.read_only_hint, Some(false), "{}", werkzeug.name);
                 assert_eq!(hinweise.destructive_hint, Some(true), "{}", werkzeug.name);
             }
-            // Jedes Werkzeug kennt `verbindung`.
+            // Jedes Werkzeug kennt `connection`.
             let eigenschaften = &werkzeug.input_schema["properties"];
             assert!(
-                eigenschaften.get("verbindung").is_some(),
-                "{} kennt kein `verbindung`: {eigenschaften:?}",
+                eigenschaften.get("connection").is_some(),
+                "{} kennt kein `connection`: {eigenschaften:?}",
                 werkzeug.name
             );
         }
@@ -743,7 +752,7 @@ mod tests {
             }
         }]);
         let sammlung =
-            Sammlung::mit_umgebung(|name| (name == "QUIVER_ZUGAENGE").then(|| liste.to_string()));
+            Sammlung::mit_umgebung(|name| (name == "QUIVER_ACCESS").then(|| liste.to_string()));
         let server = SshServer::mit(Zugang::mit_umgebung(&Ssh, |_| None), pfade, sammlung);
         let namen: Vec<String> = server
             .werkzeuge()

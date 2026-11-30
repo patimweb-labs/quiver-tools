@@ -4,7 +4,7 @@
 //! Der MCP-Server: 25 Werkzeuge über stdio (Aufgaben 07 und 08).
 //!
 //! Neunzehn lesende Werkzeuge (Teil 1) und sechs schreibende (Teil 2) – dazu
-//! aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ZUGAENGE`
+//! aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
 //! `system`; bei genau einem System darf der Name fehlen.
@@ -98,7 +98,7 @@ pub struct AbapServer {
 }
 
 impl AbapServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: Zugang) -> Self {
         AbapServer {
             zugang,
@@ -1758,8 +1758,8 @@ pub struct ObjektParam {
     /// Objekt-URL, z. B. `/sap/bc/adt/oo/classes/zcl_my_class`. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
-    #[serde(default)]
+    /// Kind as a hint for the search, e.g. `CLAS/OC`.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
 }
 
@@ -1775,11 +1775,11 @@ pub struct LesenParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
-    #[serde(default)]
+    /// Kind as a hint for the search, e.g. `CLAS/OC`.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
-    /// Quelltext nach so vielen Zeichen kürzen. Standard 20000.
-    #[serde(default)]
+    /// Shorten the source after this many characters. Default 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
@@ -1813,8 +1813,8 @@ pub struct TabellenParam {
     pub system: Option<String>,
     /// Tabellen- oder Sichtname, z. B. `SFLIGHT`.
     pub table: String,
-    /// Höchstens so viele Zeilen. Standard 100, höchstens 1000.
-    #[serde(default)]
+    /// At most this many rows. Default 100, at most 1000.
+    #[serde(rename = "max_rows", alias = "max_zeilen", default)]
     pub max_zeilen: Option<u32>,
     /// Bedingung ohne WHERE, z. B. `CARRID = 'LH'`.
     #[serde(default)]
@@ -1829,8 +1829,8 @@ pub struct AbfrageParam {
     pub system: Option<String>,
     /// ABAP-SQL-SELECT, z. B. `SELECT carrid, connid FROM sflight`.
     pub sql: String,
-    /// Höchstens so viele Zeilen. Standard 100, höchstens 1000.
-    #[serde(default)]
+    /// At most this many rows. Default 100, at most 1000.
+    #[serde(rename = "max_rows", alias = "max_zeilen", default)]
     pub max_zeilen: Option<u32>,
 }
 
@@ -1846,8 +1846,8 @@ pub struct SyntaxParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Zu prüfender Quelltext. Ohne Angabe wird der gespeicherte geprüft.
     #[serde(default)]
@@ -1866,8 +1866,8 @@ pub struct TestParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Auch gefährliche Tests. Standard false.
     #[serde(default)]
@@ -1895,8 +1895,8 @@ pub struct AtcParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Prüfvariante. Standard `DEFAULT`.
     #[serde(default)]
@@ -1965,8 +1965,8 @@ pub struct TextelementParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// `symbols`, `selections` oder `headings`. Standard `symbols`.
     #[serde(default)]
@@ -1988,7 +1988,7 @@ pub struct SperrParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Sperrmodus: `MODIFY` (Standard) oder `EDIT`.
     #[serde(default, rename = "accessMode")]
@@ -2019,7 +2019,7 @@ pub struct EntsperrParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Der Handle aus `abap_lock`.
     #[serde(rename = "lockHandle")]
@@ -2050,7 +2050,7 @@ pub struct SchreibParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Der vollständige neue Quelltext (höchstens 2 MB).
     pub source: String,
@@ -2086,7 +2086,7 @@ pub struct AktivierParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Vorprüfung anfordern. Standard `true`.
     #[serde(default, rename = "preauditRequested")]
@@ -2151,7 +2151,7 @@ pub struct TextelementeSchreibenParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// `symbols`, `selections` oder `headings`.
     pub category: String,
@@ -2473,7 +2473,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "abap_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

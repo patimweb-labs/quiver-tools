@@ -3,7 +3,7 @@
 
 //! Ende-zu-Ende: `quiver-confluence` als **Kindprozess** über stdio (SPEC §7).
 //!
-//! So startet quiver das Programm wirklich: es setzt `QUIVER_ZUGAENGE` und
+//! So startet quiver das Programm wirklich: es setzt `QUIVER_ACCESS` und
 //! spricht JSON-RPC auf stdin/stdout. Die Attrappe antwortet auf `127.0.0.1`;
 //! ein echtes Confluence ist nie im Spiel.
 
@@ -31,7 +31,7 @@ impl Kind {
     fn starte(umgebung: &[(&'static str, String)]) -> Kind {
         let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-confluence"));
         // Nichts aus der Umgebung des Testlaufs soll hineinspielen.
-        befehl.env_remove("QUIVER_ZUGAENGE");
+        befehl.env_remove("QUIVER_ACCESS");
         for (name, wert) in umgebung {
             befehl.env(name, wert);
         }
@@ -170,7 +170,7 @@ fn zugaenge(adresse: &str, schreiben: bool) -> Value {
             "url": adresse,
             "email": attrappe::EMAIL,
             "api_token": attrappe::TOKEN_A,
-            "schreiben": if schreiben { "an" } else { "aus" },
+            "write": if schreiben { "an" } else { "aus" },
         }
     }])
 }
@@ -188,10 +188,7 @@ fn kindprozess_listet_alle_werkzeuge_und_liest() {
     let laufzeit = tokio::runtime::Runtime::new().unwrap();
     laufzeit.block_on(async {
         let server = attrappe::Attrappe::starte().await;
-        let umgebung = [(
-            "QUIVER_ZUGAENGE",
-            zugaenge(&server.adresse, true).to_string(),
-        )];
+        let umgebung = [("QUIVER_ACCESS", zugaenge(&server.adresse, true).to_string())];
 
         let mut kind = Kind::starte(&umgebung);
         let werkzeuge = kind.begruessen();
@@ -291,10 +288,7 @@ fn kindprozess_legt_eine_seite_an_und_aendert_sie() {
     let laufzeit = tokio::runtime::Runtime::new().unwrap();
     laufzeit.block_on(async {
         let server = attrappe::Attrappe::starte().await;
-        let umgebung = [(
-            "QUIVER_ZUGAENGE",
-            zugaenge(&server.adresse, true).to_string(),
-        )];
+        let umgebung = [("QUIVER_ACCESS", zugaenge(&server.adresse, true).to_string())];
 
         let mut kind = Kind::starte(&umgebung);
         kind.begruessen();
@@ -337,7 +331,7 @@ fn ohne_schreiben_antwortet_der_kindprozess_ohne_anfrage() {
     laufzeit.block_on(async {
         let server = attrappe::Attrappe::starte().await;
         let umgebung = [(
-            "QUIVER_ZUGAENGE",
+            "QUIVER_ACCESS",
             zugaenge(&server.adresse, false).to_string(),
         )];
 
@@ -422,10 +416,10 @@ fn eintrag_enthaelt_mehrfach_mit_fuenf_feldern_und_token_link() {
             "url",
             "email",
             "api_token",
-            "nur",
-            "unverschluesselt_erlauben",
-            "ca_zertifikat",
-            "schreiben"
+            "only",
+            "allow_insecure",
+            "ca_certificate",
+            "write"
         ]
     );
 
@@ -452,17 +446,17 @@ fn eintrag_enthaelt_mehrfach_mit_fuenf_feldern_und_token_link() {
         json!("https://id.atlassian.com/manage-profile/security/api-tokens")
     );
     // `nur` ist optional und offen.
-    assert_eq!(felder[3]["name"], json!("nur"));
+    assert_eq!(felder[3]["name"], json!("only"));
     assert_eq!(felder[3]["art"], json!("text"));
     assert_eq!(felder[3]["pflicht"], json!(false));
     // Die Härtung: Adresse ohne TLS nur mit Schalter, eigenes CA-Zertifikat.
-    assert_eq!(felder[4]["name"], json!("unverschluesselt_erlauben"));
+    assert_eq!(felder[4]["name"], json!("allow_insecure"));
     assert_eq!(felder[4]["art"], json!("schalter"));
     assert_eq!(felder[4]["standard"], json!("aus"));
-    assert_eq!(felder[5]["name"], json!("ca_zertifikat"));
+    assert_eq!(felder[5]["name"], json!("ca_certificate"));
     assert_eq!(felder[5]["art"], json!("text"));
     // Der Schalter „schreiben“ steht am Ende und ist im Zweifel aus.
-    assert_eq!(felder[6]["name"], json!("schreiben"));
+    assert_eq!(felder[6]["name"], json!("write"));
     assert_eq!(felder[6]["art"], json!("schalter"));
     assert_eq!(felder[6]["standard"], json!("aus"));
     assert_eq!(felder[6]["pflicht"], json!(false));
@@ -476,13 +470,13 @@ fn eintrag_enthaelt_mehrfach_mit_fuenf_feldern_und_token_link() {
 fn testen_ohne_zugaenge_endet_mit_fehler_und_nennt_die_variable() {
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-confluence"))
         .arg("testen")
-        .env_remove("QUIVER_ZUGAENGE")
+        .env_remove("QUIVER_ACCESS")
         .output()
         .expect("quiver-confluence testen startet nicht");
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
-    assert!(stderr.contains("QUIVER_ZUGAENGE"), "{stderr}");
+    assert!(stderr.contains("QUIVER_ACCESS"), "{stderr}");
 }
 
 #[test]
@@ -492,10 +486,7 @@ fn testen_meldet_sich_an_der_attrappe_an() {
         let server = attrappe::Attrappe::starte().await;
         let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-confluence"))
             .arg("testen")
-            .env(
-                "QUIVER_ZUGAENGE",
-                zugaenge(&server.adresse, true).to_string(),
-            )
+            .env("QUIVER_ACCESS", zugaenge(&server.adresse, true).to_string())
             .output()
             .expect("quiver-confluence testen startet nicht");
         assert!(
@@ -521,7 +512,7 @@ fn hilfe_und_version_nennen_das_programm() {
     let text = String::from_utf8_lossy(&hilfe.stdout);
     assert!(text.contains("quiver-confluence eintrag"), "{text}");
     assert!(text.contains("MCP über stdio"), "{text}");
-    assert!(text.contains("QUIVER_ZUGAENGE"), "{text}");
+    assert!(text.contains("QUIVER_ACCESS"), "{text}");
 
     let version = Command::new(env!("CARGO_BIN_EXE_quiver-confluence"))
         .arg("--version")

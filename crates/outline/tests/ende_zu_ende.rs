@@ -269,14 +269,14 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
     // Härtung: Adresse ohne TLS nur mit Schalter, eigenes CA-Zertifikat,
     // Arbeitsordner und ein Schreibschalter, der im Zweifel aus ist.
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["OUTLINE_UNVERSCHLUESSELT_ERLAUBEN"],
-        json!("${unverschluesselt_erlauben}")
+        eintrag["laufzeit"]["umgebung"]["OUTLINE_ALLOW_INSECURE"],
+        json!("${allow_insecure}")
     );
     let schalter = eintrag["felder"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|feld| feld["name"] == json!("schreiben"))
+        .find(|feld| feld["name"] == json!("write"))
         .expect("Schreibschalter fehlt");
     assert_eq!(schalter["art"], json!("schalter"));
     assert_eq!(schalter["standard"], json!("aus"));

@@ -4,7 +4,7 @@
 //! quiver-ssh gegen den Test-SSH-Server: die Wege aus Aufgabe 05.
 //!
 //! Kein Test spricht mit einem echten Host. Die Attrappe läuft auf 127.0.0.1,
-//! `HOME` und `QUIVER_SSH_DATEN` sind temp-Ordner; der Prozess bekommt keine
+//! `HOME` und `QUIVER_SSH_DATA` sind temp-Ordner; der Prozess bekommt keine
 //! fremde Umgebung.
 
 mod attrappe;
@@ -30,7 +30,7 @@ struct Aufbau {
 
 impl Aufbau {
     /// Ein Server mit den angegebenen Verbindungen; `None` heißt: kein
-    /// `QUIVER_ZUGAENGE` gesetzt (leere Liste).
+    /// `QUIVER_ACCESS` gesetzt (leere Liste).
     fn neu(zugaenge: Option<&[Value]>) -> Aufbau {
         Aufbau::mit_schutz(zugaenge, quiver_ssh::Schutz::Offen)
     }
@@ -58,7 +58,7 @@ impl Aufbau {
             None => String::new(),
         };
         let sammlung = Sammlung::mit_umgebung(|name| {
-            (!sammlung.is_empty() && name == "QUIVER_ZUGAENGE").then(|| sammlung.clone())
+            (!sammlung.is_empty() && name == "QUIVER_ACCESS").then(|| sammlung.clone())
         })
         .unwrap();
         let server = SshServer::mit(
@@ -77,8 +77,7 @@ impl Aufbau {
     fn mit(&self, zugaenge: &[Value]) -> SshServer {
         let json = Value::Array(zugaenge.to_vec()).to_string();
         let sammlung =
-            Sammlung::mit_umgebung(|name| (name == "QUIVER_ZUGAENGE").then(|| json.clone()))
-                .unwrap();
+            Sammlung::mit_umgebung(|name| (name == "QUIVER_ACCESS").then(|| json.clone())).unwrap();
         SshServer::mit(
             Zugang::mit_umgebung(&Ssh, |_| None),
             self.pfade.clone(),

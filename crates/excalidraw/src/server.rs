@@ -79,78 +79,78 @@ impl ExcalidrawServer {
         let mut alle = vec![
             lesend::<LeerParam>(
                 "excalidraw_status",
-                "Arbeitsordner",
-                "Zeigt den Arbeitsordner, die Anzahl der Dateien und ob der Schalter „schreiben“ \
-                 an ist. Öffnet keine Datei.",
+                "Working folder",
+                "Shows the working folder, the number of files and whether the `write` switch is \
+                 on. Opens no file.",
             ),
             lesend::<LeerParam>(
                 "excalidraw_liste",
-                "Dateien",
-                "Listet alle .excalidraw-Dateien im Arbeitsordner (auch in Unterordnern) mit Größe \
-                 und Änderungszeit.",
+                "Files",
+                "Lists all .excalidraw files in the working folder (including subfolders) with size \
+                 and modification time.",
             ),
             lesend::<LesenParam>(
                 "excalidraw_lesen",
-                "Datei lesen",
-                "Beschreibt eine Datei knapp: je Element Id, Art, Text, Lage und Bindungen, dazu \
-                 der `stand` für Änderungen. Mit `roh: true` kommt der Quelltext (gekürzt).",
+                "Read file",
+                "Describes a file briefly: per element the id, kind, text, position and bindings, \
+                 plus the `revision` for changes. With `raw: true` the source comes back \
+                 (shortened).",
             ),
             lesend::<BildParam>(
                 "excalidraw_bild",
-                "Bild ansehen",
-                "Zeichnet die Datei als PNG und gibt es als Bild zurück; die Antwort nennt, was \
-                 nicht gezeichnet wurde. Gezeichnet werden rectangle, diamond, ellipse, line, \
-                 arrow, text, freedraw und frame; image wird zum Platzhalter.",
+                "View image",
+                "Draws the file as PNG and returns it as an image; the answer names what was not \
+                 drawn. Rectangle, diamond, ellipse, line, arrow, text, freedraw and frame are \
+                 drawn; image becomes a placeholder.",
             ),
             oeffnend::<OeffnenParam>(
                 "excalidraw_oeffnen",
-                "Im Browser öffnen",
-                "Öffnet https://excalidraw.com im Standardbrowser und nennt den vollen Pfad der \
-                 Datei – die Datei wird in das Fenster gezogen. Es wird nichts hochgeladen. Mit \
-                 `nur_link: true` wird nichts geöffnet; die Antwort nennt nur Adresse und Pfad.",
+                "Open in browser",
+                "Opens https://excalidraw.com in the default browser and names the full path of the \
+                 file – drag the file into the window. Nothing is uploaded. With `link_only: true` \
+                 nothing is opened; the answer only names the URL and the path.",
             ),
             schreibend::<ErstellenParam>(
                 "excalidraw_erstellen",
-                "Aus Beschreibung erstellen",
-                "Legt eine neue Datei aus `modell` an: `knoten` (id, text, form, farbe?, gruppe?), \
-                 `kanten` (von, nach, text?, art) und `gruppen` (id, titel), dazu `richtung`. Das \
-                 Layout rechnet die Kiste; Formen bekommen ihren Text als gebundenen Text, Kanten \
-                 werden zu Pfeilen mit beiden Bindungen. Überschreibt nie eine vorhandene Datei.",
+                "Create from description",
+                "Creates a new file from `model`: `nodes` (id, text, shape, color?, group?), \
+                 `edges` (from, to, text?, kind) and `groups` (id, title), plus `direction`. The \
+                 layout is computed by the crate; shapes get their text as bound text, edges become \
+                 arrows with both bindings. Never overwrites an existing file.",
             ),
             schreibend::<QuelltextParam>(
                 "excalidraw_aus_quelltext",
-                "Aus Quelltext schreiben",
-                "Schreibt eine fertige .excalidraw-Datei aus `quelltext`. Der Text wird streng \
-                 geprüft: type „excalidraw“, version 2, alle Pflichtfelder je Element und \
-                 Bindungen auf beiden Seiten. Überschreibt nie eine vorhandene Datei.",
+                "Write from source",
+                "Writes a finished .excalidraw file from `json`. The text is checked strictly: type \
+                 \"excalidraw\", version 2, all required fields per element, and bindings on both \
+                 sides. Never overwrites an existing file.",
             ),
             schreibend::<AendernParam>(
                 "excalidraw_elemente_aendern",
-                "Elemente ändern",
-                "Ändert Elemente je Id: `text`, `farbe`, `form`, `x`/`y`/`breite`/`hoehe` und \
-                 `verbindungen` (verbinden oder mit `entfernen: true` lösen). Texte in Formen und \
-                 Pfeile an Elementen bleiben beidseitig gebunden; Verschieben zieht sie mit. \
-                 Braucht `datei` und den gelesenen `stand`.",
+                "Change elements",
+                "Changes elements per id: `text`, `color`, `shape`, `x`/`y`/`width`/`height` and \
+                 `connections` (connect, or detach with `remove: true`). Text inside shapes and \
+                 arrows on elements stay bound on both sides; moving drags them along. Needs `file` \
+                 and the `revision` that was read.",
             ),
             schreibend::<HinzufuegenParam>(
                 "excalidraw_elemente_hinzufuegen",
-                "Elemente hinzufügen",
-                "Fügt Elemente hinzu: rectangle, diamond, ellipse, text, line, arrow, frame, \
-                 image (Platzhalter). Pfeile nennen `von` und `nach` und bekommen beide Bindungen; \
-                 Formen mit `text` bekommen einen gebundenen Text.",
+                "Add elements",
+                "Adds elements: rectangle, diamond, ellipse, text, line, arrow, frame, image \
+                 (placeholder). Arrows name `from` and `to` and get both bindings; shapes with \
+                 `text` get bound text.",
             ),
             schreibend::<EntfernenParam>(
                 "excalidraw_elemente_entfernen",
-                "Elemente entfernen",
-                "Entfernt Elemente über ihre Ids und löst dabei jede Bindung in beide Richtungen \
-                 auf: Texte werden frei, Pfeile verlieren das Ende, Rahmen lassen ihre Mitglieder \
-                 frei.",
+                "Remove elements",
+                "Removes elements by their ids and releases every binding in both directions: texts \
+                 become free, arrows lose their end, frames release their members.",
             ),
             schreibend::<ExportParam>(
                 "excalidraw_exportieren",
-                "Exportieren",
-                "Schreibt die Datei als SVG oder PNG in den Arbeitsordner (`ausgabe` endet auf .svg \
-                 oder .png). Vorhandene Ausgaben werden nie überschrieben.",
+                "Export",
+                "Writes the file as SVG or PNG into the working folder (`output` ends in .svg or \
+                 .png). Existing output files are never overwritten.",
             ),
         ];
         alle.push(profile_tool(&self.zugang));
@@ -760,49 +760,54 @@ fn vorlage_aus(neues: &NeuesParam) -> Result<Vorlage, McpError> {
 
 // -------------------------------------------------------------- Parameter
 
-/// Keine Argumente.
+/// No arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LeerParam {}
 
 /// `excalidraw_lesen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct LesenParam {
-    /// Pfad im Arbeitsordner, z. B. `plan.excalidraw`.
+    /// Path inside the working folder, e.g. `plan.excalidraw`.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Den Quelltext statt der Beschreibung zeigen (gekürzt).
-    #[serde(default)]
+    /// Show the source instead of the summary (shortened).
+    #[serde(rename = "raw", alias = "roh", default)]
     pub roh: bool,
-    /// Höchstzahl Zeichen für `roh` (Standard 20000).
-    #[serde(default)]
+    /// Maximum number of characters for `raw` (default 20000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
 /// `excalidraw_bild`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct BildParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Größte Kantenlänge des PNG in Pixeln (Standard 1600, höchstens 2000).
-    #[serde(default)]
+    /// Largest edge length of the PNG in pixels (default 1600, at most 2000).
+    #[serde(rename = "max_edge", alias = "max_kante", default)]
     pub max_kante: Option<u32>,
 }
 
 /// `excalidraw_oeffnen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct OeffnenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Nichts öffnen, nur Adresse und Pfad nennen.
-    #[serde(default)]
+    /// Open nothing, only name the URL and the path.
+    #[serde(rename = "link_only", alias = "nur_link", default)]
     pub nur_link: bool,
 }
 
 /// `excalidraw_erstellen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ErstellenParam {
-    /// Pfad im Arbeitsordner; die Datei darf es noch nicht geben.
+    /// Path inside the working folder; the file must not exist yet.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Das Modell: `{ richtung, knoten: [...], kanten: [...], gruppen: [...] }`.
+    /// The model: `{ direction, nodes: [...], edges: [...], groups: [...] }`.
+    #[serde(rename = "model", alias = "modell")]
     #[schemars(with = "serde_json::Map<String, Value>")]
     pub modell: Value,
 }
@@ -810,141 +815,159 @@ pub struct ErstellenParam {
 /// `excalidraw_aus_quelltext`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct QuelltextParam {
-    /// Pfad im Arbeitsordner; die Datei darf es noch nicht geben.
+    /// Path inside the working folder; the file must not exist yet.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Die fertige Datei als JSON.
+    /// The finished file as JSON.
+    #[serde(rename = "json", alias = "quelltext")]
     pub quelltext: String,
 }
 
-/// Eine Änderung an einem Element.
+/// One change to an element.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AenderungParam {
-    /// Id des Elements (aus `excalidraw_lesen`).
+    /// Id of the element (from `excalidraw_lesen`).
+    #[serde(rename = "id")]
     pub id: String,
-    /// Neuer Text (bei einer Form: der Text darin).
-    #[serde(default)]
+    /// New text (for a shape: the text inside it).
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
-    /// Neue Füllfarbe: blau, gruen, rot, gelb, grau, violett, orange, tuerkis.
-    #[serde(default)]
+    /// New fill colour: blue, green, red, yellow, grey, purple, orange,
+    /// turquoise.
+    #[serde(rename = "color", alias = "farbe", default)]
     pub farbe: Option<String>,
-    /// Neue Form: rechteck, raute, ellipse (auch zylinder, notiz → Rechteck).
-    #[serde(default)]
+    /// New shape: rectangle, rhombus, ellipse (cylinder and note become a
+    /// rectangle).
+    #[serde(rename = "shape", alias = "form", default)]
     pub form: Option<String>,
-    /// Neue linke Kante.
-    #[serde(default)]
+    /// New left edge.
+    #[serde(rename = "x", default)]
     pub x: Option<f64>,
-    /// Neue Oberkante.
-    #[serde(default)]
+    /// New top edge.
+    #[serde(rename = "y", default)]
     pub y: Option<f64>,
-    /// Neue Breite.
-    #[serde(default)]
+    /// New width.
+    #[serde(rename = "width", alias = "breite", default)]
     pub breite: Option<f64>,
-    /// Neue Höhe.
-    #[serde(default)]
+    /// New height.
+    #[serde(rename = "height", alias = "hoehe", default)]
     pub hoehe: Option<f64>,
 }
 
-/// Eine Verbindung zwischen zwei Elementen.
+/// A connection between two elements.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct VerbindungParam {
-    /// Id des Ausgangselements.
+    /// Id of the element the connection starts at.
+    #[serde(rename = "from", alias = "von")]
     pub von: String,
-    /// Id des Zielelements.
+    /// Id of the element the connection ends at.
+    #[serde(rename = "to", alias = "nach")]
     pub nach: String,
-    /// Art: pfeil, linie, gestrichelt (Standard pfeil).
-    #[serde(default)]
+    /// Kind: arrow, line, dashed (default arrow).
+    #[serde(rename = "kind", alias = "art", default)]
     pub art: Option<String>,
-    /// Die Verbindung löschen statt anlegen (entfernt den Pfeil).
-    #[serde(default)]
+    /// Delete the connection instead of creating it (removes the arrow).
+    #[serde(rename = "remove", alias = "entfernen", default)]
     pub entfernen: bool,
 }
 
 /// `excalidraw_elemente_aendern`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Der zuletzt gelesene `stand` (SHA-256).
+    /// The `revision` read last (SHA-256).
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Änderungen je Element.
-    #[serde(default)]
+    /// Changes per element.
+    #[serde(rename = "elements", alias = "elemente", default)]
     pub elemente: Vec<AenderungParam>,
-    /// Verbindungen anlegen oder löschen.
-    #[serde(default)]
+    /// Create or delete connections.
+    #[serde(rename = "connections", alias = "verbindungen", default)]
     pub verbindungen: Vec<VerbindungParam>,
 }
 
-/// Ein neues Element.
+/// A new element.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct NeuesParam {
-    /// Art: rectangle, diamond, ellipse, text, line, arrow, frame, image.
+    /// Kind: rectangle, diamond, ellipse, text, line, arrow, frame, image.
+    #[serde(rename = "kind", alias = "art")]
     pub art: String,
-    /// Gewünschte Id; ohne Angabe wird eine freie gewählt.
-    #[serde(default)]
+    /// Wanted id; without it a free one is chosen.
+    #[serde(rename = "id", default)]
     pub id: Option<String>,
-    /// Text im Element oder als Beschriftung am Pfeil.
-    #[serde(default)]
+    /// Text inside the element, or as a label on the arrow.
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
-    /// Linke Kante; ohne Angabe unter dem vorhandenen Inhalt.
-    #[serde(default)]
+    /// Left edge; without it below the existing content.
+    #[serde(rename = "x", default)]
     pub x: Option<f64>,
-    /// Oberkante.
-    #[serde(default)]
+    /// Top edge.
+    #[serde(rename = "y", default)]
     pub y: Option<f64>,
-    /// Breite.
-    #[serde(default)]
+    /// Width.
+    #[serde(rename = "width", alias = "breite", default)]
     pub breite: Option<f64>,
-    /// Höhe.
-    #[serde(default)]
+    /// Height.
+    #[serde(rename = "height", alias = "hoehe", default)]
     pub hoehe: Option<f64>,
-    /// Füllfarbe aus der festen Liste.
-    #[serde(default)]
+    /// Fill colour from the fixed list.
+    #[serde(rename = "color", alias = "farbe", default)]
     pub farbe: Option<String>,
-    /// Überschrift eines Rahmens.
-    #[serde(default)]
+    /// Title of a frame.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Ausgangselement eines Pfeils oder einer Linie.
-    #[serde(default)]
+    /// Element an arrow or line starts at.
+    #[serde(rename = "from", alias = "von", default)]
     pub von: Option<String>,
-    /// Zielelement eines Pfeils oder einer Linie.
-    #[serde(default)]
+    /// Element an arrow or line ends at.
+    #[serde(rename = "to", alias = "nach", default)]
     pub nach: Option<String>,
-    /// Art der Kante: pfeil, linie, gestrichelt.
-    #[serde(default)]
+    /// Kind of edge: arrow, line, dashed.
+    #[serde(rename = "edge", alias = "kante", default)]
     pub kante: Option<String>,
 }
 
 /// `excalidraw_elemente_hinzufuegen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct HinzufuegenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Der zuletzt gelesene `stand` (SHA-256).
+    /// The `revision` read last (SHA-256).
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Die neuen Elemente.
+    /// The new elements.
+    #[serde(rename = "elements", alias = "elemente")]
     pub elemente: Vec<NeuesParam>,
 }
 
 /// `excalidraw_elemente_entfernen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct EntfernenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Der zuletzt gelesene `stand` (SHA-256).
+    /// The `revision` read last (SHA-256).
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Ids der zu entfernenden Elemente.
+    /// Ids of the elements to remove.
+    #[serde(rename = "ids")]
     pub ids: Vec<String>,
 }
 
 /// `excalidraw_exportieren`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct ExportParam {
-    /// Pfad der Datei im Arbeitsordner.
+    /// Path of the file inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Ziel im Arbeitsordner, mit `.svg` oder `.png`.
+    /// Target inside the working folder, with `.svg` or `.png`.
+    #[serde(rename = "output", alias = "ausgabe")]
     pub ausgabe: String,
-    /// Größte Kantenlänge des PNG (Standard 1600, höchstens 2000).
-    #[serde(default)]
+    /// Largest edge length of the PNG (default 1600, at most 2000).
+    #[serde(rename = "max_edge", alias = "max_kante", default)]
     pub max_kante: Option<u32>,
 }
 
@@ -955,16 +978,15 @@ impl ServerHandler for ExcalidrawServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "Excalidraw-Dateien (.excalidraw) lokal im Arbeitsordner: aus einer Beschreibung \
-                 erzeugen, lesen, Elemente ändern, hinzufügen, entfernen, als Bild ansehen und \
-                 exportieren. Alles ohne Anmeldung, ohne Netz und ohne Browser im Hintergrund. \
-                 Der Arbeitsordner ({ORDNER}) und der Schalter „{SCHREIBEN}“ stehen im \
-                 quiver-Fenster unter Tools → {TITEL}; ohne Ordner antworten die Werkzeuge mit \
-                 dem Hinweis. Änderungen brauchen den `stand` aus `excalidraw_lesen` – stimmt er \
-                 nicht, wird nichts geschrieben. Gezeichnet wird selbst mit der eingebetteten \
-                 Schrift; `excalidraw_bild` nennt, was es nicht zeichnen kann. Öffnen und Teilen \
-                 auf excalidraw.com lädt Inhalte hoch – darum öffnet `excalidraw_oeffnen` nur die \
-                 leere Seite, und die Datei wird von Hand hineingezogen."
+                "Excalidraw files (.excalidraw) locally in the working folder: create from a \
+                 description, read, change, add and remove elements, view as an image and export. \
+                 All without sign-in, without network and without a browser in the background. \
+                 The working folder ({ORDNER}) and the switch \"{SCHREIBEN}\" live in the quiver \
+                 window under Tools → {TITEL}; without a folder the tools answer with that note. \
+                 Changes need the `revision` from `excalidraw_lesen` – if it does not match, nothing \
+                 is written. Rendering uses the built-in font; `excalidraw_bild` names what it \
+                 cannot draw. Opening and sharing on excalidraw.com uploads content – so \
+                 `excalidraw_oeffnen` only opens the empty page and the file is dragged in by hand."
             ))
     }
 

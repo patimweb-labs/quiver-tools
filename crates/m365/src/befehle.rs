@@ -52,7 +52,7 @@ Die Anmeldung löst der User im quiver-Fenster aus (Tools → Microsoft 365 → 
 Im MCP-Betrieb öffnet quiver-m365 nie einen Browser; nur mit M365_BROWSER=erlaubt.
 
 Umgebung: M365_CLIENT_ID, M365_TENANT, M365_SCOPES, M365_AUTHORITY,
-          M365_GRAPH_URL, M365_ZEITZONE, M365_ACCESS_TOKEN, M365_TRESOR,
+          M365_GRAPH_URL, M365_TIMEZONE, M365_ACCESS_TOKEN, M365_VAULT,
           M365_BROWSER
 ";
 

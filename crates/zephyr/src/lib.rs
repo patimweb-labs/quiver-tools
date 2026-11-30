@@ -6,7 +6,7 @@
 //! | Modul | Aufgabe | Zustand |
 //! |---|---|---|
 //! | [`werkzeug`] | die Felder eines Zugangs, `mehrfach`, `testen` | keiner |
-//! | [`zugaenge`] | `QUIVER_ZUGAENGE` → geprüfte `Zugang`e, Auswahl, `https`/Loopback | Umgebungsvariable |
+//! | [`zugaenge`] | `QUIVER_ACCESS` → geprüfte `Zugang`e, Auswahl, `https`/Loopback | Umgebungsvariable |
 //! | [`client`] | der einzige Ort mit Netzverkehr (reqwest): Bearer, keine Weiterleitung, 429/503 | keiner |
 //! | [`fehler`] | 401, 403, HTTP, Weiterleitung, fremde Folgeseite – ohne Token | keiner |
 //! | [`daten`] | JSON → Werte (Punktpfade, Verweise, Listen, Seiten, Datum) | keiner |

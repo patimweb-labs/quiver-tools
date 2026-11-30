@@ -5,7 +5,7 @@
 //!
 //! Wie `quiver-ssh` und `quiver-abap` hat DevOps **mehrere** Zugänge: der User
 //! legt im quiver-Fenster Organisationen an (`Eintrag.mehrfach`), quiver übergibt
-//! sie als JSON in `QUIVER_ZUGAENGE`. Die Felder einer Organisation stehen darum
+//! sie als JSON in `QUIVER_ACCESS`. Die Felder einer Organisation stehen darum
 //! unter `mehrfach` und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
@@ -164,11 +164,11 @@ mod tests {
             felder.iter().map(|feld| feld.name).collect::<Vec<_>>(),
             vec![
                 "url",
-                "projekt",
+                "project",
                 "pat",
-                "unverschluesselt_erlauben",
-                "ca_zertifikat",
-                "schreiben"
+                "allow_insecure",
+                "ca_certificate",
+                "write"
             ]
         );
         // Reihenfolge und Art wie in der Aufgabe vorgegeben.

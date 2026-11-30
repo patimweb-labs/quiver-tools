@@ -27,7 +27,7 @@ pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT
 /// Feldname des eigenen CA-Zertifikats (`OUTLINE_CA_ZERTIFIKAT`).
 pub const CA_ZERTIFIKAT: &str = quiver_tools_kern::net::FELD_CA_ZERTIFIKAT;
 /// Feldname des Arbeitsordners für `outline_export` (Feldart „Ordner“).
-pub const ORDNER: &str = "ordner";
+pub const ORDNER: &str = "folder";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**).
 pub const SCHREIBEN: &str = quiver_tools_kern::FELD_SCHREIBEN;
 

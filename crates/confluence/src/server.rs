@@ -5,7 +5,7 @@
 //!
 //! Neun lesende Werkzeuge (`read_only_hint`) und vier verändernde
 //! (`destructive_hint`, brauchen den Schalter `schreiben`) – dazu aus dem Kern
-//! `confluence_profile`. Die Sites kommen aus `QUIVER_ZUGAENGE` (mehrere je
+//! `confluence_profile`. Die Sites kommen aus `QUIVER_ACCESS` (mehrere je
 //! Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem Hinweis auf das
 //! quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt `verbindung`; bei
 //! genau einer Site darf der Name fehlen.
@@ -61,7 +61,7 @@ pub struct ConfluenceServer {
 }
 
 impl ConfluenceServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: Zugang) -> Self {
         ConfluenceServer {
             zugang,
@@ -1009,175 +1009,176 @@ fn fehler_zu_mcp(fehler: Fehler) -> McpError {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `confluence_status`, `confluence_testen` und `confluence_profile`.
+/// Parameters of `confluence_status`, `confluence_testen` and `confluence_profile`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerbindungParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `confluence_bereiche`.
+/// Parameters of `confluence_bereiche`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct BereicheParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Nur diese Bereichsschlüssel, kommagetrennt (z. B. `ENG,OPS`).
-    #[serde(default)]
+    /// Only these space keys, comma-separated (e.g. `ENG,OPS`).
+    #[serde(rename = "keys", alias = "schluessel", default)]
     pub schluessel: Option<String>,
-    /// Höchstens so viele Bereiche (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many spaces (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `confluence_suchen`.
+/// Parameters of `confluence_suchen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SucheParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Fertige CQL-Abfrage. Ersetzt `text` und `bereich`.
+    /// Ready-made CQL query. Replaces `text` and `space`.
     #[serde(default)]
     pub cql: Option<String>,
-    /// Freitext im Inhalt (`text ~ "…"`).
+    /// Free text in the content (`text ~ "…"`).
     #[serde(default)]
     pub text: Option<String>,
-    /// Bereichsschlüssel (`space = "…"`).
-    #[serde(default)]
+    /// Space key (`space = "…"`).
+    #[serde(rename = "space", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Höchstens so viele Treffer (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many hits (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `confluence_seite`.
+/// Parameters of `confluence_seite`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SeiteParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id. Ohne Id werden `bereich` und `titel` gebraucht.
+    /// Page id. Without an id `space` and `title` are needed.
     #[serde(default)]
     pub id: Option<String>,
-    /// Bereichsschlüssel (z. B. `ENG`) für die Suche über den Titel.
-    #[serde(default)]
+    /// Space key (e.g. `ENG`) for the search by title.
+    #[serde(rename = "space", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Titel der Seite für die Suche über `bereich`.
-    #[serde(default)]
+    /// Title of the page for the search via `space`.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Das Storage-Format unverändert zeigen statt als Text.
-    #[serde(default)]
+    /// Show the storage format unchanged instead of as text.
+    #[serde(rename = "as_storage", alias = "als_storage", default)]
     pub als_storage: Option<bool>,
-    /// Höchstens so viele Zeichen Inhalt (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters of content (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `confluence_unterseiten`, `confluence_anhaenge` und
+/// Parameters of `confluence_unterseiten`, `confluence_anhaenge` and
 /// `confluence_labels`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListeParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `confluence_kommentare`.
+/// Parameters of `confluence_kommentare`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentareParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Höchstens so viele Kommentare (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many comments (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Höchstens so viele Zeichen je Kommentar (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per comment (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `confluence_seite_anlegen`.
+/// Parameters of `confluence_seite_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AnlegenParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Bereichsschlüssel, in dem die Seite entsteht (Pflicht).
-    #[serde(default)]
+    /// Space key the page is created in (required).
+    #[serde(rename = "space", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Titel der neuen Seite.
+    /// Title of the new page.
+    #[serde(rename = "title", alias = "titel")]
     pub titel: String,
-    /// Inhalt als Text; wird maskiert ins Storage-Format gesetzt.
+    /// Content as text; escaped and put into the storage format.
     #[serde(default)]
     pub text: Option<String>,
-    /// Inhalt als Storage-Format; wird unverändert übernommen.
+    /// Content as storage format; taken over unchanged.
     #[serde(default)]
     pub storage: Option<String>,
-    /// Elternseite, unter der die Seite hängt.
-    #[serde(default)]
+    /// Parent page the page hangs below.
+    #[serde(rename = "parent", alias = "eltern", default)]
     pub eltern: Option<String>,
 }
 
-/// Parameter von `confluence_seite_aendern`.
+/// Parameters of `confluence_seite_aendern`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Die zuletzt gelesene Version der Seite (Pflicht, z. B. aus `confluence_seite`).
+    /// The page version read last (required, e.g. from `confluence_seite`).
     pub version: u64,
-    /// Neuer Titel; ohne Angabe bleibt der Titel.
-    #[serde(default)]
+    /// New title; without it the title stays.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Neuer Inhalt als Text; wird maskiert ins Storage-Format gesetzt.
+    /// New content as text; escaped and put into the storage format.
     #[serde(default)]
     pub text: Option<String>,
-    /// Neuer Inhalt als Storage-Format; wird unverändert übernommen.
+    /// New content as storage format; taken over unchanged.
     #[serde(default)]
     pub storage: Option<String>,
-    /// An den vorhandenen Inhalt anhängen statt ihn zu ersetzen.
-    #[serde(default)]
+    /// Append to the existing content instead of replacing it.
+    #[serde(rename = "append", alias = "anhaengen", default)]
     pub anhaengen: Option<bool>,
-    /// Neuer Status (`current` oder `draft`); ohne Angabe bleibt der Status.
+    /// New state (`current` or `draft`); without it the state stays.
     #[serde(default)]
     pub status: Option<String>,
 }
 
-/// Parameter von `confluence_kommentieren`.
+/// Parameters of `confluence_kommentieren`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentierenParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Kommentar als Text; wird maskiert ins Storage-Format gesetzt.
+    /// Comment as text; escaped and put into the storage format.
     #[serde(default)]
     pub text: Option<String>,
-    /// Kommentar als Storage-Format; wird unverändert übernommen.
+    /// Comment as storage format; taken over unchanged.
     #[serde(default)]
     pub storage: Option<String>,
 }
 
-/// Parameter von `confluence_label_hinzufuegen`.
+/// Parameters of `confluence_label_hinzufuegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LabelParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Das Label (ohne Präfix, es wird `global`).
+    /// The label (without prefix, it becomes `global`).
     pub label: String,
 }
 
@@ -1307,8 +1308,8 @@ mod tests {
             let eigenschaften = &werkzeug.input_schema["properties"];
             if name != "confluence_profile" {
                 assert!(
-                    eigenschaften.get("verbindung").is_some(),
-                    "{name} kennt kein `verbindung`: {eigenschaften:?}"
+                    eigenschaften.get("connection").is_some(),
+                    "{name} kennt kein `connection`: {eigenschaften:?}"
                 );
             }
             // Jedes Schema ist ein Objekt – sonst lehnen manche Clients die
@@ -1490,7 +1491,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "confluence_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

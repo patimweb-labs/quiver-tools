@@ -5,7 +5,7 @@
 //!
 //! Zwölf lesende Werkzeuge (`read_only_hint`) und fünf verändernde
 //! (`destructive_hint`, brauchen den Schalter `schreiben`) – dazu aus dem Kern
-//! `jira_profile`. Die Sites kommen aus `QUIVER_ZUGAENGE` (mehrere je Werkzeug).
+//! `jira_profile`. Die Sites kommen aus `QUIVER_ACCESS` (mehrere je Werkzeug).
 //! Fehlt die Liste, antwortet jedes Werkzeug mit dem Hinweis auf das
 //! quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt `verbindung`; bei
 //! genau einer Site darf der Name fehlen.
@@ -59,7 +59,7 @@ pub struct JiraServer {
 }
 
 impl JiraServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: Zugang) -> Self {
         JiraServer {
             zugang,
@@ -1244,242 +1244,252 @@ fn fehler_zu_mcp(fehler: JiraFehler) -> McpError {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `jira_status`.
+/// Parameters of `jira_status`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct StatusParam {
-    /// Nur diese Site zeigen. Ohne Angabe: alle.
-    #[serde(default)]
+    /// Only this site; without it, all of them.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `jira_testen`, `jira_projekte` und `jira_verknuepfungsarten`.
+/// Parameters of `jira_testen`, `jira_projekte` and `jira_verknuepfungsarten`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerbindungParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `jira_projekte`.
+/// Parameters of `jira_projekte`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ProjekteParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Höchstens so viele Projekte (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many projects (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `jira_suchen`.
+/// Parameters of `jira_suchen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SucheParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Fertige JQL. Ersetzt `projekt`, `status`, `zugewiesen_an_mich` und `text`.
+    /// Ready-made JQL. Replaces `project`, `status`, `assigned_to_me` and `text`.
     #[serde(default)]
     pub jql: Option<String>,
-    /// Projektschlüssel, z. B. `ABC`. Ohne Angabe gelten die erlaubten Projekte.
-    #[serde(default)]
+    /// Project key, e.g. `ABC`. Without it the allowed projects apply.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Status, z. B. `In Progress`.
+    /// State, e.g. `In Progress`.
     #[serde(default)]
     pub status: Option<String>,
-    /// Nur Vorgänge, die mir zugewiesen sind.
-    #[serde(default)]
+    /// Only issues assigned to me.
+    #[serde(rename = "assigned_to_me", alias = "zugewiesen_an_mich", default)]
     pub zugewiesen_an_mich: Option<bool>,
-    /// Freitext (`text ~`).
+    /// Free text (`text ~`).
     #[serde(default)]
     pub text: Option<String>,
-    /// Höchstens so viele Treffer (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many hits (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Seite aus der vorigen Antwort (`nextPageToken`).
-    #[serde(default)]
+    /// Page from the previous answer (`nextPageToken`).
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
 }
 
-/// Parameter von `jira_vorgang` und `jira_uebergaenge`.
+/// Parameters of `jira_vorgang` and `jira_uebergaenge`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VorgangParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Vorgangsschlüssel, z. B. `ABC-1`.
+    /// Issue key, e.g. `ABC-1`.
     pub key: String,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter der Werkzeuge, die einen Vorgang und eine Anzahl brauchen.
+/// Parameters of the tools that need an issue and a count.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListeParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Vorgangsschlüssel, z. B. `ABC-1`.
+    /// Issue key, e.g. `ABC-1`.
     pub key: String,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `jira_felder_zum_anlegen`.
+/// Parameters of `jira_felder_zum_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct FelderParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projektschlüssel, z. B. `ABC`.
+    /// Project key, e.g. `ABC`.
+    #[serde(rename = "project", alias = "projekt")]
     pub projekt: String,
-    /// Vorgangstyp (Name oder ID). Ohne Angabe kommen die Typen des Projekts.
-    #[serde(default)]
+    /// Issue type (name or id). Without it the types of the project come back.
+    #[serde(rename = "issue_type", alias = "vorgangstyp", default)]
     pub vorgangstyp: Option<String>,
 }
 
-/// Parameter von `jira_filter_liste`.
+/// Parameters of `jira_filter_liste`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct FilterlisteParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Teil des Filternamens.
+    /// Part of the filter name.
     #[serde(default)]
     pub name: Option<String>,
-    /// Höchstens so viele Filter (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many filters (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `jira_filter`.
+/// Parameters of `jira_filter`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct FilterParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Filter-ID aus `jira_filter_liste`.
+    /// Filter id from `jira_filter_liste`.
     pub id: String,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `jira_person_suchen`.
+/// Parameters of `jira_person_suchen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PersonParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Name oder E-Mail.
+    /// Name or email.
+    #[serde(rename = "query", alias = "suche")]
     pub suche: String,
-    /// Höchstens so viele Treffer (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many hits (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `jira_anlegen`.
+/// Parameters of `jira_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AnlegenParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projektschlüssel, z. B. `ABC`.
+    /// Project key, e.g. `ABC`.
+    #[serde(rename = "project", alias = "projekt")]
     pub projekt: String,
-    /// Vorgangstyp (Name oder ID, siehe `jira_felder_zum_anlegen`).
+    /// Issue type (name or id, see `jira_felder_zum_anlegen`).
+    #[serde(rename = "issue_type", alias = "vorgangstyp")]
     pub vorgangstyp: String,
-    /// Titel (Pflicht).
+    /// Title (required).
+    #[serde(rename = "title", alias = "titel")]
     pub titel: String,
-    /// Beschreibung als Text; wird zu ADF.
-    #[serde(default)]
+    /// Description as text; becomes ADF.
+    #[serde(rename = "description", alias = "beschreibung", default)]
     pub beschreibung: Option<String>,
-    /// Elternvorgang – damit wird der neue Vorgang eine Unteraufgabe.
-    #[serde(default)]
+    /// Parent issue – this makes the new issue a subtask.
+    #[serde(rename = "parent", alias = "eltern", default)]
     pub eltern: Option<String>,
-    /// Zugewiesenes Konto (`accountId` aus `jira_person_suchen`).
-    #[serde(default)]
+    /// Assigned account (`accountId` from `jira_person_suchen`).
+    #[serde(rename = "assigned_to", alias = "zugewiesen", default)]
     pub zugewiesen: Option<String>,
-    /// Weitere Felder als Paare; der Wert ist **JSON**, also auch eine Liste
-    /// (`labels`) oder ein Objekt (`priority`). `project`, `issuetype`,
-    /// `summary`, `description`, `assignee` und `parent` haben eigene Parameter.
-    #[serde(default)]
+    /// Further fields as pairs; the value is **JSON**, so a list (`labels`) or
+    /// an object (`priority`) works too. `project`, `issuetype`, `summary`,
+    /// `description`, `assignee` and `parent` have their own parameters.
+    #[serde(rename = "fields", alias = "felder", default)]
     pub felder: std::collections::BTreeMap<String, Value>,
 }
 
-/// Parameter von `jira_aendern`.
+/// Parameters of `jira_aendern`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Vorgangsschlüssel, z. B. `ABC-1`.
+    /// Issue key, e.g. `ABC-1`.
     pub key: String,
-    /// Felder als Paare; der Wert ist **JSON**, also auch eine Liste (`labels`)
-    /// oder ein Objekt (`priority`). `project` ist nicht änderbar; doppelt
-    /// angegebene Felder (`summary` und `titel`) werden abgelehnt.
-    #[serde(default)]
+    /// Fields as pairs; the value is **JSON**, so a list (`labels`) or an
+    /// object (`priority`) works too. `project` cannot be changed; fields given
+    /// twice (`summary` and `title`) are refused.
+    #[serde(rename = "fields", alias = "felder", default)]
     pub felder: std::collections::BTreeMap<String, Value>,
-    /// Kurzform für `summary`.
-    #[serde(default)]
+    /// Shortcut for `summary`.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Kurzform für `description` (Text, wird zu ADF).
-    #[serde(default)]
+    /// Shortcut for `description` (text, becomes ADF).
+    #[serde(rename = "description", alias = "beschreibung", default)]
     pub beschreibung: Option<String>,
-    /// Kurzform für `assignee` (`accountId`).
-    #[serde(default)]
+    /// Shortcut for `assignee` (`accountId`).
+    #[serde(rename = "assigned_to", alias = "zugewiesen", default)]
     pub zugewiesen: Option<String>,
 }
 
-/// Parameter von `jira_uebergang`.
+/// Parameters of `jira_uebergang`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct UebergangParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Vorgangsschlüssel, z. B. `ABC-1`.
+    /// Issue key, e.g. `ABC-1`.
     pub key: String,
-    /// Übergangs-ID oder -Name aus `jira_uebergaenge`.
+    /// Transition id or name from `jira_uebergaenge`.
+    #[serde(rename = "transition", alias = "uebergang")]
     pub uebergang: String,
-    /// Kommentar, der beim Übergang mitgeschrieben wird.
-    #[serde(default)]
+    /// Comment written along with the transition.
+    #[serde(rename = "comment", alias = "kommentar", default)]
     pub kommentar: Option<String>,
 }
 
-/// Parameter von `jira_kommentieren`.
+/// Parameters of `jira_kommentieren`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentarParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Vorgangsschlüssel, z. B. `ABC-1`.
+    /// Issue key, e.g. `ABC-1`.
     pub key: String,
-    /// Kommentartext; wird zu ADF.
+    /// Comment text; becomes ADF.
     pub text: String,
 }
 
-/// Parameter von `jira_verknuepfen`.
+/// Parameters of `jira_verknuepfen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerknuepfenParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Vorgang, der die Beziehung ausspricht: er steht im **outward**-Text der
-    /// Verknüpfungsart. Bei `art` = „Blocks“ gilt also „vorgang blocks ziel“.
+    /// Issue that states the relation: it appears in the **outward** text of
+    /// the link type. With `link_type` = "Blocks" that reads "issue blocks
+    /// target".
+    #[serde(rename = "issue", alias = "vorgang")]
     pub vorgang: String,
-    /// Ziel der Beziehung: es steht im **inward**-Text der Verknüpfungsart
-    /// (bei „Blocks“: „ziel is blocked by vorgang“).
+    /// Target of the relation: it appears in the **inward** text of the link
+    /// type (with "Blocks": "target is blocked by issue").
+    #[serde(rename = "target", alias = "ziel")]
     pub ziel: String,
-    /// Verknüpfungsart (Name aus `jira_verknuepfungsarten`, z. B. `Blocks`).
+    /// Link type (name from `jira_verknuepfungsarten`, e.g. `Blocks`).
+    #[serde(rename = "link_type", alias = "art")]
     pub art: String,
-    /// Kommentar, der mit der Verknüpfung geschrieben wird.
-    #[serde(default)]
+    /// Comment written along with the link.
+    #[serde(rename = "comment", alias = "kommentar", default)]
     pub kommentar: Option<String>,
 }
 
@@ -1608,8 +1618,8 @@ mod tests {
             let eigenschaften = &werkzeug.input_schema["properties"];
             if name != "jira_profile" {
                 assert!(
-                    eigenschaften.get("verbindung").is_some(),
-                    "{name} kennt kein `verbindung`: {eigenschaften:?}"
+                    eigenschaften.get("connection").is_some(),
+                    "{name} kennt kein `connection`: {eigenschaften:?}"
                 );
             }
             // Jedes Schema ist ein Objekt – sonst lehnen manche Clients die Liste ab.
@@ -1767,7 +1777,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "jira_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

@@ -21,7 +21,7 @@ pub const NAME: &str = "email";
 /// Anzeigename im quiver-Fenster und in MCP.
 pub const TITEL: &str = "E-Mail";
 /// Absenderadresse, Pflicht (`EMAIL_ADRESSE`).
-pub const ADRESSE: &str = "adresse";
+pub const ADRESSE: &str = "address";
 /// Anzeigename des Absenders (`EMAIL_NAME`).
 pub const ANZEIGENAME: &str = "name";
 /// IMAP-Server, Pflicht (`EMAIL_IMAP_HOST`).
@@ -29,19 +29,19 @@ pub const IMAP_HOST: &str = "imap_host";
 /// IMAP-Port (`EMAIL_IMAP_PORT`).
 pub const IMAP_PORT: &str = "imap_port";
 /// IMAP-Verschlüsselung: `tls`, `starttls` oder `keine`.
-pub const IMAP_SICHERHEIT: &str = "imap_sicherheit";
+pub const IMAP_SICHERHEIT: &str = "imap_security";
 /// SMTP-Server, Pflicht (`EMAIL_SMTP_HOST`).
 pub const SMTP_HOST: &str = "smtp_host";
 /// SMTP-Port (`EMAIL_SMTP_PORT`).
 pub const SMTP_PORT: &str = "smtp_port";
 /// SMTP-Verschlüsselung.
-pub const SMTP_SICHERHEIT: &str = "smtp_sicherheit";
+pub const SMTP_SICHERHEIT: &str = "smtp_security";
 /// Anmeldename für IMAP und SMTP; leer heißt: die Adresse (`EMAIL_BENUTZER`).
-pub const BENUTZER: &str = "benutzer";
+pub const BENUTZER: &str = "user";
 /// Passwort, geheim (`EMAIL_PASSWORT`).
-pub const PASSWORT: &str = "passwort";
+pub const PASSWORT: &str = "password";
 /// Zertifikat prüfen (`EMAIL_ZERTIFIKAT_PRUEFEN`, Standard `an`).
-pub const ZERTIFIKAT: &str = "zertifikat_pruefen";
+pub const ZERTIFIKAT: &str = "verify_certificate";
 /// Schreiben erlauben (`EMAIL_SCHREIBEN`, Standard **aus**).
 pub const SCHREIBEN: &str = quiver_tools_kern::FELD_SCHREIBEN;
 
@@ -331,18 +331,18 @@ mod tests {
         assert_eq!(
             namen,
             vec![
-                "adresse",
+                "address",
                 "name",
                 "imap_host",
                 "imap_port",
-                "imap_sicherheit",
+                "imap_security",
                 "smtp_host",
                 "smtp_port",
-                "smtp_sicherheit",
-                "benutzer",
-                "passwort",
-                "zertifikat_pruefen",
-                "schreiben",
+                "smtp_security",
+                "user",
+                "password",
+                "verify_certificate",
+                "write",
             ]
         );
 
@@ -452,7 +452,7 @@ mod tests {
         ]))
         .unwrap_err()
         .to_string();
-        assert!(ohne_adresse.contains("adresse"), "{ohne_adresse}");
+        assert!(ohne_adresse.contains("address"), "{ohne_adresse}");
 
         let ohne_passwort = konto(&profil(&[
             (ADRESSE, "ich@example.test"),
@@ -461,7 +461,7 @@ mod tests {
         ]))
         .unwrap_err()
         .to_string();
-        assert!(ohne_passwort.contains("passwort"), "{ohne_passwort}");
+        assert!(ohne_passwort.contains("password"), "{ohne_passwort}");
     }
 
     #[test]
@@ -475,7 +475,7 @@ mod tests {
         ]))
         .unwrap_err()
         .to_string();
-        assert!(fehler.contains("imap_sicherheit"), "{fehler}");
+        assert!(fehler.contains("imap_security"), "{fehler}");
         assert!(!fehler.contains("nur-im-test-4711"), "{fehler}");
     }
 

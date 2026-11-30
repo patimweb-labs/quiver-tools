@@ -4,10 +4,10 @@
 //! Ende-zu-Ende: `quiver-zep` als **Kindprozess** über stdio (Aufgabe 06).
 //!
 //! So startet quiver das Programm wirklich: es setzt die Umgebung aus den
-//! Feldern des Bibliothekseintrags (`ZEP_URL`, `ZEP_BENUTZER`, `ZEP_PASSWORT`)
+//! Feldern des Bibliothekseintrags (`ZEP_URL`, `ZEP_USER`, `ZEP_PASSWORD`)
 //! und spricht JSON-RPC auf stdin/stdout. Der ZEP-MCP ist die Attrappe auf
-//! `127.0.0.1`; `ZEP_TRESOR=speicher` hält den Test von der echten Tresor-Datei
-//! fern, `ZEP_ZUSTAND` lenkt den Sperrzustand in ein temporäres Verzeichnis.
+//! `127.0.0.1`; `ZEP_VAULT=memory` hält den Test von der echten Tresor-Datei
+//! fern, `ZEP_STATE` lenkt den Sperrzustand in ein temporäres Verzeichnis.
 
 mod attrappe;
 
@@ -37,10 +37,10 @@ impl Kind {
         // Nichts aus der Umgebung des Testlaufs soll hineinspielen.
         for name in [
             "ZEP_URL",
-            "ZEP_BENUTZER",
-            "ZEP_PASSWORT",
-            "ZEP_TRESOR",
-            "ZEP_ZUSTAND",
+            "ZEP_USER",
+            "ZEP_PASSWORD",
+            "ZEP_VAULT",
+            "ZEP_STATE",
         ] {
             befehl.env_remove(name);
         }
@@ -239,12 +239,12 @@ fn kindprozess_reicht_die_werkzeuge_durch_und_meldet_list_changed() {
 
     let mut kind = Kind::starte(&[
         ("ZEP_URL", mock.mcp_adresse().as_str()),
-        ("ZEP_BENUTZER", attrappe::BENUTZER),
-        ("ZEP_PASSWORT", PASSWORT),
-        ("ZEP_TRESOR", "speicher"),
-        ("ZEP_ZUSTAND", &zustand),
+        ("ZEP_USER", attrappe::BENUTZER),
+        ("ZEP_PASSWORD", PASSWORT),
+        ("ZEP_VAULT", "memory"),
+        ("ZEP_STATE", &zustand),
         // Die Tests prüfen das Durchreichen, nicht den Schalter.
-        ("ZEP_SCHREIBEN", "an"),
+        ("ZEP_WRITE", "an"),
     ]);
 
     // 1. Die Werkzeuge sind die von ZEP – plus zep_profile.
@@ -336,10 +336,10 @@ fn beim_start_meldet_sich_das_werkzeug_selbst_an() {
 
     let mut kind = Kind::starte(&[
         ("ZEP_URL", mock.mcp_adresse().as_str()),
-        ("ZEP_BENUTZER", attrappe::BENUTZER),
-        ("ZEP_PASSWORT", PASSWORT),
-        ("ZEP_TRESOR", "speicher"),
-        ("ZEP_ZUSTAND", &zustand),
+        ("ZEP_USER", attrappe::BENUTZER),
+        ("ZEP_PASSWORD", PASSWORT),
+        ("ZEP_VAULT", "memory"),
+        ("ZEP_STATE", &zustand),
     ]);
 
     // Nur der Handschlag: kein Werkzeugaufruf, kein `tools/list`.
@@ -351,7 +351,7 @@ fn beim_start_meldet_sich_das_werkzeug_selbst_an() {
         1,
         "beim Start genau eine Anmeldung, ohne dass ein Werkzeug aufgerufen wurde"
     );
-    assert!(!ordner.path().join("routine-gesperrt.json").exists());
+    assert!(!ordner.path().join("routine-locked.json").exists());
 
     // Der Server ist danach benutzbar: die Werkzeuge kommen von ZEP.
     kind.sende(json!({
@@ -411,26 +411,23 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
     assert_eq!(eintrag["laufzeit"]["befehl"], json!("/pfad/quiver-zep"));
     assert_eq!(eintrag["laufzeit"]["umgebung"]["ZEP_URL"], json!("${url}"));
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["ZEP_BENUTZER"],
-        json!("${benutzer}")
+        eintrag["laufzeit"]["umgebung"]["ZEP_USER"],
+        json!("${user}")
     );
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["ZEP_PASSWORT"],
-        json!("${passwort}")
+        eintrag["laufzeit"]["umgebung"]["ZEP_PASSWORD"],
+        json!("${password}")
     );
     assert_eq!(eintrag["felder"].as_array().unwrap().len(), 5);
     assert_eq!(eintrag["felder"][0]["name"], json!("url"));
     assert_eq!(eintrag["felder"][0]["quelle"], json!("client"));
-    assert_eq!(eintrag["felder"][1]["name"], json!("benutzer"));
+    assert_eq!(eintrag["felder"][1]["name"], json!("user"));
     assert_eq!(eintrag["felder"][1]["quelle"], json!("client"));
-    assert_eq!(eintrag["felder"][2]["name"], json!("passwort"));
+    assert_eq!(eintrag["felder"][2]["name"], json!("password"));
     assert_eq!(eintrag["felder"][2]["quelle"], json!("geheim"));
-    assert_eq!(
-        eintrag["felder"][3]["name"],
-        json!("unverschluesselt_erlauben")
-    );
+    assert_eq!(eintrag["felder"][3]["name"], json!("allow_insecure"));
     assert_eq!(eintrag["felder"][3]["standard"], json!("aus"));
-    assert_eq!(eintrag["felder"][4]["name"], json!("schreiben"));
+    assert_eq!(eintrag["felder"][4]["name"], json!("write"));
     assert_eq!(eintrag["felder"][4]["standard"], json!("aus"));
     assert!(eintrag.get("einrichtung").is_none(), "{eintrag}");
 }
@@ -440,15 +437,15 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-zep"))
         .arg("testen")
         .env_remove("ZEP_URL")
-        .env_remove("ZEP_BENUTZER")
-        .env_remove("ZEP_PASSWORT")
+        .env_remove("ZEP_USER")
+        .env_remove("ZEP_PASSWORD")
         .output()
         .expect("quiver-zep testen startet nicht");
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
     assert!(stderr.contains("ZEP_URL"), "{stderr}");
-    assert!(stderr.contains("ZEP_PASSWORT"), "{stderr}");
+    assert!(stderr.contains("ZEP_PASSWORD"), "{stderr}");
 }
 
 #[test]
@@ -459,10 +456,10 @@ fn testen_und_status_gegen_die_attrappe() {
     let zustand = ordner.path().display().to_string();
     let umgebung = [
         ("ZEP_URL", mock.mcp_adresse()),
-        ("ZEP_BENUTZER", attrappe::BENUTZER.to_string()),
-        ("ZEP_PASSWORT", PASSWORT.to_string()),
-        ("ZEP_TRESOR", "speicher".to_string()),
-        ("ZEP_ZUSTAND", zustand),
+        ("ZEP_USER", attrappe::BENUTZER.to_string()),
+        ("ZEP_PASSWORD", PASSWORT.to_string()),
+        ("ZEP_VAULT", "memory".to_string()),
+        ("ZEP_STATE", zustand),
     ];
 
     // `status` vor der Anmeldung: Exit 1.
@@ -537,10 +534,10 @@ fn ohne_schreibschalter_geht_keine_aenderung_hinaus() {
 
     let mut kind = Kind::starte(&[
         ("ZEP_URL", mock.mcp_adresse().as_str()),
-        ("ZEP_BENUTZER", attrappe::BENUTZER),
-        ("ZEP_PASSWORT", PASSWORT),
-        ("ZEP_TRESOR", "speicher"),
-        ("ZEP_ZUSTAND", &zustand),
+        ("ZEP_USER", attrappe::BENUTZER),
+        ("ZEP_PASSWORD", PASSWORT),
+        ("ZEP_VAULT", "memory"),
+        ("ZEP_STATE", &zustand),
     ]);
     let namen = kind.begruessen();
     assert!(namen.contains(&"get_project_info".to_string()), "{namen:?}");

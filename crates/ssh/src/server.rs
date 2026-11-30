@@ -699,6 +699,30 @@ mod tests {
         (server, temp)
     }
 
+    /// Ein gespeicherter Prompt eines Agenten nennt die Parameter noch deutsch;
+    /// sie werden weiter angenommen, und das Schema nennt die englischen.
+    #[test]
+    fn alte_parameternamen_werden_weiter_angenommen() {
+        let (server, _temp) = ohne_verbindungen();
+        // Ohne Verbindungen gibt es den Hinweis – aber keinen Schema-Fehler.
+        for argumente in [
+            json!({ "befehl": "id -un" }),
+            json!({ "command": "id -un" }),
+        ] {
+            let text = match aufruf(&server, "ssh_exec", argumente) {
+                Ok(ergebnis) => ergebnis.content[0]
+                    .as_text()
+                    .map(|inhalt| inhalt.text.clone())
+                    .unwrap_or_default(),
+                Err(fehler) => fehler.message.to_string(),
+            };
+            assert!(
+                !text.contains("passen nicht"),
+                "der Parameter wurde abgelehnt: {text}"
+            );
+        }
+    }
+
     fn aufruf(server: &SshServer, name: &str, argumente: Value) -> Ergebnis {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

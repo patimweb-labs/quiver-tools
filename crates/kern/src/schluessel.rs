@@ -369,7 +369,8 @@ mod tests {
 
     #[test]
     fn der_datenordner_muss_absolut_sein() {
-        let vorhanden = std::ffi::OsString::from("/tmp/quiver-eintrag");
+        let absolut = std::env::temp_dir().join("quiver-eintrag");
+        let vorhanden = absolut.clone().into_os_string();
         assert_eq!(
             daten_aus(|_| None),
             None,
@@ -383,10 +384,7 @@ mod tests {
             daten_aus(|_| Some(std::ffi::OsString::from("relativ/ordner"))),
             Some(Err(Fehler::DatenRelativ(_)))
         ));
-        assert_eq!(
-            daten_aus(|_| Some(vorhanden.clone())),
-            Some(Ok(PathBuf::from("/tmp/quiver-eintrag")))
-        );
+        assert_eq!(daten_aus(|_| Some(vorhanden.clone())), Some(Ok(absolut)));
     }
 
     #[test]

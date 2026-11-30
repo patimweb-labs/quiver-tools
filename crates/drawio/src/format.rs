@@ -313,7 +313,7 @@ mod tests {
         let text = beschreibung("a.drawio", "abc", &seite(0, "Start", false), 2, &zellen, 20);
         assert!(text.contains("stand: abc"), "{text}");
         assert!(text.contains("Seite 1 von 2"), "{text}");
-        assert!(text.contains("- a · Knoten · raute · „Antrag“"), "{text}");
+        assert!(text.contains("- a · Knoten · rhombus · „Antrag“"), "{text}");
         assert!(text.contains("- k · Kante · a → b · „ja“"), "{text}");
     }
 

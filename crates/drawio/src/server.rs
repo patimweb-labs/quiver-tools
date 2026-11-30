@@ -764,8 +764,8 @@ fn diagramm_aus(wert: &Value) -> Result<Diagramm, McpError> {
     Diagramm::aus_json(&wert.to_string()).map_err(|fehler| {
         McpError::invalid_params(
             format!(
-                "Das Modell passt nicht: {fehler}. Erwartet wird {{\"richtung\":\"unten\", \
-                 \"knoten\":[{{\"id\",\"text\",\"form\"}}],\"kanten\":[…],\"gruppen\":[…]}}."
+                "Das Modell passt nicht: {fehler}. Erwartet wird {{\"direction\":\"down\", \
+                 \"nodes\":[{{\"id\",\"text\",\"shape\"}}],\"edges\":[…],\"groups\":[…]}}."
             ),
             None,
         )
@@ -966,9 +966,9 @@ pub struct ErstellenParam {
     #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
     /// Model: `{"direction":"down|right","nodes":[{"id","text","shape","color","group"}],
-    /// "edges":[{"source","target","text","kind"}],"groups":[{"id","title"}]}`.
+    /// "edges":[{"from","to","text","kind"}],"groups":[{"id","title"}]}`.
     #[serde(rename = "model", alias = "modell")]
-    #[schemars(with = "serde_json::Map<String, Value>")]
+    #[schemars(with = "Diagramm")]
     pub modell: Value,
 }
 
@@ -1143,7 +1143,7 @@ pub struct SeiteHinzufuegenParam {
     /// Model as with `drawio_erstellen`; without it and without `xml` the page
     /// stays empty.
     #[serde(rename = "model", alias = "modell", default)]
-    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    #[schemars(with = "Option<Diagramm>")]
     pub modell: Option<Value>,
     /// Ready-made `<mxGraphModel>` XML instead of a model.
     #[serde(rename = "xml", alias = "quelltext", default)]
@@ -1231,11 +1231,15 @@ mod tests {
 
     #[test]
     fn farben_und_formen_werden_geprueft() {
+        // Englisch ist der Name im Schema, deutsch gilt weiter.
+        assert_eq!(farbe("Blue").unwrap(), Farbe::Blau);
         assert_eq!(farbe("Blau").unwrap(), Farbe::Blau);
         assert!(farbe("pink").is_err());
+        assert_eq!(form("Rhombus").unwrap(), Form::Raute);
         assert_eq!(form("Raute").unwrap(), Form::Raute);
+        assert_eq!(form("swimlane").unwrap(), Form::Schwimmbahn);
         let fehler = form("kreisel").unwrap_err().to_string();
-        assert!(fehler.contains("schwimmbahn"), "{fehler}");
+        assert!(fehler.contains("swimlane"), "{fehler}");
     }
 
     #[test]

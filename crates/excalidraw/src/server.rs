@@ -806,9 +806,10 @@ pub struct ErstellenParam {
     /// Path inside the working folder; the file must not exist yet.
     #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// The model: `{ direction, nodes: [...], edges: [...], groups: [...] }`.
+    /// The model: `{ direction, nodes: [...], edges: [...], groups: [...] }` –
+    /// as described by the schema of this field.
     #[serde(rename = "model", alias = "modell")]
-    #[schemars(with = "serde_json::Map<String, Value>")]
+    #[schemars(with = "Diagramm")]
     pub modell: Value,
 }
 

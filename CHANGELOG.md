@@ -8,6 +8,20 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.4.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Neu
+
+* Tools nehmen ihren Schlüssel vom quiver-Client ([48ec31c](https://github.com/patimweb-labs/quiver-tools/commit/48ec31cf56bdd789b63a073c8b0c759d1a6ca450))
+* Tools nehmen ihren Schlüssel vom quiver-Client ([9016256](https://github.com/patimweb-labs/quiver-tools/commit/9016256817fc2e3ab0cbd878f9811f552b715bf4))
+
+
+### Behoben
+
+* Ordnerrechte unter Windows vererben ([d6651d7](https://github.com/patimweb-labs/quiver-tools/commit/d6651d74045b409108ceae2b1606f34f4f40e1fa))
+* Ordnerrechte unter Windows vererben ([e35f044](https://github.com/patimweb-labs/quiver-tools/commit/e35f044ba0312aae101cbcdd1864cb6513f30fbf))
+
 ## [0.3.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.2.1...v0.3.0) (2026-11-30)
 
 

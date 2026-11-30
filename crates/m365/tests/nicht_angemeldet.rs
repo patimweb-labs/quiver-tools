@@ -152,7 +152,7 @@ async fn abmelden_geht_auch_ohne_anmeldung() {
     let (_anmelde, graph, server, browser) = aufbau().await;
 
     let text = hinweis(server.abmelden().await);
-    assert!(text.contains("abgemeldet"), "{text}");
+    assert!(text.contains("signed_out"), "{text}");
     assert_eq!(browser.aufrufe(), 0, "abmelden öffnet keinen Browser");
     assert!(
         graph.aufzeichnungen().is_empty(),

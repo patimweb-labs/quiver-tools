@@ -103,25 +103,25 @@ pub enum Leseart {
     Binaer,
 }
 
-/// Ein Laufwerkseintrag als knappes JSON – Ordner tragen `art: "ordner"`.
+/// A drive entry as compact JSON – folders carry `kind: "folder"`.
 pub fn eintrag_json(eintrag: &LaufwerkEintrag, zone: &Zeitzone) -> Value {
     let mut wert = json!({
         "id": eintrag.id,
         "name": eintrag.name,
-        "art": if eintrag.ist_ordner() { "ordner" } else { "datei" },
-        "groesse": eintrag.size,
-        "pfad": eintrag
+        "kind": if eintrag.ist_ordner() { "folder" } else { "file" },
+        "size": eintrag.size,
+        "path": eintrag
             .parent_reference
             .as_ref()
             .and_then(|eltern| eltern.path.clone()),
         "link": eintrag.web_url,
-        "geaendert": eintrag
+        "modified": eintrag
             .last_modified_date_time
             .as_deref()
             .and_then(|zeit| zone.zeitpunkt(zeit, None)),
     });
     if eintrag.ist_ordner() {
-        wert["unterordner"] = json!(eintrag
+        wert["children"] = json!(eintrag
             .folder
             .as_ref()
             .and_then(|ordner| ordner.child_count));
@@ -131,7 +131,7 @@ pub fn eintrag_json(eintrag: &LaufwerkEintrag, zone: &Zeitzone) -> Value {
         .as_ref()
         .and_then(|datei| datei.mime_type.clone())
     {
-        wert["typ"] = json!(typ);
+        wert["mime_type"] = json!(typ);
     }
     wert
 }
@@ -141,7 +141,7 @@ pub fn laufwerk_json(laufwerk: &Laufwerk) -> Value {
     json!({
         "id": laufwerk.id,
         "name": laufwerk.name,
-        "art": laufwerk.drive_type,
+        "kind": laufwerk.drive_type,
         "link": laufwerk.web_url,
     })
 }
@@ -151,7 +151,7 @@ pub fn site_json(site: &Website) -> Value {
     json!({
         "id": site.id,
         "name": site.display_name.as_ref().or(site.name.as_ref()),
-        "beschreibung": site.description,
+        "description": site.description,
         "link": site.web_url,
     })
 }
@@ -161,8 +161,8 @@ pub fn liste_json(liste: &Liste) -> Value {
     json!({
         "id": liste.id,
         "name": liste.display_name.as_ref().or(liste.name.as_ref()),
-        "beschreibung": liste.description,
-        "vorlage": liste.list.as_ref().and_then(|art| art.template.clone()),
+        "description": liste.description,
+        "template": liste.list.as_ref().and_then(|art| art.template.clone()),
         "link": liste.web_url,
     })
 }
@@ -171,12 +171,12 @@ pub fn liste_json(liste: &Liste) -> Value {
 pub fn listeneintrag_json(eintrag: &Listeneintrag, zone: &Zeitzone) -> Value {
     json!({
         "id": eintrag.id,
-        "geaendert": eintrag
+        "modified": eintrag
             .last_modified_date_time
             .as_deref()
             .and_then(|zeit| zone.zeitpunkt(zeit, None)),
         "link": eintrag.web_url,
-        "felder": eintrag.fields.clone().unwrap_or(Value::Null),
+        "fields": eintrag.fields.clone().unwrap_or(Value::Null),
     })
 }
 
@@ -258,9 +258,9 @@ mod tests {
             ..LaufwerkEintrag::default()
         };
         let wert = eintrag_json(&ordner, &zone);
-        assert_eq!(wert["art"], "ordner");
-        assert_eq!(wert["unterordner"], 3);
-        assert!(wert.get("typ").is_none());
+        assert_eq!(wert["kind"], "folder");
+        assert_eq!(wert["children"], 3);
+        assert!(wert.get("mime_type").is_none());
 
         let datei = LaufwerkEintrag {
             id: "d1".to_string(),
@@ -273,11 +273,11 @@ mod tests {
             ..LaufwerkEintrag::default()
         };
         let wert = eintrag_json(&datei, &zone);
-        assert_eq!(wert["art"], "datei");
-        assert_eq!(wert["typ"], "text/markdown");
-        assert_eq!(wert["groesse"], 12);
-        assert_eq!(wert["geaendert"], "2026-11-20T09:00:00+01:00");
-        assert!(wert.get("unterordner").is_none());
+        assert_eq!(wert["kind"], "file");
+        assert_eq!(wert["mime_type"], "text/markdown");
+        assert_eq!(wert["size"], 12);
+        assert_eq!(wert["modified"], "2026-11-20T09:00:00+01:00");
+        assert!(wert.get("children").is_none());
     }
 
     #[test]

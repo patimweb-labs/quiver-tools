@@ -122,9 +122,9 @@ async fn planner_aendern_nimmt_204_ohne_rumpf_als_erfolg() {
             .await
             .expect("204 ohne Rumpf ist Erfolg"),
     );
-    assert_eq!(wert["geaendert"], true);
+    assert_eq!(wert["changed"], true);
     assert_eq!(
-        wert["fortschritt"], 100,
+        wert["progress"], 100,
         "den Stand holt das Tool per GET: {wert}"
     );
 
@@ -149,7 +149,7 @@ async fn todo_erledigen_nimmt_204_ohne_rumpf_als_erfolg() {
             .await
             .expect("204 ohne Rumpf ist Erfolg"),
     );
-    assert_eq!(wert["erledigt"], true);
+    assert_eq!(wert["done"], true);
     assert_eq!(wert["status"], "completed");
 
     let alle = graph.aufzeichnungen();
@@ -177,9 +177,9 @@ async fn listeneintrag_aendern_nimmt_204_ohne_rumpf_als_erfolg() {
             .await
             .expect("204 ohne Rumpf ist Erfolg"),
     );
-    assert_eq!(wert["geaendert"], true);
+    assert_eq!(wert["changed"], true);
     assert_eq!(
-        wert["felder"]["Status"], "fertig",
+        wert["fields"]["Status"], "fertig",
         "der Stand danach kommt aus einem GET: {wert}"
     );
 
@@ -209,8 +209,8 @@ async fn reagieren_nimmt_204_ohne_rumpf_als_erfolg() {
             .await
             .expect("204 ohne Rumpf ist Erfolg"),
     );
-    assert_eq!(wert["reagiert"], true);
-    assert_eq!(wert["reaktion"], "👍");
+    assert_eq!(wert["reacted"], true);
+    assert_eq!(wert["reaction"], "👍");
     assert_eq!(methoden(&graph), vec!["POST"]);
 }
 
@@ -227,7 +227,7 @@ async fn als_gelesen_nimmt_204_ohne_rumpf_als_erfolg() {
             .await
             .expect("204 ohne Rumpf ist Erfolg"),
     );
-    assert_eq!(wert["gelesen"], true);
+    assert_eq!(wert["read"], true);
     assert_eq!(methoden(&graph), vec!["GET", "POST"]);
 }
 
@@ -247,8 +247,8 @@ async fn termin_loeschen_loescht_und_nennt_den_betreff() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["betreff"], "Jour fixe");
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["subject"], "Jour fixe");
 
     let alle = graph.aufzeichnungen();
     assert_eq!(alle[0].methode, "GET");
@@ -269,9 +269,9 @@ async fn mail_loeschen_legt_in_den_papierkorb() {
             .await
             .expect("im Papierkorb"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["papierkorb"], true);
-    assert_eq!(wert["betreff"], "Lage");
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["trash"], true);
+    assert_eq!(wert["subject"], "Lage");
 
     // Kein DELETE: `move` nach `deleteditems` – die Mail bleibt wiederherstellbar.
     let alle = graph.aufzeichnungen();
@@ -299,9 +299,9 @@ async fn datei_loeschen_loescht_in_den_papierkorb() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
+    assert_eq!(wert["deleted"], true);
     assert_eq!(wert["name"], "notiz.md");
-    assert_eq!(wert["papierkorb"], true);
+    assert_eq!(wert["trash"], true);
 
     let alle = graph.aufzeichnungen();
     let loeschen = alle.last().expect("DELETE");
@@ -324,8 +324,8 @@ async fn planner_aufgabe_loeschen_nimmt_das_etag_mit() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["titel"], "Angebot schreiben");
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["title"], "Angebot schreiben");
 
     let alle = graph.aufzeichnungen();
     assert_eq!(alle[0].methode, "GET");
@@ -375,8 +375,8 @@ async fn todo_aufgabe_loeschen_nennt_liste_und_titel() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["titel"], "Rechnung prüfen");
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["title"], "Rechnung prüfen");
 
     let loeschen = graph
         .aufzeichnungen()
@@ -405,8 +405,8 @@ async fn onenote_seite_loeschen_nennt_den_titel() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["titel"], "Jour fixe");
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["title"], "Jour fixe");
 
     let loeschen = graph
         .aufzeichnungen()
@@ -431,7 +431,7 @@ async fn kontakt_loeschen_nennt_den_namen() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
+    assert_eq!(wert["deleted"], true);
     assert_eq!(wert["name"], "Bert Beispiel");
 
     let loeschen = graph
@@ -456,8 +456,8 @@ async fn listeneintrag_loeschen_nennt_den_titel() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["titel"], "Erster");
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["title"], "Erster");
 
     let loeschen = graph
         .aufzeichnungen()
@@ -491,8 +491,8 @@ async fn teams_nachricht_loeschen_ist_ein_soft_delete() {
             .await
             .expect("gelöscht"),
     );
-    assert_eq!(wert["geloescht"], true);
-    assert_eq!(wert["wiederherstellbar"], true);
+    assert_eq!(wert["deleted"], true);
+    assert_eq!(wert["recoverable"], true);
 
     let post = graph.einzige();
     assert_eq!(
@@ -573,10 +573,10 @@ async fn schreibgeschuetzte_spalten_werden_gefiltert() {
         "nur die schreibbare Spalte geht an Graph"
     );
 
-    assert_eq!(wert["geaendert"], true);
-    let ignoriert: Vec<&str> = wert["ignoriert"]
+    assert_eq!(wert["changed"], true);
+    let ignoriert: Vec<&str> = wert["ignored"]
         .as_array()
-        .expect("ignoriert")
+        .expect("ignored")
         .iter()
         .filter_map(Value::as_str)
         .collect();
@@ -592,7 +592,7 @@ async fn schreibgeschuetzte_spalten_werden_gefiltert() {
         assert!(ignoriert.contains(&spalte), "{spalte} fehlt: {ignoriert:?}");
     }
     assert!(
-        wert["hinweis"].as_str().is_some(),
+        wert["note"].as_str().is_some(),
         "der Hinweis sagt, warum: {wert}"
     );
 }

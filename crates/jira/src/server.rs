@@ -88,77 +88,75 @@ impl JiraServer {
             lesend::<StatusParam>(
                 "jira_status",
                 "Sites",
-                "Listet die im quiver-Fenster eingetragenen Jira-Sites: Name, Adresse, erlaubte \
-                 Projekte (Feld „nur“) und ob „schreiben“ an ist. Öffnet keine Verbindung, zeigt \
-                 weder E-Mail noch Token.",
+                "Lists the Jira sites configured in the quiver window: name, address, allowed \
+                 projects (field \"nur\") and whether `write` is on. Opens no connection and shows \
+                 neither email nor token.",
             ),
             lesend::<VerbindungParam>(
                 "jira_testen",
-                "Anmeldung prüfen",
-                "Meldet sich mit E-Mail und API-Token an und gibt zurück, wer angemeldet ist. \
-                 Ohne `verbindung` prüft es alle Sites. Ein abgelehnter Token wird nicht \
-                 wiederholt.",
+                "Check sign-in",
+                "Signs in with email and API token and returns who is signed in. Without \
+                 `connection` it checks every site. A rejected token is not retried.",
             ),
             lesend::<ProjekteParam>(
                 "jira_projekte",
-                "Projekte",
-                "Listet die Projekte der Site: Schlüssel, Name, Typ und Leitung. `anzahl` ist \
-                 standardmäßig 25 und höchstens 100; Folgeseiten am selben Host werden geladen.",
+                "Projects",
+                "Lists the projects of the site: key, name, type and lead. `limit` defaults to 25 \
+                 and is at most 100; following pages on the same host are fetched.",
             ),
             lesend::<SucheParam>(
                 "jira_suchen",
-                "Vorgänge suchen",
-                "Sucht Vorgänge. Entweder mit fertiger `jql` oder bequem über `projekt`, \
-                 `status`, `zugewiesen_an_mich` und `text`; daraus wird die JQL gebaut. \
-                 `anzahl` ist standardmäßig 25 und höchstens 100. Gibt Schlüssel, Typ, Status, \
-                 Titel und Zuweisung zurück und die Seite für den nächsten Aufruf (`seite`).",
+                "Search issues",
+                "Searches issues. Either with ready-made `jql` or conveniently via `project`, \
+                 `status`, `assigned_to_me` and `text`; the JQL is built from those. `limit` \
+                 defaults to 25 and is at most 100. Returns key, type, state, title and assignment, \
+                 plus the page for the next call (`page`).",
             ),
             lesend::<VorgangParam>(
                 "jira_vorgang",
-                "Vorgang",
-                "Ein Vorgang mit Feldern, Beschreibung (ADF als Text), Verknüpfungen, \
-                 Unteraufgaben und Eltern. Lange Texte werden über `max_zeichen` gekürzt \
-                 (Standard 4000).",
+                "Issue",
+                "One issue with fields, description (ADF as text), links, subtasks and parent. Long \
+                 texts are shortened via `max_chars` (default 4000).",
             ),
             lesend::<ListeParam>(
                 "jira_kommentare",
-                "Kommentare",
-                "Alle Kommentare eines Vorgangs mit Autor, Datum, Kommentar-ID und Text (gekürzt \
-                 über `max_zeichen`, Standard 4000).",
+                "Comments",
+                "All comments of an issue with author, date, comment id and text (shortened via \
+                 `max_chars`, default 4000).",
             ),
             lesend::<VorgangParam>(
                 "jira_uebergaenge",
-                "Übergänge",
-                "Die möglichen Workflow-Übergänge eines Vorgangs mit ID und Zielstatus. Vor \
-                 `jira_uebergang` aufrufen.",
+                "Transitions",
+                "The possible workflow transitions of an issue with id and target state. Call \
+                 before `jira_uebergang`.",
             ),
             lesend::<FelderParam>(
                 "jira_felder_zum_anlegen",
-                "Felder zum Anlegen",
-                "Die Vorgangstypen eines Projekts und – mit `vorgangstyp` – die Felder dieses \
-                 Typs: Pflichtfelder und erlaubte Werte. Vor `jira_anlegen` aufrufen.",
+                "Fields for creating",
+                "The issue types of a project and – with `issue_type` – the fields of that type: \
+                 required fields and allowed values. Call before `jira_anlegen`.",
             ),
             lesend::<FilterlisteParam>(
                 "jira_filter_liste",
-                "Filter",
-                "Sucht gespeicherte Filter (eigene und geteilte) nach Namen und nennt ihre JQL.",
+                "Filters",
+                "Searches saved filters (own and shared) by name and names their JQL.",
             ),
             lesend::<FilterParam>(
                 "jira_filter",
-                "Filter lesen",
-                "Ein gespeicherter Filter mit Name, JQL, Beschreibung und Besitzer.",
+                "Read filter",
+                "One saved filter with name, JQL, description and owner.",
             ),
             lesend::<VerbindungParam>(
                 "jira_verknuepfungsarten",
-                "Verknüpfungsarten",
-                "Die Verknüpfungsarten der Site (z. B. Blocks) mit ID und der Bedeutung in beide \
-                 Richtungen. Vor `jira_verknuepfen` aufrufen.",
+                "Link types",
+                "The link types of the site (e.g. Blocks) with id and their meaning in both \
+                 directions. Call before `jira_verknuepfen`.",
             ),
             lesend::<PersonParam>(
                 "jira_person_suchen",
-                "Person suchen",
-                "Sucht Atlassian-Konten nach Name oder E-Mail und nennt die `accountId` – die \
-                 braucht `jira_anlegen`/`jira_aendern` für die Zuweisung.",
+                "Find person",
+                "Searches Atlassian accounts by name or email and names the `accountId` – which is \
+                 what `jira_anlegen`/`jira_aendern` need for the assignment.",
             ),
         ]
     }
@@ -168,44 +166,41 @@ impl JiraServer {
         vec![
             schreibend::<AnlegenParam>(
                 "jira_anlegen",
-                "Vorgang anlegen",
-                "Legt einen Vorgang an: Projekt, Vorgangstyp, Titel, optional Beschreibung, \
-                 Elternvorgang (für eine Unteraufgabe), Zuweisung und weitere Felder. Gesendet \
-                 wird der Projektschlüssel, den Jira nennt. Braucht den Schalter „schreiben“ und \
-                 ein Projekt aus dem Feld „nur“; ein Elternvorgang muss ebenfalls darin liegen.",
+                "Create issue",
+                "Creates an issue: project, issue type, title, optionally description, parent issue \
+                 (for a subtask), assignment and further fields. The project key Jira names is what \
+                 gets sent. Needs the `write` switch and a project from the field \"nur\"; a parent \
+                 issue has to be in there as well.",
             ),
             schreibend::<AendernParam>(
                 "jira_aendern",
-                "Vorgang ändern",
-                "Ändert Felder eines Vorgangs: beliebige Felder als Paare (Wert als JSON, also auch \
-                 Listen wie `labels` oder Objekte wie `priority`) oder bequem `titel`, \
-                 `beschreibung` und `zugewiesen`. `project` lässt sich nicht ändern; ein doppelt \
-                 angegebenes Feld (`summary` und `titel`) wird abgelehnt. `parent` nur, wenn der \
-                 Elternvorgang laut Jira im Feld „nur“ liegt. Den Status ändert nur \
-                 `jira_uebergang`.",
+                "Change issue",
+                "Changes fields of an issue: any fields as pairs (the value as JSON, so lists such \
+                 as `labels` or objects such as `priority` work too) or conveniently `title`, \
+                 `description` and `assigned_to`. `project` cannot be changed; a field given twice \
+                 (`summary` and `title`) is refused. `parent` only when the parent issue is in the \
+                 field \"nur\" according to Jira. Only `jira_uebergang` changes the state.",
             ),
             schreibend::<UebergangParam>(
                 "jira_uebergang",
-                "Übergang ausführen",
-                "Führt einen Workflow-Übergang aus, den `jira_uebergaenge` für diesen Vorgang nennt \
-                 (ID oder Name, optional mit Kommentar) und meldet den neuen Status, den es danach \
-                 am Vorgang liest. Ein Übergang, den Jira nicht anbietet, wird nicht versucht.",
+                "Run transition",
+                "Runs a workflow transition that `jira_uebergaenge` names for this issue (id or name, \
+                 optionally with a comment) and reports the new state, which it reads from the issue \
+                 afterwards. A transition Jira does not offer is not attempted.",
             ),
             schreibend::<KommentarParam>(
                 "jira_kommentieren",
-                "Vorgang kommentieren",
-                "Schreibt einen Kommentar an einen Vorgang.",
+                "Comment on issue",
+                "Writes a comment on an issue.",
             ),
             schreibend::<VerknuepfenParam>(
                 "jira_verknuepfen",
-                "Vorgänge verknüpfen",
-                "Verknüpft zwei Vorgänge: `vorgang` ist die eine Seite, `ziel` die andere. Gelesen \
-                 wird die Beziehung in Richtung der Verknüpfungsart: bei „Blocks“ gilt „vorgang \
-                 blocks ziel“, bei „Relates“ „vorgang relates to ziel“ – `vorgang` steht also im \
-                 outward-Text von `jira_verknuepfungsarten`, `ziel` im inward-Text. Nach dem \
-                 Anlegen liest das Tool die Verknüpfung am Vorgang und meldet sie so, wie Jira sie \
-                 zeigt; weicht sie ab, sagt es das deutlich. Beide Vorgänge werden gegen das Feld \
-                 „nur“ geprüft.",
+                "Link issues",
+                "Links two issues: `issue` is one side, `target` the other. The relation is read in \
+                 the direction of the link type: with \"Blocks\" it is \"issue blocks target\", with \
+                 \"Relates\" it is \"issue relates to target\" – so `issue` appears in the outward \
+                 text of `jira_verknuepfungsarten`, `target` in the inward text. After creating it, \
+                 the tool reads the link from the issue and reports it the way Jira shows it.",
             ),
         ]
     }
@@ -1500,16 +1495,15 @@ impl ServerHandler for JiraServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "Jira Cloud über die REST-API v3: Vorgänge suchen und lesen, Kommentare, \
-                 Übergänge, Projekte, Filter, Personen und Verknüpfungsarten ansehen. Verändernd \
-                 gehen Vorgänge anlegen und ändern, Übergänge, Kommentare und Verknüpfungen – \
-                 aber nur, wenn der Schalter „schreiben“ für die Site an ist (Standard: aus). Ist \
-                 er aus, antworten die verändernden Werkzeuge mit dem Hinweis und ohne Anfrage an \
-                 Jira. Ist das Feld „nur“ gesetzt, sind Änderungen außerhalb dieser Projekte \
-                 gesperrt; das Projekt liest das Tool vom Server. Die {MEHRFACH_TITEL} \
-                 ({MEHRFACH_EINZAHL}s) legt der User im quiver-Fenster unter Tools → {TITEL} an; \
-                 jedes Werkzeug nimmt `verbindung`, bei genau einer darf der Name fehlen. Fehlt \
-                 die Liste, sagen die Werkzeuge das als Text."
+                "Jira Cloud over REST API v3: search and read issues, look at comments, \
+                 transitions, projects, filters, people and link types. Changing: create and change \
+                 issues, transitions, comments and links – but only when the `write` switch is on \
+                 for the site (default: off). When it is off, the changing tools answer with the \
+                 note and send no request to Jira. When the field \"Nur diese Projekte\" is set, \
+                 changes outside those projects are blocked; the project is read from the server. The \
+                 user creates the {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}s) in the quiver window under \
+                 Tools → {TITEL}; every tool takes `connection`, and with exactly one the name may be \
+                 left out. If the list is missing, the tools say so as plain text."
             ))
     }
 

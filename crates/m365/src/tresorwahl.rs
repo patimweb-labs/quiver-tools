@@ -105,9 +105,6 @@ mod tests {
         let TresorWahl::Datei(tresor) = TresorWahl::aus_wert(None) else {
             panic!("ohne Wert muss es die Datei sein");
         };
-        assert!(
-            tresor.ordner().ends_with("quiver-m365/vault"),
-            "{tresor:?}"
-        );
+        assert!(tresor.ordner().ends_with("quiver-m365/vault"), "{tresor:?}");
     }
 }

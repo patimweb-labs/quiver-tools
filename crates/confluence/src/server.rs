@@ -90,60 +90,58 @@ impl ConfluenceServer {
             lesend::<VerbindungParam>(
                 "confluence_status",
                 "Sites",
-                "Listet die im quiver-Fenster eingetragenen Confluence-Sites: Name, Adresse, \
-                 freigegebene Bereiche und ob „schreiben“ an ist. Öffnet keine Verbindung, zeigt \
-                 weder Token noch E-Mail.",
+                "Lists the Confluence sites configured in the quiver window: name, address, allowed \
+                 spaces and whether `write` is on. Opens no connection and shows neither token nor \
+                 email.",
             ),
             lesend::<VerbindungParam>(
                 "confluence_testen",
-                "Anmeldung prüfen",
-                "Meldet sich mit E-Mail und API-Token an und gibt zurück, wer angemeldet ist. \
-                 Ohne `verbindung` prüft es alle Sites. Ein abgelehntes Token wird nicht \
-                 wiederholt.",
+                "Check sign-in",
+                "Signs in with email and API token and returns who is signed in. Without \
+                 `connection` it checks every site. A rejected token is not retried.",
             ),
             lesend::<BereicheParam>(
                 "confluence_bereiche",
-                "Bereiche",
-                "Listet die Bereiche (Spaces) einer Site: Schlüssel, Name, Id, Art. `schluessel` \
-                 filtert auf einzelne Schlüssel (kommagetrennt). `anzahl` ist standardmäßig 25 und \
-                 höchstens 100.",
+                "Spaces",
+                "Lists the spaces of a site: key, name, id, kind. `keys` filters to individual keys \
+                 (comma-separated). `limit` defaults to 25 and is at most 100.",
             ),
             lesend::<SucheParam>(
                 "confluence_suchen",
-                "Suchen (CQL)",
-                "Sucht Inhalte. Entweder mit fertigem `cql` oder bequem über `text` und `bereich`; \
-                 daraus wird eine CQL-Abfrage gebaut, maskiert und über die Suche der älteren API \
-                 geschickt. Gibt Id, Typ, Titel und Bereich zurück.",
+                "Search (CQL)",
+                "Searches content. Either with ready-made `cql` or conveniently via `text` and \
+                 `space`; a CQL query is built from those, escaped and sent through the search of \
+                 the older API. Returns id, type, title and space.",
             ),
             lesend::<SeiteParam>(
                 "confluence_seite",
-                "Seite",
-                "Eine Seite per `id` oder per `bereich` und `titel`. Der Inhalt kommt als Text \
-                 (Storage-Format gelesen); `als_storage` gibt das Original. Lange Texte werden \
-                 über `max_zeichen` gekürzt (Standard 4000).",
+                "Page",
+                "A page by `id` or by `space` and `title`. The content comes as text (the storage \
+                 format is read); `as_storage` returns the original. Long texts are shortened via \
+                 `max_chars` (default 4000).",
             ),
             lesend::<ListeParam>(
                 "confluence_unterseiten",
-                "Unterseiten",
-                "Die Unterseiten einer Seite mit Id, Titel und Status. `anzahl` ist standardmäßig \
-                 25 und höchstens 100.",
+                "Child pages",
+                "The child pages of a page with id, title and state. `limit` defaults to 25 and is at \
+                 most 100.",
             ),
             lesend::<KommentareParam>(
                 "confluence_kommentare",
-                "Kommentare",
-                "Die Fußkommentare einer Seite mit Autor-Id, Datum und Text (gekürzt über \
-                 `max_zeichen`, Standard 4000).",
+                "Comments",
+                "The footer comments of a page with author id, date and text (shortened via \
+                 `max_chars`, default 4000).",
             ),
             lesend::<ListeParam>(
                 "confluence_anhaenge",
-                "Anhänge",
-                "Die Anhänge einer Seite: Name, Medientyp, Größe und Version. Nur die Liste – \
-                 heruntergeladen wird nichts.",
+                "Attachments",
+                "The attachments of a page: name, media type, size and version. The list only – \
+                 nothing is downloaded.",
             ),
             lesend::<ListeParam>(
                 "confluence_labels",
                 "Labels",
-                "Die Labels einer Seite mit Präfix und Name.",
+                "The labels of a page with prefix and name.",
             ),
         ]
     }
@@ -153,29 +151,29 @@ impl ConfluenceServer {
         vec![
             schreibend::<AnlegenParam>(
                 "confluence_seite_anlegen",
-                "Seite anlegen",
-                "Legt eine Seite in einem Bereich an: Titel, Text und optional eine Elternseite. \
-                 `text` wird maskiert ins Storage-Format gesetzt, `storage` unverändert übernommen \
-                 (genau eines von beiden). Braucht den Schalter „schreiben“.",
+                "Create page",
+                "Creates a page in a space: title, text and optionally a parent page. `text` is \
+                 escaped and put into the storage format, `storage` is taken over unchanged (exactly \
+                 one of the two). Needs the `write` switch.",
             ),
             schreibend::<AendernParam>(
                 "confluence_seite_aendern",
-                "Seite ändern",
-                "Ändert Titel und Inhalt einer Seite. `version` ist Pflicht: weicht sie von der \
-                 Version auf dem Server ab (oder antwortet er mit 409), wird nichts überschrieben. \
-                 Titel und Status bleiben, wenn sie nicht angegeben sind; `anhaengen` hängt an den \
-                 vorhandenen Inhalt an, statt ihn zu ersetzen.",
+                "Update page",
+                "Changes title and content of a page. `version` is required: if it differs from the \
+                 version on the server (or the server answers 409), nothing is overwritten. Title \
+                 and state stay when they are not given; `append` appends to the existing content \
+                 instead of replacing it.",
             ),
             schreibend::<KommentierenParam>(
                 "confluence_kommentieren",
-                "Kommentieren",
-                "Schreibt einen Fußkommentar an eine Seite. `text` wird maskiert ins \
-                 Storage-Format gesetzt, `storage` unverändert übernommen (genau eines von beiden).",
+                "Comment",
+                "Writes a footer comment on a page. `text` is escaped and put into the storage \
+                 format, `storage` is taken over unchanged (exactly one of the two).",
             ),
             schreibend::<LabelParam>(
                 "confluence_label_hinzufuegen",
-                "Label hinzufügen",
-                "Hängt ein globales Label an eine Seite. Vorhandene Labels bleiben stehen.",
+                "Add label",
+                "Adds a global label to a page. Existing labels stay.",
             ),
         ]
     }
@@ -1189,17 +1187,17 @@ impl ServerHandler for ConfluenceServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "Confluence Cloud über die REST-API v2 (Suche über CQL in der älteren API): \
-                 Bereiche, Seiten, Unterseiten, Kommentare, Anhänge und Labels lesen, Seiten und \
-                 Kommentare suchen. Verändernd gehen Seite anlegen und ändern, Kommentar und Label \
-                 schreiben – aber nur, wenn der Schalter „schreiben“ für die Site an ist \
-                 (Standard: aus). Ist er aus, antworten die verändernden Werkzeuge mit dem Hinweis \
-                 und ohne Anfrage an Confluence. Beim Ändern ist `version` Pflicht: weicht sie ab \
-                 oder meldet der Server 409, wird nichts überschrieben. Das Feld „nur“ begrenzt \
-                 das Schreiben auf bestimmte Bereiche; den Schlüssel liest das Werkzeug vom \
-                 Server. Die {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}s) legt der User im quiver-Fenster \
-                 unter Tools → {TITEL} an; jedes Werkzeug nimmt `verbindung`, bei genau einer darf \
-                 der Name fehlen. Fehlt die Liste, sagen die Werkzeuge das als Text."
+                "Confluence Cloud over REST API v2 (search via CQL in the older API): read \
+                 spaces, pages, child pages, comments, attachments and labels, search pages and \
+                 comments. Changing: create and update a page, write a comment and a label – but \
+                 only when the `write` switch is on for the site (default: off). When it is off, \
+                 the changing tools answer with the note and send no request to Confluence. When \
+                 updating, `version` is required: if it differs or the server answers 409, nothing \
+                 is overwritten. The field \"Nur diese Bereiche\" limits writing to certain spaces; \
+                 the key is read from the server. The user creates the {MEHRFACH_TITEL} \
+                 ({MEHRFACH_EINZAHL}s) in the quiver window under Tools → {TITEL}; every tool takes \
+                 `connection`, and with exactly one the name may be left out. If the list is \
+                 missing, the tools say so as plain text."
             ))
     }
 

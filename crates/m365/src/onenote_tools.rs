@@ -101,7 +101,7 @@ pub struct OneNoteSeiteLoeschenAnfrage {
 impl<A: Anmeldung + 'static> Quiver<A> {
     /// Die Notizbücher des Users.
     #[tool(
-        description = "OneNote-Notizbücher auflisten (Id und Name).",
+        description = "List OneNote notebooks (id and name).",
         annotations(read_only_hint = true)
     )]
     pub async fn onenote_notizbuecher(&self) -> Result<String, ErrorData> {
@@ -110,7 +110,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die Abschnitte – insgesamt oder eines Notizbuchs.
     #[tool(
-        description = "OneNote-Abschnitte auflisten – alle oder die eines Notizbuchs.",
+        description = "List OneNote sections – all of them or those of one notebook.",
         annotations(read_only_hint = true)
     )]
     pub async fn onenote_abschnitte(
@@ -122,7 +122,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die Seiten eines Abschnitts.
     #[tool(
-        description = "OneNote-Seiten eines Abschnitts auflisten (Titel, Link, geändert).",
+        description = "List the OneNote pages of a section (title, link, modified).",
         annotations(read_only_hint = true)
     )]
     pub async fn onenote_seiten(
@@ -134,7 +134,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Seite als Text lesen.
     #[tool(
-        description = "Eine OneNote-Seite als Text lesen (HTML wird umgewandelt, Länge mit max_zeichen begrenzt).",
+        description = "Read a OneNote page as text (HTML is converted, length limited by max_chars).",
         annotations(read_only_hint = true)
     )]
     pub async fn onenote_seite_lesen(
@@ -146,7 +146,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Seite anlegen.
     #[tool(
-        description = "Eine OneNote-Seite in einem Abschnitt anlegen. Verändert das Notizbuch.",
+        description = "Create a OneNote page in a section. Changes the notebook.",
         annotations(destructive_hint = true)
     )]
     pub async fn onenote_seite_anlegen(
@@ -158,7 +158,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Seite löschen.
     #[tool(
-        description = "Eine OneNote-Seite löschen (in den Papierkorb des Notizbuchs). Verändert das Notizbuch.",
+        description = "Delete a OneNote page (into the notebook's trash). Changes the notebook.",
         annotations(destructive_hint = true)
     )]
     pub async fn onenote_seite_loeschen(
@@ -267,9 +267,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         let liste: Vec<Value> = abschnitte.iter().map(abschnitt_json).collect();
-        let mut antwort = serde_json::json!({"abschnitte": liste});
+        let mut antwort = serde_json::json!({"sections": liste});
         if let Some(wo) = wo {
-            antwort["notizbuch"] = serde_json::json!(wo);
+            antwort["notebook"] = serde_json::json!(wo);
         }
         als_json(&antwort).map_err(ToolFehler::from)
     }
@@ -292,7 +292,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         let liste: Vec<Value> = seiten.iter().map(seite_json).collect();
-        als_json(&serde_json::json!({"abschnitt": abschnitt.text(), "seiten": liste}))
+        als_json(&serde_json::json!({"section": abschnitt.text(), "pages": liste}))
             .map_err(ToolFehler::from)
     }
 
@@ -325,8 +325,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         let mut antwort = seite_json(&kopf);
         antwort["text"] = serde_json::json!(text);
         if let Some(gekuerzt) = gekuerzt {
-            antwort["gekuerzt"] = serde_json::json!(gekuerzt);
-            antwort["laenge_gesamt"] = serde_json::json!(gesamt);
+            antwort["truncated"] = serde_json::json!(gekuerzt);
+            antwort["total_length"] = serde_json::json!(gesamt);
         }
         als_json(&antwort).map_err(ToolFehler::from)
     }
@@ -354,8 +354,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         let mut antwort = seite_json(&neu);
-        antwort["abschnitt"] = serde_json::json!(abschnitt.text());
-        antwort["angelegt"] = serde_json::json!(true);
+        antwort["section"] = serde_json::json!(abschnitt.text());
+        antwort["created"] = serde_json::json!(true);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -375,9 +375,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await?;
         self.graph.delete(&pfad, &[]).await?;
         als_json(&serde_json::json!({
-            "geloescht": true,
-            "seite": seite,
-            "titel": aktuell.title,
+            "deleted": true,
+            "page": seite,
+            "title": aktuell.title,
         }))
         .map_err(ToolFehler::from)
     }

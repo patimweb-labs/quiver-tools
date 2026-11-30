@@ -183,7 +183,7 @@ fn anzahl_mit(anzahl: Option<u32>, standard: u32) -> u32 {
 impl<A: Anmeldung + 'static> Quiver<A> {
     /// Die Pläne des Users – insgesamt oder je Gruppe.
     #[tool(
-        description = "Planner-Pläne auflisten (Id, Titel, Gruppe) – alle des Users oder die einer Gruppe.",
+        description = "List Planner plans (id, title, group) – all of the user's or those of one group.",
         annotations(read_only_hint = true)
     )]
     pub async fn planner_plaene(
@@ -195,7 +195,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Aufgaben eines Plans oder alle eigenen, mit Buckets.
     #[tool(
-        description = "Planner-Aufgaben lesen: je Plan (mit Bucket-Namen) oder alle eigenen Aufgaben.",
+        description = "Read Planner tasks: per plan (with bucket names) or all of the user's own tasks.",
         annotations(read_only_hint = true)
     )]
     pub async fn planner_aufgaben(
@@ -207,7 +207,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Planner-Aufgabe anlegen.
     #[tool(
-        description = "Eine Planner-Aufgabe anlegen. Verändert das Board des Plans.",
+        description = "Create a Planner task. Changes the plan's board.",
         annotations(destructive_hint = true)
     )]
     pub async fn planner_aufgabe_anlegen(
@@ -219,7 +219,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Planner-Aufgabe ändern (Fortschritt, Fälligkeit, Zuweisung).
     #[tool(
-        description = "Eine Planner-Aufgabe ändern: Fortschritt, Fälligkeit, Zuweisung. Nutzt das ETag der Aufgabe (If-Match) und ändert sonst nichts.",
+        description = "Change a Planner task: progress, due date, assignment. Uses the task's ETag (If-Match) and changes nothing otherwise.",
         annotations(destructive_hint = true)
     )]
     pub async fn planner_aufgabe_aendern(
@@ -231,7 +231,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die To-Do-Listen des Users.
     #[tool(
-        description = "Microsoft-To-Do-Listen auflisten (Id und Name).",
+        description = "List Microsoft To Do lists (id and name).",
         annotations(read_only_hint = true)
     )]
     pub async fn todo_listen(&self) -> Result<String, ErrorData> {
@@ -240,7 +240,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die Aufgaben einer To-Do-Liste.
     #[tool(
-        description = "Aufgaben einer Microsoft-To-Do-Liste lesen – optional nur die offenen.",
+        description = "Read the tasks of a Microsoft To Do list – optionally only the open ones.",
         annotations(read_only_hint = true)
     )]
     pub async fn todo_aufgaben(
@@ -252,7 +252,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine To-Do-Aufgabe anlegen.
     #[tool(
-        description = "Eine Aufgabe in einer Microsoft-To-Do-Liste anlegen. Verändert die Liste.",
+        description = "Create a task in a Microsoft To Do list. Changes the list.",
         annotations(destructive_hint = true)
     )]
     pub async fn todo_aufgabe_anlegen(
@@ -264,7 +264,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine To-Do-Aufgabe erledigen (oder wieder öffnen).
     #[tool(
-        description = "Eine To-Do-Aufgabe als erledigt markieren – oder wieder öffnen. Verändert die Liste.",
+        description = "Mark a To Do task as done – or open it again. Changes the list.",
         annotations(destructive_hint = true)
     )]
     pub async fn todo_aufgabe_erledigen(
@@ -276,7 +276,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Planner-Aufgabe endgültig löschen.
     #[tool(
-        description = "Eine Planner-Aufgabe endgültig löschen (mit If-Match, also nur auf dem Stand, den du gelesen hast). Nicht wiederherstellbar.",
+        description = "Delete a Planner task for good (with If-Match, so only on the state you read). Cannot be undone.",
         annotations(destructive_hint = true)
     )]
     pub async fn planner_aufgabe_loeschen(
@@ -288,7 +288,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine To-Do-Aufgabe löschen (in den Papierkorb von To Do).
     #[tool(
-        description = "Eine Aufgabe aus einer Microsoft-To-Do-Liste löschen. Verändert die Liste.",
+        description = "Delete a task from a Microsoft To Do list. Changes the list.",
         annotations(destructive_hint = true)
     )]
     pub async fn todo_aufgabe_loeschen(
@@ -573,7 +573,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .collect();
 
         let buckets: Vec<Value> = buckets.iter().map(bucket_json).collect();
-        als_json(&json!({"aufgaben": liste, "buckets": buckets})).map_err(ToolFehler::from)
+        als_json(&json!({"tasks": liste, "buckets": buckets})).map_err(ToolFehler::from)
     }
 
     async fn planner_aufgabe_anlegen_lauf(
@@ -628,7 +628,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
         let neu: PlannerAufgabe = self.graph.post("/planner/tasks", &body).await?;
         let mut antwort = aufgabe_json(&neu, bucket.name.as_deref(), &self.zeitzone);
-        antwort["angelegt"] = json!(true);
+        antwort["created"] = json!(true);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -697,7 +697,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         let geaendert = self.planner_aufgabe_laden(aufgabe).await?;
 
         let mut antwort = aufgabe_json(&geaendert, None, &self.zeitzone);
-        antwort["geaendert"] = json!(true);
+        antwort["changed"] = json!(true);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -719,7 +719,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .take(anzahl as usize)
             .map(|aufgabe| todo_aufgabe_json(&aufgabe, &self.zeitzone))
             .collect::<Vec<Value>>();
-        als_json(&json!({"liste": liste.text(), "aufgaben": aufgaben})).map_err(ToolFehler::from)
+        als_json(&json!({"list": liste.text(), "tasks": aufgaben})).map_err(ToolFehler::from)
     }
 
     async fn todo_aufgabe_anlegen_lauf(
@@ -778,8 +778,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .post(&format!("/me/todo/lists/{}/tasks", liste.id), &body)
             .await?;
         let mut antwort = todo_aufgabe_json(&neu, &self.zeitzone);
-        antwort["liste"] = json!(liste.text());
-        antwort["angelegt"] = json!(true);
+        antwort["list"] = json!(liste.text());
+        antwort["created"] = json!(true);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -804,8 +804,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await?;
         let geaendert = self.todo_aufgabe_laden(&liste, &aufgabe).await?;
         let mut antwort = todo_aufgabe_json(&geaendert, &self.zeitzone);
-        antwort["liste"] = json!(liste.text());
-        antwort["erledigt"] = json!(erledigt);
+        antwort["list"] = json!(liste.text());
+        antwort["done"] = json!(erledigt);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -832,9 +832,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         als_json(&json!({
-            "geloescht": true,
-            "aufgabe": aufgabe,
-            "titel": aktuell.title,
+            "deleted": true,
+            "task": aufgabe,
+            "title": aktuell.title,
         }))
         .map_err(ToolFehler::from)
     }
@@ -858,10 +858,10 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         als_json(&json!({
-            "geloescht": true,
-            "liste": liste.text(),
-            "aufgabe": aufgabe.id,
-            "titel": aktuell.title,
+            "deleted": true,
+            "list": liste.text(),
+            "task": aufgabe.id,
+            "title": aktuell.title,
         }))
         .map_err(ToolFehler::from)
     }

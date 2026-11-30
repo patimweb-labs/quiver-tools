@@ -102,9 +102,9 @@ pub fn zugewiesen_an(aufgabe: &PlannerAufgabe) -> Vec<String> {
 pub fn plan_json(plan: &Plan) -> Value {
     json!({
         "id": plan.id,
-        "titel": plan.title,
-        "gruppe": plan.owner,
-        "angelegt": plan.created_date_time,
+        "title": plan.title,
+        "group": plan.owner,
+        "created": plan.created_date_time,
     })
 }
 
@@ -117,21 +117,21 @@ pub fn bucket_json(bucket: &Bucket) -> Value {
 pub fn aufgabe_json(aufgabe: &PlannerAufgabe, bucket: Option<&str>, zone: &Zeitzone) -> Value {
     let mut wert = json!({
         "id": aufgabe.id,
-        "titel": aufgabe.title,
+        "title": aufgabe.title,
         "plan": aufgabe.plan_id,
         "bucket": bucket.map(str::to_string).or_else(|| aufgabe.bucket_id.clone()),
-        "fortschritt": aufgabe.percent_complete,
+        "progress": aufgabe.percent_complete,
         "status": fortschritt_text(aufgabe.percent_complete),
-        "prioritaet": aufgabe.priority,
-        "faellig": aufgabe
+        "priority": aufgabe.priority,
+        "due": aufgabe
             .due_date_time
             .as_deref()
             .and_then(|zeit| zone.zeitpunkt(zeit, None)),
-        "erledigt_am": aufgabe
+        "completed_at": aufgabe
             .completed_date_time
             .as_deref()
             .and_then(|zeit| zone.zeitpunkt(zeit, None)),
-        "zugewiesen": zugewiesen_an(aufgabe),
+        "assigned_to": zugewiesen_an(aufgabe),
     });
     if let Some(etag) = aufgabe.etag.as_deref() {
         wert["etag"] = json!(etag);
@@ -144,7 +144,7 @@ pub fn todo_liste_json(liste: &ToDoListe) -> Value {
     json!({
         "id": liste.id,
         "name": liste.display_name,
-        "art": liste.wellknown_list_name,
+        "kind": liste.wellknown_list_name,
     })
 }
 
@@ -159,11 +159,11 @@ fn todo_zeit(zeit: Option<&m365_graph::Zeitpunkt>, zone: &Zeitzone) -> Option<St
 pub fn todo_aufgabe_json(aufgabe: &ToDoAufgabe, zone: &Zeitzone) -> Value {
     json!({
         "id": aufgabe.id,
-        "titel": aufgabe.title,
+        "title": aufgabe.title,
         "status": aufgabe.status,
-        "wichtigkeit": aufgabe.importance,
-        "faellig": todo_zeit(aufgabe.due_date_time.as_ref(), zone),
-        "erledigt_am": todo_zeit(aufgabe.completed_date_time.as_ref(), zone),
+        "importance": aufgabe.importance,
+        "due": todo_zeit(aufgabe.due_date_time.as_ref(), zone),
+        "completed_at": todo_zeit(aufgabe.completed_date_time.as_ref(), zone),
         "text": aufgabe
             .body
             .as_ref()
@@ -332,10 +332,10 @@ mod tests {
             ..PlannerAufgabe::default()
         };
         let wert = aufgabe_json(&aufgabe, Some("Zu erledigen"), &zone);
-        assert_eq!(wert["titel"], "Angebot");
+        assert_eq!(wert["title"], "Angebot");
         assert_eq!(wert["status"], "in Arbeit");
         assert_eq!(wert["bucket"], "Zu erledigen");
-        assert_eq!(wert["faellig"], "2026-11-30T01:00:00+01:00");
+        assert_eq!(wert["due"], "2026-11-30T01:00:00+01:00");
         assert_eq!(wert["etag"], "W/\"1\"");
     }
 
@@ -356,7 +356,7 @@ mod tests {
             ..ToDoAufgabe::default()
         };
         let wert = todo_aufgabe_json(&aufgabe, &zone);
-        assert_eq!(wert["titel"], "Rechnung");
+        assert_eq!(wert["title"], "Rechnung");
         assert_eq!(wert["text"], "Bis Freitag");
     }
 }

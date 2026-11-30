@@ -108,9 +108,9 @@ pub fn abschnitt_json(abschnitt: &Abschnitt) -> Value {
 pub fn seite_json(seite: &Seite) -> Value {
     json!({
         "id": seite.id,
-        "titel": seite.title,
+        "title": seite.title,
         "link": seite.link(),
-        "geaendert": seite.last_modified_date_time,
+        "modified": seite.last_modified_date_time,
     })
 }
 
@@ -177,6 +177,6 @@ mod tests {
             title: Some("Notizen".to_string()),
             ..Seite::default()
         };
-        assert_eq!(seite_json(&seite)["titel"], "Notizen");
+        assert_eq!(seite_json(&seite)["title"], "Notizen");
     }
 }

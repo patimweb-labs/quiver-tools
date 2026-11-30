@@ -143,7 +143,7 @@ fn leerzeilen_begrenzen(text: &str) -> String {
 /// Text auf `max` Zeichen kürzen, möglichst hinter einem ganzen Wort.
 ///
 /// Zweiter Wert: die Länge des vollen Textes – nur gesetzt, wenn wirklich
-/// gekürzt wurde (dann gehören `gekuerzt` und `laenge_gesamt` in die Antwort).
+/// was shortened (then `truncated` and `total_length` belong in the answer).
 pub fn text_kuerzen(text: &str, max: usize) -> (String, Option<usize>) {
     let gesamt = text.chars().count();
     if gesamt <= max {
@@ -240,13 +240,13 @@ pub fn nachricht_json(
 
     let mut wert = json!({
         "id": nachricht.id,
-        "von": absender(nachricht),
-        "zeit": zeit_von(nachricht, zone),
+        "from": absender(nachricht),
+        "time": zeit_von(nachricht, zone),
         "text": text,
     });
     if let Some(laenge) = laenge {
-        wert["gekuerzt"] = json!(true);
-        wert["laenge_gesamt"] = json!(laenge);
+        wert["truncated"] = json!(true);
+        wert["total_length"] = json!(laenge);
     }
     if let Some(betreff) = nachricht
         .subject
@@ -257,7 +257,7 @@ pub fn nachricht_json(
     }
     let anhaenge = anhaenge(nachricht);
     if !anhaenge.is_empty() {
-        wert["anhaenge"] = json!(anhaenge);
+        wert["attachments"] = json!(anhaenge);
     }
     if let Some(link) = nachricht
         .web_url
@@ -277,13 +277,13 @@ pub fn beitrag_json(
     max_zeichen: usize,
 ) -> Option<Value> {
     let mut wert = nachricht_json(nachricht, zone, max_zeichen)?;
-    wert["antworten"] = json!(antworten);
+    wert["replies"] = json!(antworten);
     Some(wert)
 }
 
 /// Antwort auf ein Senden: Id der neuen Nachricht und Web-Link, falls es einen gibt.
 pub fn gesendet_json(nachricht: &TeamsNachricht) -> Value {
-    let mut wert = json!({"id": nachricht.id, "gesendet": true});
+    let mut wert = json!({"id": nachricht.id, "sent": true});
     if let Some(link) = nachricht
         .web_url
         .as_deref()
@@ -329,8 +329,8 @@ pub fn mitglied_json(mitglied: &Mitglied) -> Value {
         "id": mitglied.id,
         "name": mitglied.display_name,
         "mail": mitglied.email,
-        "benutzer": mitglied.user_id,
-        "rollen": mitglied.roles.clone().unwrap_or_default(),
+        "user": mitglied.user_id,
+        "roles": mitglied.roles.clone().unwrap_or_default(),
     })
 }
 
@@ -351,8 +351,8 @@ pub fn treffer_json(treffer: &Treffer, zone: &Zeitzone, max_zeichen: usize) -> O
             );
             wert["text"] = json!(text);
             if let Some(laenge) = laenge {
-                wert["gekuerzt"] = json!(true);
-                wert["laenge_gesamt"] = json!(laenge);
+                wert["truncated"] = json!(true);
+                wert["total_length"] = json!(laenge);
             }
         }
     }
@@ -515,12 +515,12 @@ mod tests {
 
         let wert = nachricht_json(&n, &zone, 2000).expect("sichtbar");
         assert_eq!(wert["id"], "n1");
-        assert_eq!(wert["von"], "Anna Muster");
-        assert_eq!(wert["zeit"], "2026-11-27T10:00:00+01:00");
+        assert_eq!(wert["from"], "Anna Muster");
+        assert_eq!(wert["time"], "2026-11-27T10:00:00+01:00");
         assert_eq!(wert["text"], "Hallo Welt");
-        assert_eq!(wert["anhaenge"], json!(["Bericht.pdf"]));
+        assert_eq!(wert["attachments"], json!(["Bericht.pdf"]));
         assert_eq!(wert["link"], "https://teams.example/n1");
-        assert!(wert.get("gekuerzt").is_none());
+        assert!(wert.get("truncated").is_none());
     }
 
     #[test]
@@ -529,8 +529,8 @@ mod tests {
         let lang = "Wort ".repeat(100);
         let n = nachricht(None, &lang);
         let wert = nachricht_json(&n, &zone, 20).expect("sichtbar");
-        assert_eq!(wert["gekuerzt"], true);
-        assert!(wert["laenge_gesamt"].as_u64().unwrap_or(0) > 400);
+        assert_eq!(wert["truncated"], true);
+        assert!(wert["total_length"].as_u64().unwrap_or(0) > 400);
     }
 
     #[test]

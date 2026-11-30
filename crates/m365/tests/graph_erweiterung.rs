@@ -122,7 +122,7 @@ async fn sharepoint_bibliotheken_loest_die_site_ueber_den_namen_auf() {
             .await
             .expect("Bibliotheken"),
     );
-    let liste = wert["bibliotheken"].as_array().expect("Liste");
+    let liste = wert["libraries"].as_array().expect("Liste");
     assert_eq!(liste.len(), 2);
     assert_eq!(liste[0]["id"], graph_attrappe::DRIVE_DOKU);
     assert_eq!(liste[0]["name"], "Dokumente");
@@ -178,10 +178,10 @@ async fn dateien_liste_zeigt_den_ordnerinhalt() {
     );
     let liste = wert.as_array().expect("Liste");
     assert_eq!(liste.len(), 4);
-    assert_eq!(liste[0]["art"], "ordner");
+    assert_eq!(liste[0]["kind"], "folder");
     assert_eq!(liste[0]["name"], "Projekte");
-    assert_eq!(liste[1]["art"], "datei");
-    assert_eq!(liste[1]["typ"], "text/markdown");
+    assert_eq!(liste[1]["kind"], "file");
+    assert_eq!(liste[1]["mime_type"], "text/markdown");
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.pfad, "/v1.0/me/drive/root:/Projekte:/children");
@@ -204,7 +204,7 @@ async fn datei_lesen_folgt_der_weiterleitung_ohne_token() {
             .expect("Datei"),
     );
     assert_eq!(wert["name"], "notiz.md");
-    assert_eq!(wert["inhaltstyp"], "text");
+    assert_eq!(wert["content_type"], "text");
     assert_eq!(wert["text"], graph_attrappe::NOTIZ_INHALT);
 
     let alle = graph.aufzeichnungen();
@@ -241,8 +241,8 @@ async fn datei_lesen_kuerzt_text_und_sagt_es() {
             .expect("Datei"),
     );
     assert_eq!(wert["text"], "Zeile");
-    assert_eq!(wert["gekuerzt"], true);
-    assert!(wert["laenge_gesamt"].as_u64().unwrap_or(0) > 9, "{wert}");
+    assert_eq!(wert["truncated"], true);
+    assert!(wert["total_length"].as_u64().unwrap_or(0) > 9, "{wert}");
 }
 
 #[tokio::test]
@@ -260,11 +260,11 @@ async fn datei_lesen_office_geht_hoechstens_als_pdf() {
             .await
             .expect("Datei"),
     );
-    assert_eq!(wert["inhaltstyp"], "office");
-    assert_eq!(wert["als_pdf"], true);
+    assert_eq!(wert["content_type"], "office");
+    assert_eq!(wert["as_pdf"], true);
     assert!(wert.get("text").is_none(), "kein Text aus Office: {wert}");
     assert!(
-        wert["hinweis"].as_str().unwrap_or_default().contains("PDF"),
+        wert["note"].as_str().unwrap_or_default().contains("PDF"),
         "{wert}"
     );
 
@@ -291,7 +291,7 @@ async fn datei_lesen_pdf_liefert_nur_metadaten() {
             .await
             .expect("Datei"),
     );
-    assert_eq!(wert["inhaltstyp"], "pdf");
+    assert_eq!(wert["content_type"], "pdf");
     assert!(wert.get("text").is_none());
     assert_eq!(
         graph.aufzeichnungen().len(),
@@ -319,7 +319,7 @@ async fn datei_hochladen_setzt_rename_als_standard() {
     );
     assert_eq!(wert["id"], "neu-datei");
     assert_eq!(wert["name"], "Notiz.md");
-    assert_eq!(wert["verhalten"], "rename");
+    assert_eq!(wert["behaviour"], "rename");
 
     let post = graph.einzige();
     assert_eq!(post.methode, "PUT");
@@ -376,7 +376,7 @@ async fn ordner_anlegen_in_der_bibliothek() {
     );
     assert_eq!(wert["id"], "neu-ordner");
     assert_eq!(wert["name"], "Archiv");
-    assert_eq!(wert["art"], "ordner");
+    assert_eq!(wert["kind"], "folder");
 
     let alle = graph.aufzeichnungen();
     let post = alle
@@ -403,10 +403,10 @@ async fn sharepoint_listen_und_eintraege() {
             .await
             .expect("Listen"),
     );
-    let listen = wert["listen"].as_array().expect("Listen");
+    let listen = wert["lists"].as_array().expect("Listen");
     assert_eq!(listen.len(), 2);
     assert_eq!(listen[0]["id"], graph_attrappe::LISTE_AUFGABEN);
-    assert_eq!(listen[0]["vorlage"], "genericList");
+    assert_eq!(listen[0]["template"], "genericList");
 
     let wert = json(
         &server
@@ -419,10 +419,10 @@ async fn sharepoint_listen_und_eintraege() {
             .await
             .expect("Einträge"),
     );
-    let eintraege = wert["eintraege"].as_array().expect("Einträge");
+    let eintraege = wert["entries"].as_array().expect("Einträge");
     assert_eq!(eintraege.len(), 2);
-    assert_eq!(eintraege[0]["felder"]["Titel"], "Erster");
-    assert_eq!(eintraege[0]["felder"]["Status"], "offen");
+    assert_eq!(eintraege[0]["fields"]["Titel"], "Erster");
+    assert_eq!(eintraege[0]["fields"]["Status"], "offen");
 
     let letzte = graph.aufzeichnungen().pop().expect("Anfrage");
     assert!(letzte.pfad.ends_with("/items"), "{letzte:#?}");
@@ -445,7 +445,7 @@ async fn listeneintrag_anlegen_und_aendern() {
             .expect("angelegt"),
     );
     assert_eq!(wert["id"], "3");
-    assert_eq!(wert["felder"]["Titel"], "Dritter");
+    assert_eq!(wert["fields"]["Titel"], "Dritter");
 
     let post = graph.einzige();
     assert_eq!(post.methode, "POST");
@@ -462,8 +462,8 @@ async fn listeneintrag_anlegen_und_aendern() {
             .await
             .expect("geändert"),
     );
-    assert_eq!(wert["geaendert"], true);
-    assert_eq!(wert["felder"]["Status"], "fertig");
+    assert_eq!(wert["changed"], true);
+    assert_eq!(wert["fields"]["Status"], "fertig");
 
     let alle = graph.aufzeichnungen();
     let patch = alle
@@ -521,7 +521,7 @@ async fn planner_plaene_gesamt_und_je_gruppe() {
     let plaene = wert.as_array().expect("Liste");
     assert_eq!(plaene.len(), 2);
     assert_eq!(plaene[0]["id"], graph_attrappe::PLAN_NORD);
-    assert_eq!(plaene[0]["titel"], "Projekt Nord");
+    assert_eq!(plaene[0]["title"], "Projekt Nord");
     assert_eq!(graph.einzige().pfad, "/v1.0/me/planner/plans");
 
     let wert = json(
@@ -558,7 +558,7 @@ async fn planner_aufgaben_mit_buckets_und_filter() {
             .await
             .expect("Aufgaben"),
     );
-    let aufgaben = wert["aufgaben"].as_array().expect("Aufgaben");
+    let aufgaben = wert["tasks"].as_array().expect("Aufgaben");
     assert_eq!(aufgaben.len(), 1, "nur der Bucket „Erledigt“");
     assert_eq!(aufgaben[0]["id"], "task-2");
     assert_eq!(aufgaben[0]["bucket"], "Erledigt");
@@ -596,7 +596,7 @@ async fn planner_aufgabe_anlegen_mit_faelligkeit_und_zuweisung() {
             .expect("angelegt"),
     );
     assert_eq!(wert["id"], "task-neu");
-    assert_eq!(wert["angelegt"], true);
+    assert_eq!(wert["created"], true);
     assert_eq!(wert["bucket"], "Zu erledigen");
 
     let alle = graph.aufzeichnungen();
@@ -630,8 +630,8 @@ async fn planner_aufgabe_aendern_mit_etag_setzt_if_match() {
             .await
             .expect("geändert"),
     );
-    assert_eq!(wert["geaendert"], true);
-    assert_eq!(wert["fortschritt"], 100);
+    assert_eq!(wert["changed"], true);
+    assert_eq!(wert["progress"], 100);
 
     let alle = graph.aufzeichnungen();
     assert_eq!(alle.len(), 3, "lesen, ändern, den Stand lesen: {alle:#?}");
@@ -732,9 +732,9 @@ async fn todo_listen_aufgaben_und_nur_offen() {
             .await
             .expect("Aufgaben"),
     );
-    let aufgaben = wert["aufgaben"].as_array().expect("Aufgaben");
+    let aufgaben = wert["tasks"].as_array().expect("Aufgaben");
     assert_eq!(aufgaben.len(), 1, "die erledigte Aufgabe fällt weg");
-    assert_eq!(aufgaben[0]["titel"], "Rechnung prüfen");
+    assert_eq!(aufgaben[0]["title"], "Rechnung prüfen");
     assert_eq!(aufgaben[0]["text"], "Bis Freitag");
 }
 
@@ -820,7 +820,7 @@ async fn todo_aufgabe_anlegen_und_erledigen() {
             .expect("angelegt"),
     );
     assert_eq!(wert["id"], "todo-neu");
-    assert_eq!(wert["angelegt"], true);
+    assert_eq!(wert["created"], true);
 
     let post = graph.einzige();
     assert_eq!(post.methode, "POST");
@@ -842,7 +842,7 @@ async fn todo_aufgabe_anlegen_und_erledigen() {
             .await
             .expect("erledigt"),
     );
-    assert_eq!(wert["erledigt"], true);
+    assert_eq!(wert["done"], true);
     assert_eq!(wert["status"], "completed");
 
     let alle = graph.aufzeichnungen();
@@ -883,7 +883,7 @@ async fn kontakte_suchen_und_anlegen() {
     let liste = wert.as_array().expect("Liste");
     assert_eq!(liste[0]["name"], "Bert Beispiel");
     assert_eq!(liste[0]["mails"], json!(["Bert <bert@firma.de>"]));
-    assert_eq!(liste[0]["telefone"], json!(["+49 30 1234"]));
+    assert_eq!(liste[0]["phones"], json!(["+49 30 1234"]));
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.pfad, "/v1.0/me/contacts");
@@ -904,7 +904,7 @@ async fn kontakte_suchen_und_anlegen() {
             .await
             .expect("angelegt"),
     );
-    assert_eq!(wert["angelegt"], true);
+    assert_eq!(wert["created"], true);
     assert_eq!(wert["name"], "Clara Claudia");
 
     let alle = graph.aufzeichnungen();
@@ -933,9 +933,9 @@ async fn personen_suchen_zeigt_abteilung_und_telefon() {
     );
     let liste = wert.as_array().expect("Liste");
     assert_eq!(liste[0]["name"], "Bert Beispiel");
-    assert_eq!(liste[0]["abteilung"], "Vertrieb");
+    assert_eq!(liste[0]["department"], "Vertrieb");
     assert_eq!(liste[0]["mails"], json!(["bert@firma.de"]));
-    assert_eq!(liste[0]["telefone"], json!(["+49 30 1234 (business)"]));
+    assert_eq!(liste[0]["phones"], json!(["+49 30 1234 (business)"]));
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.pfad, "/v1.0/me/people");
@@ -962,12 +962,12 @@ async fn onenote_notizbuecher_abschnitte_und_seiten() {
             .expect("Abschnitte"),
     );
     assert_eq!(
-        wert["notizbuch"],
+        wert["notebook"],
         format!("Arbeit ({})", graph_attrappe::NOTIZBUCH)
     );
-    assert_eq!(wert["abschnitte"][0]["name"], "Besprechungen");
+    assert_eq!(wert["sections"][0]["name"], "Besprechungen");
     assert_eq!(
-        wert["abschnitte"][0]["link"],
+        wert["sections"][0]["link"],
         "https://example/onenote/besprechungen"
     );
 
@@ -980,11 +980,11 @@ async fn onenote_notizbuecher_abschnitte_und_seiten() {
             .await
             .expect("Seiten"),
     );
-    assert_eq!(wert["seiten"][0]["id"], graph_attrappe::ONENOTE_SEITE);
-    assert_eq!(wert["seiten"][0]["titel"], "Jour fixe");
+    assert_eq!(wert["pages"][0]["id"], graph_attrappe::ONENOTE_SEITE);
+    assert_eq!(wert["pages"][0]["title"], "Jour fixe");
     // Auch bei Seiten kommt der Link aus `links.oneNoteWebUrl.href` (Aufgabe 08).
     assert_eq!(
-        wert["seiten"][0]["link"],
+        wert["pages"][0]["link"],
         "https://example/onenote/jour-fixe"
     );
 
@@ -1043,7 +1043,7 @@ async fn onenote_seite_lesen_wandelt_html_und_kuerzt() {
             .await
             .expect("Seite"),
     );
-    assert_eq!(wert["titel"], "Jour fixe");
+    assert_eq!(wert["title"], "Jour fixe");
     assert_eq!(wert["text"], "Erste Zeile\nZweite Zeile");
     // Der Link der Seite kommt aus `links.oneNoteWebUrl.href` (Aufgabe 08).
     assert_eq!(wert["link"], "https://example/onenote/jour-fixe");
@@ -1065,8 +1065,8 @@ async fn onenote_seite_lesen_wandelt_html_und_kuerzt() {
             .expect("Seite"),
     );
     assert_eq!(wert["text"], "Erste Zeile");
-    assert_eq!(wert["gekuerzt"], true);
-    assert!(wert["laenge_gesamt"].as_u64().unwrap_or(0) > 13);
+    assert_eq!(wert["truncated"], true);
+    assert!(wert["total_length"].as_u64().unwrap_or(0) > 13);
 }
 
 #[tokio::test]
@@ -1083,9 +1083,9 @@ async fn onenote_seite_anlegen_escapet_titel_und_text() {
             .await
             .expect("angelegt"),
     );
-    assert_eq!(wert["angelegt"], true);
+    assert_eq!(wert["created"], true);
     assert_eq!(
-        wert["abschnitt"],
+        wert["section"],
         format!("Besprechungen ({})", graph_attrappe::ABSCHNITT)
     );
 

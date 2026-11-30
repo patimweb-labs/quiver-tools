@@ -19,7 +19,7 @@
 //! | [`routine`] | der Ablauf ohne Browser: Formular, Zustimmung, Code |
 //! | [`browser`] | der Notfall über den Browser (Loopback) |
 //! | [`anmeldung`] | Token, Tresor, Sperrschutz, Hintergrund-Erneuerung |
-//! | [`tresor`] | Tresor-Datei (`tresor/` im Zustandsordner, Schlüssel `<url>`) |
+//! | [`tresor`] | Tresor-Datei (`<QUIVER_TOOL_DATA>/tresor` mit dem Schlüssel vom Client, sonst `tresor/` im Zustandsordner; Schlüssel `<url>`) |
 //! | [`sperre`] | der Sperrzustand in einer Datei |
 //! | [`vermittler`] | der rmcp-Client zum ZEP-MCP |
 //! | [`server`] | der MCP-Server über stdio |
@@ -55,4 +55,5 @@ pub use tresor::{DateiTresor, SpeicherTresor, Tresor};
 pub use vermittler::Vermittler;
 pub use werkzeug::{Zep, ZepKonfig, ADRESSE, BENUTZER, NAME, PASSWORT, TITEL};
 
+pub use quiver_tools_kern::schluessel::{vertrag_pruefen, Fehler as SchluesselFehler};
 pub use quiver_tools_kern::{starten, Profil, Werkzeug, Zugang};

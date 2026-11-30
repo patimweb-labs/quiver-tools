@@ -13,6 +13,8 @@ path = "src/main.rs"
 
 [dependencies]
 httpdate = "1.0.3"
+# UTC-Zeitstempel im Namen einer beiseitegelegten Tresor-Datei.
+jiff.workspace = true
 quiver-tools-kern = { path = "../kern" }
 anyhow = "1"
 base64 = "0.22"

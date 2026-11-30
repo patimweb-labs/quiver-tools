@@ -32,10 +32,26 @@ impl Aufbau {
     /// Ein Server mit den angegebenen Verbindungen; `None` heißt: kein
     /// `QUIVER_ZUGAENGE` gesetzt (leere Liste).
     fn neu(zugaenge: Option<&[Value]>) -> Aufbau {
+        Aufbau::mit_schutz(zugaenge, quiver_ssh::Schutz::Offen)
+    }
+
+    /// Ein Aufbau, in dem private Schlüssel verschlüsselt liegen – wie mit dem
+    /// Vertrag „Schlüssel vom Client“.
+    fn verschluesselt(zugaenge: Option<&[Value]>) -> Aufbau {
+        Aufbau::mit_schutz(
+            zugaenge,
+            quiver_ssh::Schutz::Verschluesselt(
+                quiver_tools_kern::schluessel::Schluessel::aus_hex(&"ab".repeat(32)).unwrap(),
+            ),
+        )
+    }
+
+    fn mit_schutz(zugaenge: Option<&[Value]>, schutz: quiver_ssh::Schutz) -> Aufbau {
         let temp = tempfile::tempdir().unwrap();
-        let pfade = Pfade::neu(
+        let pfade = Pfade::mit_schutz(
             temp.path().join("quiver-tools/ssh"),
             Some(temp.path().join("home")),
+            schutz,
         );
         let sammlung = match zugaenge {
             Some(zugaenge) => Value::Array(zugaenge.to_vec()).to_string(),
@@ -333,7 +349,12 @@ fn ein_geaenderter_host_schluessel_ist_ein_harter_fehler() {
 
         // Ein gespeicherter Schlüssel derselben Art, den der Server nicht hat.
         let bekannt = tempfile::tempdir().unwrap();
-        let fremd = quiver_ssh::schluessel::erzeugen(&bekannt.path().join("fremd"), "alt").unwrap();
+        let fremd = quiver_ssh::schluessel::erzeugen(
+            &bekannt.path().join("fremd"),
+            "alt",
+            &quiver_ssh::Schutz::Offen,
+        )
+        .unwrap();
         std::fs::create_dir_all(aufbau.home().join(".ssh")).unwrap();
         let zeile = format!(
             "[127.0.0.1]:{} {}\n",
@@ -643,7 +664,9 @@ fn schluessel_einrichten_ersetzt_den_alten_erst_nach_der_pruefung() {
         einrichten(&aufbau, &server, "web-01");
         let alt = std::fs::read_to_string(aufbau.schluessel("web-01")).unwrap();
         let alter_fingerabdruck = {
-            let key = quiver_ssh::schluessel::laden(&aufbau.schluessel("web-01")).unwrap();
+            let key =
+                quiver_ssh::schluessel::laden(&aufbau.schluessel("web-01"), aufbau.pfade.schutz())
+                    .unwrap();
             quiver_ssh::schluessel::fingerprint(key.public_key())
         };
 
@@ -673,7 +696,9 @@ fn schluessel_einrichten_ersetzt_den_alten_erst_nach_der_pruefung() {
         let neu = std::fs::read_to_string(aufbau.schluessel("web-01")).unwrap();
         assert_ne!(neu, alt);
         let neuer_fingerabdruck = {
-            let key = quiver_ssh::schluessel::laden(&aufbau.schluessel("web-01")).unwrap();
+            let key =
+                quiver_ssh::schluessel::laden(&aufbau.schluessel("web-01"), aufbau.pfade.schutz())
+                    .unwrap();
             quiver_ssh::schluessel::fingerprint(key.public_key())
         };
         assert_ne!(neuer_fingerabdruck, alter_fingerabdruck);
@@ -829,6 +854,63 @@ fn ohne_schreibschalter_geht_kein_befehl_hinaus() {
             vorher,
             "Befehl lief trotzdem"
         );
+
+        server.stoppen().await;
+    });
+}
+
+/// Mit dem Vertrag „Schlüssel vom Client“ liegt der private Schlüssel
+/// verschlüsselt auf der Platte; die Anmeldung (die Signatur) geht trotzdem,
+/// weil der Schlüssel nur im Speicher entschlüsselt wird.
+#[test]
+fn mit_schluessel_vom_client_ist_der_private_schluessel_verschluesselt() {
+    let laufzeit = Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = Attrappe::starte().await;
+        let aufbau = Aufbau::verschluesselt(None);
+        einrichten(&aufbau, &server, "web-01");
+
+        // Der private Teil liegt als Hülle da, nicht als OpenSSH-Text.
+        let datei = aufbau.schluessel("web-01");
+        assert!(
+            datei.to_string_lossy().ends_with("web-01_ed25519.enc"),
+            "{datei:?}"
+        );
+        let roh = std::fs::read_to_string(&datei).unwrap();
+        assert!(
+            !roh.contains("PRIVATE KEY"),
+            "Klartext auf der Platte: {roh}"
+        );
+        assert!(quiver_ssh::verschluesselt::ist_verpackt(&roh), "{roh}");
+
+        // Der öffentliche Teil bleibt offen und passt zum Schlüssel.
+        let oeffentlich = std::fs::read_to_string(pfade::oeffentlich(&datei)).unwrap();
+        assert!(oeffentlich.starts_with("ssh-ed25519 "), "{oeffentlich}");
+
+        // Die zweite Anmeldung läuft nur über den entschlüsselten Schlüssel.
+        let ohne_passwort = [attrappe::zugang("web-01", server.port, None, None)];
+        let antwort = text(
+            aufruf(
+                &aufbau.mit(&ohne_passwort),
+                "ssh_exec",
+                json!({ "befehl": "id -un" }),
+            )
+            .unwrap(),
+        );
+        assert!(antwort.contains("root"), "{antwort}");
+        assert_eq!(server.zustand.passwort_versuche(), 1);
+
+        // `ssh_status` zeigt den Fingerabdruck (liest also den Tresor).
+        let status = text(
+            aufruf(
+                &aufbau.mit(&ohne_passwort),
+                "ssh_status",
+                json!({ "verbindung": "web-01" }),
+            )
+            .unwrap(),
+        );
+        assert!(status.contains("SHA256:"), "{status}");
+        assert!(status.contains("web-01"), "{status}");
 
         server.stoppen().await;
     });

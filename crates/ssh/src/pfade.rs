@@ -3,16 +3,27 @@
 
 //! Wo quiver-ssh seine Dateien ablegt.
 //!
-//! Schlüssel und die eigene `known_hosts` liegen unter
+//! Mit dem Vertrag „Schlüssel vom Client“ liegt alles unter
+//! `<QUIVER_TOOL_DATA>/ssh/`; die privaten Schlüssel sind dann mit dem
+//! Schlüssel des Clients verschlüsselt (`*.enc`), `known_hosts` und `.pub`
+//! bleiben offen.
+//!
+//! Ohne Vertrag (Tool allein gestartet) bleibt es beim bisherigen Ort
 //! `<daten>/quiver-tools/ssh/`; `<daten>` ist [`DATEN`] (`QUIVER_SSH_DATEN`,
 //! Tests setzen das auf einen temp-Ordner) oder `dirs::data_dir()`.
 //!
 //! ```text
-//! <daten>/quiver-tools/ssh/schluessel/web-01_ed25519      (+ .pub)   0600
-//! <daten>/quiver-tools/ssh/known_hosts                               0600
+//! <daten>/ssh/schluessel/web-01_ed25519.enc   (+ .pub)   0600   (mit Vertrag)
+//! <daten>/ssh/known_hosts                                0600
+//! <daten>/quiver-tools/ssh/…                             wie bisher (ohne Vertrag)
 //! ```
 
 use std::path::{Path, PathBuf};
+
+#[cfg(not(test))]
+use quiver_tools_kern::schluessel::Vertrag;
+
+use crate::verschluesselt::Schutz;
 
 /// Umgebungsvariable für `<daten>` (Tests, Sonderfälle).
 pub const DATEN: &str = "QUIVER_SSH_DATEN";
@@ -42,6 +53,8 @@ pub struct Pfade {
     basis: Option<PathBuf>,
     /// Das Home-Verzeichnis für `~/.ssh/known_hosts`; `None` heißt: unbekannt.
     heim: Option<PathBuf>,
+    /// Wie die privaten Schlüssel liegen (offen oder verschlüsselt).
+    schutz: Schutz,
 }
 
 impl Pfade {
@@ -52,19 +65,43 @@ impl Pfade {
     /// `~/.ssh/known_hosts` des Users (Aufgabe 11).
     #[cfg(not(test))]
     pub fn aus_umgebung() -> Pfade {
-        let basis = match std::env::var_os(DATEN) {
-            Some(wert) if !wert.is_empty() => {
-                Some(PathBuf::from(wert).join("quiver-tools").join("ssh"))
+        match quiver_tools_kern::schluessel::auftrag() {
+            Vertrag::Gesetzt { schluessel, daten } => {
+                let neu = Pfade {
+                    basis: Some(daten.join("ssh")),
+                    heim: heim(),
+                    schutz: Schutz::Verschluesselt(schluessel),
+                };
+                if let Some(alt) = bisheriger_ort() {
+                    match neu.umzug_aus(&alt) {
+                        Ok(true) => tracing::info!(
+                            "Die SSH-Schlüssel aus {} wurden übernommen; der alte Ort ist leer.",
+                            alt.display()
+                        ),
+                        Ok(false) => {}
+                        Err(fehler) => eprintln!(
+                            "Warnung: Die SSH-Schlüssel aus {} ließen sich nicht übernehmen: \
+                             {fehler} Der alte Ort bleibt unangetastet.",
+                            alt.display()
+                        ),
+                    }
+                }
+                neu
             }
-            _ => dirs::data_dir().map(|ordner| ordner.join("quiver-tools").join("ssh")),
-        };
-        Pfade {
-            basis,
-            heim: heim(),
+            Vertrag::Ungueltig { grund, .. } => Pfade {
+                basis: bisheriger_ort(),
+                heim: heim(),
+                schutz: Schutz::Unlesbar(grund.start_text()),
+            },
+            Vertrag::NichtGesetzt => Pfade {
+                basis: bisheriger_ort(),
+                heim: heim(),
+                schutz: Schutz::Offen,
+            },
         }
     }
 
-    /// Im Test: ein temporärer Ordner je Prozess, kein Home.
+    /// Im Test: ein temporärer Ordner je Prozess, kein Home, offene Schlüssel.
     #[cfg(test)]
     pub fn aus_umgebung() -> Pfade {
         Pfade {
@@ -75,6 +112,7 @@ impl Pfade {
                     .join("ssh"),
             ),
             heim: None,
+            schutz: Schutz::Offen,
         }
     }
 
@@ -83,7 +121,22 @@ impl Pfade {
         Pfade {
             basis: Some(basis.into()),
             heim,
+            schutz: Schutz::Offen,
         }
+    }
+
+    /// Feste Pfade mit einem bestimmten Schutz der privaten Schlüssel.
+    pub fn mit_schutz(basis: impl Into<PathBuf>, heim: Option<PathBuf>, schutz: Schutz) -> Pfade {
+        Pfade {
+            basis: Some(basis.into()),
+            heim,
+            schutz,
+        }
+    }
+
+    /// Wie die privaten Schlüssel liegen (offen, verschlüsselt, unlesbar).
+    pub fn schutz(&self) -> &Schutz {
+        &self.schutz
     }
 
     /// `<daten>/quiver-tools/ssh`.
@@ -91,12 +144,13 @@ impl Pfade {
         self.basis.as_deref().ok_or(PfadFehler::KeinDatenordner)
     }
 
-    /// Der private Schlüssel einer Verbindung: `<name>_ed25519`.
+    /// Der private Schlüssel einer Verbindung: `<name>_ed25519` – mit dem
+    /// Vertrag „Schlüssel vom Client“ als `<name>_ed25519.enc`.
     pub fn schluessel(&self, name: &str) -> Result<PathBuf, PfadFehler> {
         Ok(self
             .basis()?
             .join(SCHLUESSEL)
-            .join(format!("{name}_ed25519")))
+            .join(format!("{name}_ed25519{}", self.schutz.endung())))
     }
 
     /// Der vorläufige Schlüssel, solange er noch nicht geprüft ist.
@@ -107,7 +161,7 @@ impl Pfade {
         Ok(self
             .basis()?
             .join(SCHLUESSEL)
-            .join(format!("{name}_ed25519.neu")))
+            .join(format!("{name}_ed25519.neu{}", self.schutz.endung())))
     }
 
     /// Die eigene `known_hosts`.
@@ -130,6 +184,153 @@ impl Pfade {
         let ordner = self.basis()?.join(SCHLUESSEL);
         ordner_anlegen(&ordner)
     }
+
+    /// Einmaliger Umzug aus dem bisherigen Ort (Klartext-Schlüssel).
+    ///
+    /// Liegt am bisherigen Ort etwas und hier noch nichts, werden die privaten
+    /// Schlüssel verschlüsselt, die öffentlichen Teile und `known_hosts`
+    /// übernommen, alles zurückgelesen, verglichen – und **erst dann** der alte
+    /// Ort geleert. Schlägt etwas fehl, bleibt der alte Ort unangetastet.
+    pub fn umzug_aus(&self, alt: &Path) -> Result<bool, String> {
+        let neu_basis = self.basis().map_err(|fehler| fehler.to_string())?;
+        if neu_basis == alt {
+            return Ok(false);
+        }
+        let alt_schluessel = alt.join(SCHLUESSEL);
+        let alt_hosts = alt.join("known_hosts");
+        if !alt_schluessel.exists() && !alt_hosts.exists() {
+            return Ok(false);
+        }
+        // Am neuen Ort liegt schon etwas: nichts überschreiben.
+        let neu_schluessel = neu_basis.join(SCHLUESSEL);
+        if neu_schluessel
+            .read_dir()
+            .map(|eintraege| eintraege.flatten().next().is_some())
+            .unwrap_or(false)
+            || neu_basis.join("known_hosts").exists()
+        {
+            return Ok(false);
+        }
+
+        let mut abgelegt: Vec<PathBuf> = Vec::new();
+        let mut werte: Vec<(PathBuf, String)> = Vec::new();
+
+        let ergebnis = (|| -> Result<(), String> {
+            if let Ok(eintraege) = alt_schluessel.read_dir() {
+                let mut eintraege: Vec<_> =
+                    eintraege.flatten().map(|eintrag| eintrag.path()).collect();
+                eintraege.sort();
+                for von in eintraege {
+                    let Some(name) = von.file_name().and_then(|name| name.to_str()) else {
+                        return Err(format!("{} hat keinen lesbaren Namen", von.display()));
+                    };
+                    if von.is_dir() {
+                        return Err(format!("{} ist ein Ordner", von.display()));
+                    }
+                    let (nach_name, verpacken) = if name.ends_with(".pub") {
+                        (name.to_string(), false)
+                    } else {
+                        (format!("{name}{}", self.schutz.endung()), true)
+                    };
+                    kopieren(
+                        self.schutz(),
+                        &von,
+                        &neu_schluessel.join(nach_name),
+                        verpacken,
+                        &mut abgelegt,
+                        &mut werte,
+                    )?;
+                }
+            }
+            if alt_hosts.exists() {
+                kopieren(
+                    self.schutz(),
+                    &alt_hosts,
+                    &neu_basis.join("known_hosts"),
+                    false,
+                    &mut abgelegt,
+                    &mut werte,
+                )?;
+            }
+            // Zurücklesen und vergleichen, erst dann den alten Ort leeren.
+            for (pfad, original) in &werte {
+                let roh = std::fs::read_to_string(pfad)
+                    .map_err(|fehler| format!("{} ist nicht lesbar: {fehler}", pfad.display()))?;
+                let klar = self
+                    .schutz
+                    .auspacken(&roh)
+                    .map_err(|fehler| format!("{}: {fehler}", pfad.display()))?;
+                if &klar != original {
+                    return Err(format!(
+                        "{} enthält nach dem Schreiben nicht denselben Schlüssel",
+                        pfad.display()
+                    ));
+                }
+            }
+            Ok(())
+        })();
+
+        match ergebnis {
+            Ok(()) => {
+                let _ = std::fs::remove_file(alt.join("known_hosts"));
+                if let Ok(eintraege) = alt_schluessel.read_dir() {
+                    for eintrag in eintraege.flatten() {
+                        let _ = std::fs::remove_file(eintrag.path());
+                    }
+                }
+                let _ = std::fs::remove_dir(&alt_schluessel);
+                let _ = std::fs::remove_dir(alt);
+                Ok(true)
+            }
+            Err(fehler) => {
+                // Nichts Halbes am neuen Ort zurücklassen: der nächste Start
+                // versucht es noch einmal, der alte Ort bleibt unangetastet.
+                for pfad in abgelegt {
+                    let _ = std::fs::remove_file(pfad);
+                }
+                Err(fehler)
+            }
+        }
+    }
+}
+
+/// Eine Datei übernehmen: Klartext kopieren oder (private Schlüssel)
+/// verschlüsseln. Merkt sich, was geschrieben wurde und was wieder
+/// herauszulesen sein muss.
+fn kopieren(
+    schutz: &Schutz,
+    von: &Path,
+    nach: &Path,
+    verpacken: bool,
+    abgelegt: &mut Vec<PathBuf>,
+    werte: &mut Vec<(PathBuf, String)>,
+) -> Result<(), String> {
+    let text = std::fs::read_to_string(von)
+        .map_err(|fehler| format!("{} ist nicht lesbar: {fehler}", von.display()))?;
+    let inhalt = if verpacken {
+        let inhalt = schutz
+            .verpacken(&text)
+            .map_err(|fehler| format!("{}: {fehler}", von.display()))?;
+        werte.push((nach.to_path_buf(), text));
+        inhalt
+    } else {
+        text
+    };
+    datei_schreiben(nach, &inhalt).map_err(|fehler| fehler.to_string())?;
+    abgelegt.push(nach.to_path_buf());
+    Ok(())
+}
+
+/// Der bisherige Ort: `<QUIVER_SSH_DATEN>/quiver-tools/ssh` oder
+/// `<daten>/quiver-tools/ssh`.
+#[cfg(not(test))]
+fn bisheriger_ort() -> Option<PathBuf> {
+    match std::env::var_os(DATEN) {
+        Some(wert) if !wert.is_empty() => {
+            Some(PathBuf::from(wert).join("quiver-tools").join("ssh"))
+        }
+        _ => dirs::data_dir().map(|ordner| ordner.join("quiver-tools").join("ssh")),
+    }
 }
 
 /// `$HOME` (bzw. `%USERPROFILE%`), ohne Plattformwechsel im Code.
@@ -140,9 +341,13 @@ pub fn heim() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// `<pfad>.pub`.
+/// `<pfad>.pub` – eine Endung `.enc` fällt weg:
+/// `web-01_ed25519.enc` → `web-01_ed25519.pub`.
 pub fn oeffentlich(privat: &Path) -> PathBuf {
     let mut name = privat.as_os_str().to_os_string();
+    if let Some(ohne) = name.to_str().and_then(|text| text.strip_suffix(".enc")) {
+        name = ohne.into();
+    }
     name.push(".pub");
     PathBuf::from(name)
 }
@@ -171,32 +376,14 @@ pub fn enge_rechte(datei: &Path) -> std::io::Result<()> {
     nur_ich(datei)
 }
 
-/// Eine Datei entsteht mit 0600 – auf Systemen ohne diese Rechte ist es ein
-/// No-op, weil dort das Home die Grenze zieht.
-#[cfg(unix)]
+/// Eine Datei entsteht mit 0600 – unter Windows mit einer DACL, die nur den
+/// Benutzer nennt (siehe `quiver_tools_kern::rechte`).
 fn nur_ich(datei: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(datei, std::fs::Permissions::from_mode(0o600))
+    quiver_tools_kern::rechte::setzen(datei, 0o600)
 }
 
-/// Auf Windows gibt es keinen Dateimodus; der Schlüssel liegt dann in einem
-/// Ordner, den nur der Benutzer betreten kann (ACL aus dem Benutzerprofil).
-/// Was das heißt und was nicht, steht in `docs/architektur.md` (Plattformen).
-#[cfg(not(unix))]
-fn nur_ich(_datei: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
-#[cfg(unix)]
 fn nur_ich_ordner(ordner: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(ordner, std::fs::Permissions::from_mode(0o700))
-}
-
-/// Wie [`nur_ich`]: auf Windows entscheidet die ACL des Benutzerprofils.
-#[cfg(not(unix))]
-fn nur_ich_ordner(_ordner: &Path) -> std::io::Result<()> {
-    Ok(())
+    quiver_tools_kern::rechte::setzen(ordner, 0o700)
 }
 
 #[cfg(test)]
@@ -224,6 +411,32 @@ mod tests {
         );
     }
 
+    /// Mit dem Vertrag heißen private Schlüssel `.enc`; der öffentliche Teil
+    /// bleibt `…_ed25519.pub` (die Endung fällt weg).
+    #[test]
+    fn mit_vertrag_heissen_die_privaten_schluessel_enc() {
+        let schutz = Schutz::Verschluesselt(
+            quiver_tools_kern::schluessel::Schluessel::aus_hex(&"11".repeat(32)).unwrap(),
+        );
+        let pfade = Pfade::mit_schutz("/daten/ssh", None, schutz);
+        assert_eq!(
+            pfade.schluessel("web-01").unwrap(),
+            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.enc")
+        );
+        assert_eq!(
+            pfade.vorlaeufig("web-01").unwrap(),
+            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.neu.enc")
+        );
+        assert_eq!(
+            oeffentlich(&pfade.schluessel("web-01").unwrap()),
+            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.pub")
+        );
+        assert_eq!(
+            oeffentlich(&pfade.vorlaeufig("web-01").unwrap()),
+            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.neu.pub")
+        );
+    }
+
     #[test]
     fn bekannte_dateien_enthalten_das_home() {
         let pfade = Pfade::neu("/daten/quiver-tools/ssh", Some(PathBuf::from("/home/test")));
@@ -244,6 +457,7 @@ mod tests {
         let pfade = Pfade {
             basis: None,
             heim: None,
+            schutz: Schutz::Offen,
         };
         assert_eq!(
             pfade.schluessel("a").unwrap_err(),
@@ -273,6 +487,108 @@ mod tests {
             let rechte = std::fs::metadata(ordner).unwrap().permissions().mode() & 0o777;
             assert_eq!(rechte, 0o700);
         }
+    }
+
+    fn verschluesselt() -> Schutz {
+        Schutz::Verschluesselt(
+            quiver_tools_kern::schluessel::Schluessel::aus_hex(&"ab".repeat(32)).unwrap(),
+        )
+    }
+
+    /// Einmaliger Umzug: alte Klartext-Schlüssel werden verschlüsselt
+    /// übernommen, `known_hosts` und `.pub` bleiben offen, erst danach ist der
+    /// alte Ort leer.
+    #[test]
+    fn umzug_verschluesselt_alte_schluessel_und_uebernimmt_known_hosts() {
+        let temp = tempfile::tempdir().unwrap();
+        let alt = temp.path().join("alt/quiver-tools/ssh");
+        std::fs::create_dir_all(alt.join("schluessel")).unwrap();
+        let altes = crate::schluessel::erzeugen(
+            &alt.join("schluessel/web-01_ed25519"),
+            "quiver-ssh web-01",
+            &Schutz::Offen,
+        )
+        .unwrap();
+        let altes_oeffentlich = std::fs::read_to_string(&altes.oeffentlich).unwrap();
+        std::fs::write(
+            alt.join("known_hosts"),
+            "[example.test]:22 ssh-ed25519 AAAA\n",
+        )
+        .unwrap();
+
+        let neu = Pfade::mit_schutz(temp.path().join("neu/ssh"), None, verschluesselt());
+        assert!(neu.umzug_aus(&alt).unwrap(), "der Umzug hat stattgefunden");
+
+        let datei = neu.schluessel("web-01").unwrap();
+        assert!(datei.ends_with("web-01_ed25519.enc"), "{datei:?}");
+        let roh = std::fs::read_to_string(&datei).unwrap();
+        assert!(!roh.contains("PRIVATE KEY"), "Klartext am neuen Ort");
+        assert!(crate::verschluesselt::ist_verpackt(&roh), "{roh}");
+
+        // Der verschlüsselte Schlüssel ist mit dem Schlüssel vom Client lesbar
+        // und derselbe wie vorher.
+        let geladen = crate::schluessel::laden(&datei, neu.schutz()).unwrap();
+        assert_eq!(
+            crate::schluessel::fingerprint(geladen.public_key()),
+            altes.fingerprint
+        );
+        // Öffentlicher Teil und known_hosts liegen offen da.
+        assert_eq!(
+            std::fs::read_to_string(oeffentlich(&datei)).unwrap(),
+            altes_oeffentlich
+        );
+        assert_eq!(
+            std::fs::read_to_string(neu.bekannte_hosts().unwrap()).unwrap(),
+            "[example.test]:22 ssh-ed25519 AAAA\n"
+        );
+        // Erst jetzt ist der alte Ort leer.
+        assert!(!alt.exists(), "{alt:?} liegt noch da");
+    }
+
+    /// Bricht der Umzug ab, bleibt der alte Ort unangetastet und am neuen Ort
+    /// liegt nichts Halbes.
+    #[test]
+    fn ein_kaputter_alter_ort_bleibt_liegen() {
+        let temp = tempfile::tempdir().unwrap();
+        let alt = temp.path().join("alt");
+        // Ein Ordner, wo eine Schlüsseldatei liegen müsste: nicht lesbar.
+        std::fs::create_dir_all(alt.join("schluessel/web-01_ed25519")).unwrap();
+        std::fs::write(alt.join("known_hosts"), "alt\n").unwrap();
+
+        let neu = Pfade::mit_schutz(temp.path().join("neu"), None, verschluesselt());
+        let fehler = neu.umzug_aus(&alt).unwrap_err();
+        assert!(fehler.contains("Ordner"), "{fehler}");
+
+        assert!(
+            alt.join("known_hosts").exists(),
+            "der alte Ort ist angetastet"
+        );
+        assert!(alt.join("schluessel/web-01_ed25519").is_dir());
+        assert!(!neu.schluessel("web-01").unwrap().exists());
+        assert!(
+            !neu.bekannte_hosts().unwrap().exists(),
+            "es wurde trotzdem etwas geschrieben"
+        );
+    }
+
+    /// Liegt am neuen Ort schon etwas, wird nichts umgezogen.
+    #[test]
+    fn ein_belegter_neuer_ort_bleibt_unberuehrt() {
+        let temp = tempfile::tempdir().unwrap();
+        let alt = temp.path().join("alt");
+        std::fs::create_dir_all(alt.join("schluessel")).unwrap();
+        crate::schluessel::erzeugen(
+            &alt.join("schluessel/web-01_ed25519"),
+            "alt",
+            &Schutz::Offen,
+        )
+        .unwrap();
+
+        let neu = Pfade::mit_schutz(temp.path().join("neu"), None, verschluesselt());
+        crate::schluessel::erzeugen(&neu.schluessel("web-01").unwrap(), "neu", neu.schutz())
+            .unwrap();
+        assert!(!neu.umzug_aus(&alt).unwrap(), "nichts umgezogen");
+        assert!(alt.join("schluessel/web-01_ed25519").exists());
     }
 
     /// Wächter: die Pfade aus der Umgebung liegen im Test nie unter `HOME` –

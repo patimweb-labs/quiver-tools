@@ -9,18 +9,68 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(not(test))]
+use quiver_tools_kern::schluessel::Vertrag;
+
 use crate::Tresor;
 
 pub use crate::dateitresor::DateiTresor;
 
 impl DateiTresor {
-    /// Der Tresor in `<Datenordner>/quiver-m365/tresor` (macOS: `~/Library/Application Support`, Linux: `~/.local/share`, Windows: `%APPDATA%`).
+    /// Der Standard-Tresor des Werkzeugs.
+    ///
+    /// Mit Vertrag „Schlüssel vom Client“ liegt er unter
+    /// `<QUIVER_TOOL_DATA>/tresor`, verschlüsselt mit dem Schlüssel vom
+    /// Client; ein vorhandener Tresor am alten Ort wird einmalig übernommen.
+    /// Ohne Vertrag bleibt es beim alten Ort (macOS: `~/Library/Application
+    /// Support`, Linux: `~/.local/share`, Windows: `%APPDATA%`) mit eigener
+    /// Schlüsseldatei.
     ///
     /// Unter `cfg(test)` liegt er in einem temporären Ordner je Prozess: kein
     /// Unit-Test kommt so an die echte Tresor-Datei des Users (Aufgabe 11).
+    #[cfg(not(test))]
+    pub fn standard() -> Self {
+        match quiver_tools_kern::schluessel::auftrag() {
+            Vertrag::Gesetzt { schluessel, daten } => {
+                let neu = DateiTresor::mit_client_schluessel(daten.join("tresor"), schluessel);
+                if let Some(alt) = alter_ort() {
+                    match neu.umzug_aus(&alt) {
+                        Ok(true) => tracing::info!(
+                            "Der Tresor aus {} wurde übernommen; der alte Ort ist leer.",
+                            alt.display()
+                        ),
+                        Ok(false) => {}
+                        Err(fehler) => eprintln!(
+                            "Warnung: Der Tresor aus {} ließ sich nicht übernehmen: {fehler} Der \
+                             alte bleibt unangetastet, das Werkzeug startet mit einem leeren \
+                             Tresor.",
+                            alt.display()
+                        ),
+                    }
+                }
+                neu
+            }
+            Vertrag::Ungueltig { daten, grund } => DateiTresor::unlesbar(
+                daten
+                    .map(|ordner| ordner.join("tresor"))
+                    .unwrap_or_else(zustandsordner),
+                grund.start_text(),
+            ),
+            Vertrag::NichtGesetzt => DateiTresor::im_ordner(zustandsordner()),
+        }
+    }
+
+    /// Im Test: ein temporärer Ordner je Prozess, nie der echte Tresor.
+    #[cfg(test)]
     pub fn standard() -> Self {
         DateiTresor::im_ordner(zustandsordner())
     }
+}
+
+/// Der bisherige Ort des Tresors (vor dem Vertrag „Schlüssel vom Client“).
+#[cfg(not(test))]
+fn alter_ort() -> Option<PathBuf> {
+    dirs::data_dir().map(|ordner| ordner.join("quiver-m365").join("tresor"))
 }
 
 /// Der Ordner des Standard-Tresors.

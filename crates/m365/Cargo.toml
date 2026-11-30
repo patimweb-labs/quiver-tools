@@ -17,6 +17,8 @@ path = "src/main.rs"
 [dependencies]
 m365-anmeldung.workspace = true
 m365-graph.workspace = true
+# Startprüfung des Vertrags „Schlüssel vom Client“.
+quiver-tools-kern = { path = "../kern" }
 anyhow.workspace = true
 rmcp = { version = "3.11", features = [
     "server",
@@ -34,6 +36,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 axum = "0.8"
+tempfile = "3"
 # Für den Ende-zu-Ende-Test: der Test spricht selbst MCP über stdio.
 rmcp = { version = "3.11", features = [
     "client",

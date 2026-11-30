@@ -84,6 +84,14 @@ where
     S: rmcp::ServerHandler,
     F: FnOnce(Zugang) -> S,
 {
+    // Der Vertrag „Schlüssel vom Client“ gilt vor allem anderen: hat quiver den
+    // Schlüssel angekündigt, muss er lesbar sein – sonst endet das Programm
+    // hier, statt auf einen Dateischlüssel zurückzufallen.
+    if let Err(fehler) = crate::schluessel::vertrag_pruefen() {
+        eprintln!("{}: {}", werkzeug.titel(), fehler.start_text());
+        return ExitCode::FAILURE;
+    }
+
     match aufruf_aus_args(std::env::args().skip(1)) {
         Aufruf::Mcp => mcp(werkzeug, server).await,
         Aufruf::Eintrag { befehl } => {

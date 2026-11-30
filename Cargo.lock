@@ -1943,8 +1943,10 @@ dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
  "dirs",
+ "jiff 0.2.46",
  "oauth2",
  "open",
+ "quiver-tools-kern",
  "rand 0.9.5",
  "reqwest 0.12.28",
  "serde",
@@ -2758,11 +2760,13 @@ dependencies = [
  "jiff 0.2.46",
  "m365-anmeldung",
  "m365-graph",
+ "quiver-tools-kern",
  "reqwest 0.12.28",
  "rmcp",
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -2793,6 +2797,8 @@ name = "quiver-ssh"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "chacha20poly1305",
  "dirs",
  "quiver-tools-kern",
  "rand 0.10.4",
@@ -2832,6 +2838,8 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]
@@ -2843,6 +2851,7 @@ dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
  "httpdate",
+ "jiff 0.2.46",
  "open",
  "quiver-tools-kern",
  "rand 0.9.5",

@@ -8,6 +8,7 @@
 //! | [`werkzeug`] | die Felder einer Verbindung, `mehrfach`, `testen` | keiner |
 //! | [`verbindung`] | `QUIVER_ZUGAENGE` → geprüfte `Verbindung`en, Auswahl | Umgebungsvariable |
 //! | [`pfade`] | wo Schlüssel und `known_hosts` liegen, enge Rechte | Dateien |
+//! | [`verschluesselt`] | private Schlüssel verschlüsselt ablegen (Schlüssel vom Client) | Dateien |
 //! | [`schluessel`] | ed25519 erzeugen, laden, übernehmen, vergleichen | Dateien |
 //! | [`hostschluessel`] | TOFU gegen eigene und `~/.ssh/known_hosts` | Dateien |
 //! | [`anmeldung`] | der Ablauf: Schlüssel, erste Einrichtung, Hinweise | Dateien + Netz |
@@ -27,9 +28,11 @@ pub mod pfade;
 pub mod schluessel;
 pub mod server;
 pub mod verbindung;
+pub mod verschluesselt;
 pub mod werkzeug;
 
 pub use server::SshServer;
+pub use verschluesselt::Schutz;
 pub use werkzeug::{Ssh, TITEL};
 
 pub use quiver_tools_kern::{starten, Profil, Werkzeug, Zugang};

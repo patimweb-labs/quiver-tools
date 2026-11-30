@@ -244,7 +244,7 @@ impl SshServer {
             return None;
         }
         Some(
-            schluessel::laden(&datei)
+            schluessel::laden(&datei, self.pfade.schutz())
                 .map(|schluessel| schluessel::fingerprint(schluessel.public_key()))
                 .unwrap_or_else(|_| "Datei unlesbar".to_string()),
         )

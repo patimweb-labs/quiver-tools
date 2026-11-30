@@ -23,6 +23,13 @@ use rmcp::ServiceExt;
 async fn main() -> ExitCode {
     loggen();
 
+    // Der Vertrag „Schlüssel vom Client“ gilt vor jedem Unterbefehl: hat quiver
+    // den Schlüssel angekündigt, muss er lesbar sein.
+    if let Err(fehler) = quiver_m365::vertrag_pruefen() {
+        eprintln!("quiver-m365: {}", fehler.start_text());
+        return ExitCode::FAILURE;
+    }
+
     let argumente: Vec<String> = std::env::args().skip(1).collect();
     match befehl(&argumente) {
         Befehl::Version => {

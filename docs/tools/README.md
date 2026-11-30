@@ -1,0 +1,32 @@
+# Tools
+
+One page per program. Each page lists the access fields as `quiver-<tool> eintrag`
+prints them, the tools the program offers with their parameters, the switch that
+allows writing, and what is special about that tool.
+
+| Tool | Program | Page |
+| --- | --- | --- |
+| Microsoft 365 | `quiver-m365` | [m365.md](m365.md) — mail, calendar, files, SharePoint, Teams, Planner, To Do, contacts, OneNote over Graph |
+| E-mail | `quiver-email` | [email.md](email.md) — IMAP and SMTP, Gmail, Proton Bridge, any server |
+| Outline | `quiver-outline` | [outline.md](outline.md) — pages, search, comments, export |
+| Confluence | `quiver-confluence` | [confluence.md](confluence.md) — spaces, pages, comments, attachments, labels, CQL |
+| Jira | `quiver-jira` | [jira.md](jira.md) — issues, search, transitions, links |
+| Zephyr Scale | `quiver-zephyr` | [zephyr.md](zephyr.md) — test cases, cycles, executions, results |
+| Azure DevOps | `quiver-devops` | [devops.md](devops.md) — work items, repositories, pull requests, pipelines |
+| ZEP | `quiver-zep` | [zep.md](zep.md) — time tracking through the official ZEP MCP |
+| SSH / SFTP | `quiver-ssh` | [ssh.md](ssh.md) — commands, file transfer, keys |
+| ABAP | `quiver-abap` | [abap.md](abap.md) — source, tables, tests, ATC, transports over SAP ADT |
+| draw.io | `quiver-drawio` | [drawio.md](drawio.md) — `.drawio` files in a working folder |
+| Excalidraw | `quiver-excalidraw` | [excalidraw.md](excalidraw.md) — `.excalidraw` files in a working folder |
+
+Background: [access and environment](../environment.md) (all variables, migration
+between old and new names), [security](../security.md) (write switches, network,
+files and vault), [architecture](../architektur.md).
+
+Every program can be started on its own:
+
+```bash
+quiver-<tool> eintrag    # the library entry for mcp-quiver (JSON)
+quiver-<tool> testen     # check the access from the environment (exit 0 = ok)
+quiver-<tool>            # MCP over stdio
+```

@@ -62,7 +62,7 @@ fn tote_konfig(zustand: std::path::PathBuf) -> ZepKonfig {
 
 /// Die Sperrdatei im Zustandsordner des Tests.
 fn sperrdatei(ordner: &tempfile::TempDir) -> std::path::PathBuf {
-    ordner.path().join("routine-gesperrt.json")
+    ordner.path().join("routine-locked.json")
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@
 //!
 //! Anders als die übrigen Tools hat SSH **mehrere** Zugänge: der User legt im
 //! quiver-Fenster Verbindungen an (`Eintrag.mehrfach`), quiver übergibt sie als
-//! JSON in `QUIVER_ZUGAENGE`. Die Felder einer Verbindung stehen darum unter
+//! JSON in `QUIVER_ACCESS`. Die Felder einer Verbindung stehen darum unter
 //! `mehrfach` und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
@@ -150,12 +150,12 @@ mod tests {
         assert_eq!(
             felder.iter().map(|feld| feld.name).collect::<Vec<_>>(),
             vec![
-                "benutzer",
+                "user",
                 "host",
                 "port",
                 "anmelde_passwort",
-                "schreiben",
-                "austauschordner"
+                "write",
+                "exchange_folder"
             ]
         );
         // benutzer, host: Pflicht, Text (die Liste im quiver-Fenster zeigt `benutzer@host`).

@@ -83,7 +83,7 @@ async fn profil_liefert_name_und_abteilung() {
     let wert = json(&server.profil().await.expect("profil"));
     assert_eq!(wert["name"], "Anna Muster");
     assert_eq!(wert["mail"], "anna@firma.de");
-    assert_eq!(wert["abteilung"], "Entwicklung");
+    assert_eq!(wert["department"], "Entwicklung");
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.methode, "GET");
@@ -111,13 +111,13 @@ async fn mails_suchen_ohne_suchtext_liest_den_posteingang() {
     let liste = wert.as_array().expect("Liste");
     assert_eq!(liste.len(), 1);
     assert_eq!(liste[0]["id"], "m1");
-    assert_eq!(liste[0]["betreff"], "Lage");
-    assert_eq!(liste[0]["von"], "Anna <anna@firma.de>");
+    assert_eq!(liste[0]["subject"], "Lage");
+    assert_eq!(liste[0]["from"], "Anna <anna@firma.de>");
     assert_eq!(
-        liste[0]["datum"], "2026-11-27T10:00:00+01:00",
+        liste[0]["date"], "2026-11-27T10:00:00+01:00",
         "Datum mit Versatz in M365_ZEITZONE"
     );
-    assert_eq!(liste[0]["vorschau"], "Kurz");
+    assert_eq!(liste[0]["preview"], "Kurz");
     // Der Volltext gehört in `mail_lesen`, nicht in die Liste.
     assert!(liste[0].get("text").is_none());
 
@@ -168,18 +168,18 @@ async fn mail_lesen_holt_den_neuen_teil_statt_des_ganzen_verlaufs() {
             .expect("mail"),
     );
     assert_eq!(wert["id"], "m1");
-    assert_eq!(wert["betreff"], "Lage");
-    assert_eq!(wert["an"], serde_json::json!(["bert@firma.de"]));
+    assert_eq!(wert["subject"], "Lage");
+    assert_eq!(wert["to"], serde_json::json!(["bert@firma.de"]));
     assert_eq!(wert["cc"], serde_json::json!(["Clara <clara@firma.de>"]));
     assert_eq!(
         wert["text"],
         graph_attrappe::NEUER_TEIL,
         "Standard: nur der neue Teil, ohne zitierten Verlauf"
     );
-    assert_eq!(wert["datum"], "2026-11-27T10:00:00+01:00");
+    assert_eq!(wert["date"], "2026-11-27T10:00:00+01:00");
     assert_eq!(wert["link"], "https://outlook.office365.com/mail/m1");
-    assert!(wert.get("gekuerzt").is_none(), "nichts gekürzt");
-    assert!(wert.get("laenge_gesamt").is_none());
+    assert!(wert.get("truncated").is_none(), "nichts gekürzt");
+    assert!(wert.get("total_length").is_none());
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.pfad, "/v1.0/me/messages/m1");
@@ -244,8 +244,8 @@ async fn mail_lesen_kuerzt_standardmaessig_auf_4000_zeichen() {
     let text = wert["text"].as_str().expect("Text");
     let voll = graph_attrappe::langer_text();
 
-    assert_eq!(wert["gekuerzt"], true);
-    assert_eq!(wert["laenge_gesamt"], voll.chars().count());
+    assert_eq!(wert["truncated"], true);
+    assert_eq!(wert["total_length"], voll.chars().count());
     assert!(text.chars().count() <= 4000, "zu lang: {}", text.len());
     assert!(text.chars().count() > 3900, "zu kurz gekürzt");
     assert!(
@@ -280,9 +280,9 @@ async fn mail_lesen_kuerzt_auf_max_zeichen() {
     );
     // "Wort1 Wort2 Wort3 Wo" → zurück bis zum Wortende.
     assert_eq!(wert["text"], "Wort1 Wort2 Wort3");
-    assert_eq!(wert["gekuerzt"], true);
+    assert_eq!(wert["truncated"], true);
     assert_eq!(
-        wert["laenge_gesamt"],
+        wert["total_length"],
         graph_attrappe::langer_text().chars().count()
     );
 }
@@ -302,8 +302,8 @@ async fn mail_lesen_ist_bei_kurzem_text_nicht_gekuerzt() {
             .expect("mail"),
     );
     assert_eq!(wert["text"], graph_attrappe::NEUER_TEIL);
-    assert!(wert.get("gekuerzt").is_none());
-    assert!(wert.get("laenge_gesamt").is_none());
+    assert!(wert.get("truncated").is_none());
+    assert!(wert.get("total_length").is_none());
 }
 
 #[tokio::test]
@@ -321,7 +321,7 @@ async fn mail_lesen_fasst_leerzeilen_zusammen() {
             .expect("mail"),
     );
     assert_eq!(wert["text"], "Zeile 1\n\n\nZeile 2\n\n\nZeile 3");
-    assert!(wert.get("gekuerzt").is_none());
+    assert!(wert.get("truncated").is_none());
 }
 
 #[tokio::test]
@@ -339,7 +339,7 @@ async fn mail_senden_schickt_den_richtigen_body() {
             .await
             .expect("gesendet"),
     );
-    assert_eq!(wert["gesendet"], true);
+    assert_eq!(wert["sent"], true);
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.methode, "POST");
@@ -377,24 +377,24 @@ async fn termine_fragt_den_kalender_mit_zeitzone() {
 
     // Winterzeit: +01:00, ohne Sekundenbruchteile.
     let winter = &liste[0];
-    assert_eq!(winter["betreff"], "Jour fixe");
-    assert_eq!(winter["ort"], "Raum 1");
+    assert_eq!(winter["subject"], "Jour fixe");
+    assert_eq!(winter["location"], "Raum 1");
     assert_eq!(
-        winter["teilnehmer"],
+        winter["attendees"],
         serde_json::json!(["Bert <bert@firma.de>"])
     );
     assert_eq!(winter["start"], "2026-11-27T10:00:00+01:00");
-    assert_eq!(winter["ende"], "2026-11-27T11:00:00+01:00");
-    assert_eq!(winter["ganztags"], false);
+    assert_eq!(winter["end"], "2026-11-27T11:00:00+01:00");
+    assert_eq!(winter["all_day"], false);
 
     // Sommerzeit: +02:00.
     assert_eq!(liste[1]["start"], "2026-07-15T08:40:00+02:00");
-    assert_eq!(liste[1]["ende"], "2026-07-15T09:40:00+02:00");
+    assert_eq!(liste[1]["end"], "2026-07-15T09:40:00+02:00");
 
     // Ganztags: nur Datum.
-    assert_eq!(liste[2]["ganztags"], true);
+    assert_eq!(liste[2]["all_day"], true);
     assert_eq!(liste[2]["start"], "2026-11-24");
-    assert_eq!(liste[2]["ende"], "2026-11-25");
+    assert_eq!(liste[2]["end"], "2026-11-25");
 
     // Ortszeit mit fremder Zone (UTC) wird umgerechnet.
     assert_eq!(liste[3]["start"], "2026-11-27T10:00:00+01:00");
@@ -456,12 +456,12 @@ async fn termin_anlegen_schickt_zeit_ort_und_teilnehmer() {
             .expect("angelegt"),
     );
     assert_eq!(wert["id"], "neu-1");
-    assert_eq!(wert["betreff"], "Planung");
+    assert_eq!(wert["subject"], "Planung");
     assert_eq!(
         wert["start"], "2026-12-01T09:00:00+01:00",
         "Rückgabe mit Versatz"
     );
-    assert_eq!(wert["ende"], "2026-12-01T09:30:00+01:00");
+    assert_eq!(wert["end"], "2026-12-01T09:30:00+01:00");
     assert_eq!(wert["link"], "https://outlook.office365.com/calendar/neu-1");
 
     let anfrage = graph.einzige();
@@ -503,7 +503,7 @@ async fn termin_anlegen_nimmt_eingaben_mit_versatz() {
     // 10:00 UTC ist 11:00 in Berlin.
     assert_eq!(body["end"]["dateTime"], "2026-12-01T11:00:00");
     assert_eq!(wert["start"], "2026-12-01T08:00:00+01:00");
-    assert_eq!(wert["ende"], "2026-12-01T11:00:00+01:00");
+    assert_eq!(wert["end"], "2026-12-01T11:00:00+01:00");
 }
 
 #[tokio::test]
@@ -522,10 +522,10 @@ async fn dateien_suchen_nutzt_die_graph_suche() {
     let liste = wert.as_array().expect("Liste");
     assert_eq!(liste.len(), 1);
     assert_eq!(liste[0]["name"], "Bericht.pdf");
-    assert_eq!(liste[0]["pfad"], "/drive/root:/Projekte");
+    assert_eq!(liste[0]["path"], "/drive/root:/Projekte");
     assert_eq!(liste[0]["link"], "https://onedrive.example/bericht");
     assert_eq!(
-        liste[0]["geaendert"], "2026-11-20T09:00:00+01:00",
+        liste[0]["modified"], "2026-11-20T09:00:00+01:00",
         "geändert mit Versatz"
     );
 
@@ -548,7 +548,7 @@ async fn abmelden_loescht_das_refresh_token_ohne_graph() {
     );
 
     let wert = json(&server.abmelden().await.expect("abgemeldet"));
-    assert_eq!(wert["abgemeldet"], true);
+    assert_eq!(wert["signed_out"], true);
     assert!(
         tresor
             .lesen(attrappe::SCHLUESSEL)

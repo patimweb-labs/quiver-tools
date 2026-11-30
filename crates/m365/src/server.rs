@@ -74,107 +74,120 @@ const TERMIN_FELDER: &str =
 const DATEI_FELDER: &str = "id,name,webUrl,lastModifiedDateTime,size,parentReference";
 
 // ---------------------------------------------------------------------------
-// Parameter der Tools (Namen und Beschreibungen deutsch, SPEC.md §4)
+// Parameters of the tools
 // ---------------------------------------------------------------------------
 
-/// Parameter für `mails_suchen`.
+/// Parameters of `mails_suchen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MailsSuchenAnfrage {
-    /// Freitext, nach dem Graph sucht (Betreff, Absender, Text). Leer: die
-    /// neuesten Mails im Posteingang.
-    #[serde(default)]
+    /// Free text Graph searches for (subject, sender, body). Empty: the newest
+    /// mails in the inbox.
+    #[serde(rename = "query", alias = "suche", default)]
     pub suche: Option<String>,
-    /// Wie viele Mails (Standard 10, höchstens 50).
-    #[serde(default)]
+    /// How many mails (default 10, at most 50).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter für `mail_lesen`.
+/// Parameters of `mail_lesen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MailLesenAnfrage {
-    /// Die id der Mail (aus `mails_suchen`).
+    /// The id of the mail (from `mails_suchen`).
+    #[serde(rename = "id")]
     pub id: String,
-    /// Den **ganzen Verlauf** lesen, also auch die zitierten älteren Mails?
+    /// Read the **whole thread**, including the quoted older mails?
     ///
-    /// Standard `false`: nur der neue Teil der Mail (`uniqueBody`) – das ist
-    /// fast immer, was gebraucht wird. `true` nur, wenn der User ausdrücklich
-    /// die Vorgeschichte einer langen Mailwechsel-Kette sehen will; die Antwort
-    /// wird dadurch um ein Vielfaches länger.
-    #[serde(default)]
+    /// Default `false`: only the new part of the mail (`uniqueBody`) – that is
+    /// almost always what is needed. `true` only when the user explicitly wants
+    /// the history of a long mail thread; the answer then gets several times
+    /// longer.
+    #[serde(rename = "thread", alias = "verlauf", default)]
     pub verlauf: Option<bool>,
-    /// Höchstens so viele Zeichen Mailtext (Standard 4000, höchstens 50 000).
+    /// At most this many characters of mail text (default 4000, at most 50 000).
     ///
-    /// Längerer Text wird an einer Wortgrenze gekürzt; die Antwort hat dann
-    /// zusätzlich `gekuerzt: true` und `laenge_gesamt` (Zeichen der vollen Mail).
-    #[serde(default)]
+    /// Longer text is shortened at a word boundary; the answer then also
+    /// carries `truncated: true` and `total_length` (characters of the full
+    /// mail).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter für `mail_senden`.
+/// Parameters of `mail_senden`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MailSendenAnfrage {
-    /// Empfänger, je eine Mail-Adresse.
+    /// Recipients, one mail address each.
+    #[serde(rename = "to", alias = "an")]
     pub an: Vec<String>,
-    /// Empfänger in Kopie (optional).
-    #[serde(default)]
+    /// Recipients in copy (optional).
+    #[serde(rename = "cc", default)]
     pub cc: Option<Vec<String>>,
-    /// Betreff.
+    /// Subject.
+    #[serde(rename = "subject", alias = "betreff")]
     pub betreff: String,
-    /// Der Text der Mail (reiner Text).
+    /// The text of the mail (plain text).
+    #[serde(rename = "text")]
     pub text: String,
 }
 
-/// Parameter für `termine`.
+/// Parameters of `termine`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct TermineAnfrage {
-    /// Beginn des Zeitraums, ISO 8601 in der Zone `M365_ZEITZONE`, z. B.
-    /// `2026-11-27T10:00`; ein Versatz ist auch erlaubt (`2026-11-27T10:00:00+01:00`, `…Z`).
+    /// Start of the period, ISO 8601 in the zone `M365_TIMEZONE`, e.g.
+    /// `2026-11-27T10:00`; an offset is allowed too (`2026-11-27T10:00:00+01:00`, `…Z`).
+    #[serde(rename = "from", alias = "von")]
     pub von: String,
-    /// Ende des Zeitraums, ISO 8601 in der Zone `M365_ZEITZONE`, z. B. `2026-11-28T18:00`
-    /// (auch mit Versatz).
+    /// End of the period, ISO 8601 in the zone `M365_TIMEZONE`, e.g.
+    /// `2026-11-28T18:00` (with an offset as well).
+    #[serde(rename = "to", alias = "bis")]
     pub bis: String,
 }
 
-/// Parameter für `termin_anlegen`.
+/// Parameters of `termin_anlegen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct TerminAnlegenAnfrage {
-    /// Betreff des Termins.
+    /// Subject of the appointment.
+    #[serde(rename = "subject", alias = "betreff")]
     pub betreff: String,
-    /// Beginn, ISO 8601 in der Zone `M365_ZEITZONE`, z. B. `2026-11-27T10:00`; ein
-    /// Versatz ist auch erlaubt (`2026-11-27T10:00:00+02:00`, `…Z`).
+    /// Start, ISO 8601 in the zone `M365_TIMEZONE`, e.g. `2026-11-27T10:00`; an
+    /// offset is allowed too (`2026-11-27T10:00:00+02:00`, `…Z`).
+    #[serde(rename = "start")]
     pub start: String,
-    /// Ende, ISO 8601 in der Zone `M365_ZEITZONE`, z. B. `2026-11-27T11:00`
-    /// (auch mit Versatz).
+    /// End, ISO 8601 in the zone `M365_TIMEZONE`, e.g. `2026-11-27T11:00`
+    /// (with an offset as well).
+    #[serde(rename = "end", alias = "ende")]
     pub ende: String,
-    /// Ort (optional).
-    #[serde(default)]
+    /// Location (optional).
+    #[serde(rename = "location", alias = "ort", default)]
     pub ort: Option<String>,
-    /// Teilnehmer, je eine Mail-Adresse (optional).
-    #[serde(default)]
+    /// Attendees, one mail address each (optional).
+    #[serde(rename = "attendees", alias = "teilnehmer", default)]
     pub teilnehmer: Option<Vec<String>>,
 }
 
-/// Parameter für `dateien_suchen`.
+/// Parameters of `dateien_suchen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DateienSuchenAnfrage {
-    /// Wort oder Satzteil, nach dem die Namen der Dateien durchsucht werden.
+    /// Word or part of a sentence the file names are searched for.
+    #[serde(rename = "query", alias = "suche")]
     pub suche: String,
-    /// Wie viele Treffer (Standard 10, höchstens 50).
-    #[serde(default)]
+    /// How many hits (default 10, at most 50).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter für `termin_loeschen`.
+/// Parameters of `termin_loeschen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct TerminLoeschenAnfrage {
-    /// Id des Termins (aus `termine`).
+    /// Id of the appointment (from `termine`).
+    #[serde(rename = "id")]
     pub id: String,
 }
 
-/// Parameter für `mail_loeschen`.
+/// Parameters of `mail_loeschen`.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MailLoeschenAnfrage {
-    /// id der Mail (aus `mails_suchen`).
+    /// Id of the mail (from `mails_suchen`).
+    #[serde(rename = "id")]
     pub id: String,
 }
 
@@ -220,7 +233,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 impl<A: Anmeldung + 'static> Quiver<A> {
     /// Wer ist angemeldet: Name, Mail-Adresse, Abteilung.
     #[tool(
-        description = "Wer ist angemeldet: Name, Mail-Adresse, Abteilung.",
+        description = "Who is signed in: name, mail address, department.",
         annotations(read_only_hint = true)
     )]
     pub async fn profil(&self) -> Result<String, ErrorData> {
@@ -238,14 +251,14 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             als_json(&json!({
                 "name": profil.display_name,
                 "mail": profil.mail,
-                "abteilung": profil.department,
+                "department": profil.department,
             }))
         })
     }
 
     /// Mails suchen oder die neuesten im Posteingang lesen.
     #[tool(
-        description = "Mails suchen (Betreff, Absender, Text) oder die neuesten im Posteingang lesen.",
+        description = "Search mails (subject, sender, text) or read the newest ones in the inbox.",
         annotations(read_only_hint = true)
     )]
     pub async fn mails_suchen(
@@ -288,7 +301,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Mail lesen: standardmäßig nur der neue Teil, ohne zitierten Verlauf.
     #[tool(
-        description = "Eine Mail lesen: Betreff, Absender, Empfänger, Datum, Text. Standardmäßig nur der neue Teil der Mail (ohne zitierten Verlauf) und höchstens 4000 Zeichen.",
+        description = "Read a mail: subject, sender, recipients, date, text. By default only the new part of the mail (without the quoted thread) and at most 4000 characters.",
         annotations(read_only_hint = true)
     )]
     pub async fn mail_lesen(
@@ -316,22 +329,22 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             // Ohne `verlauf` steht `body` gar nicht in `$select`: der neue Teil
             // der Mail ist `uniqueBody`.
             let roh = if verlauf { mail.body } else { mail.unique_body };
-            let (text, laenge_gesamt) =
+            let (text, total_length) =
                 mail_text(roh.and_then(|koerper| koerper.content), max_zeichen);
 
             let mut antwort = json!({
                 "id": mail.id,
-                "betreff": mail.subject,
-                "von": mail.from.as_ref().map(person),
-                "an": adressen(mail.to_recipients.as_deref()),
+                "subject": mail.subject,
+                "from": mail.from.as_ref().map(person),
+                "to": adressen(mail.to_recipients.as_deref()),
                 "cc": adressen(mail.cc_recipients.as_deref()),
-                "datum": zeit_in_zone(mail.received_date_time.as_deref(), &self.zeitzone),
+                "date": zeit_in_zone(mail.received_date_time.as_deref(), &self.zeitzone),
                 "text": text,
                 "link": mail.web_link,
             });
-            if let Some(gesamt) = laenge_gesamt {
-                antwort["gekuerzt"] = json!(true);
-                antwort["laenge_gesamt"] = json!(gesamt);
+            if let Some(gesamt) = total_length {
+                antwort["truncated"] = json!(true);
+                antwort["total_length"] = json!(gesamt);
             }
             als_json(&antwort)
         })
@@ -339,7 +352,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Mail senden (verändernd).
     #[tool(
-        description = "Eine Mail senden. Verändert das Postfach des Users.",
+        description = "Send a mail. Changes the user's mailbox.",
         annotations(destructive_hint = true)
     )]
     pub async fn mail_senden(
@@ -371,12 +384,12 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                 &json!({"message": nachricht, "saveToSentItems": true}),
             )
             .await;
-        aus_ergebnis(abfrage, |_| als_json(&json!({"gesendet": true})))
+        aus_ergebnis(abfrage, |_| als_json(&json!({"sent": true})))
     }
 
     /// Termine in einem Zeitraum lesen.
     #[tool(
-        description = "Termine in einem Zeitraum lesen (ISO 8601, z. B. 2026-11-27T10:00).",
+        description = "Read appointments in a period (ISO 8601, e.g. 2026-11-27T10:00).",
         annotations(read_only_hint = true)
     )]
     pub async fn termine(
@@ -412,7 +425,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Termin anlegen (verändernd).
     #[tool(
-        description = "Einen Termin anlegen. Verändert den Kalender des Users.",
+        description = "Create an appointment. Changes the user's calendar.",
         annotations(destructive_hint = true)
     )]
     pub async fn termin_anlegen(
@@ -448,9 +461,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         aus_ergebnis(abfrage, |termin| {
             als_json(&json!({
                 "id": termin.id,
-                "betreff": termin.subject,
+                "subject": termin.subject,
                 "start": zeit_text(termin.start.as_ref(), &self.zeitzone, false),
-                "ende": zeit_text(termin.end.as_ref(), &self.zeitzone, false),
+                "end": zeit_text(termin.end.as_ref(), &self.zeitzone, false),
                 "link": termin.web_link,
             }))
         })
@@ -458,7 +471,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Dateien in OneDrive suchen.
     #[tool(
-        description = "Dateien in OneDrive suchen: Name, Pfad, Link, geändert.",
+        description = "Search files in OneDrive: name, path, link, modified.",
         annotations(read_only_hint = true)
     )]
     pub async fn dateien_suchen(
@@ -494,7 +507,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
     /// Verändert nichts bei Graph, aber sehr wohl den Zustand dieses Rechners:
     /// deshalb nicht „nur lesend“ (Aufgabe 03).
     #[tool(
-        description = "Abmelden: löscht das gespeicherte Refresh-Token dieses Users.",
+        description = "Sign out: deletes the stored refresh token of this user.",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     pub async fn abmelden(&self) -> Result<String, ErrorData> {
@@ -502,12 +515,12 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .anmeldung()
             .abmelden()
             .map_err(|fehler| ErrorData::internal_error(format!("Abmelden: {fehler}"), None))?;
-        als_json(&json!({"abgemeldet": true}))
+        als_json(&json!({"signed_out": true}))
     }
 
     /// Einen Termin löschen.
     #[tool(
-        description = "Einen Termin aus dem Kalender löschen. Absagen an Teilnehmer verschickt Graph dabei nicht. Verändert den Kalender.",
+        description = "Delete an appointment from the calendar. Graph does not send cancellations to attendees. Changes the calendar.",
         annotations(destructive_hint = true)
     )]
     pub async fn termin_loeschen(
@@ -535,9 +548,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         // 204 mit leerem Rumpf: der Termin ist weg (Aufgabe 09).
         match self.graph.delete(&pfad, &[]).await {
             Ok(()) => als_json(&json!({
-                "geloescht": true,
+                "deleted": true,
                 "id": id,
-                "betreff": termin.subject,
+                "subject": termin.subject,
                 "start": zeit_text(termin.start.as_ref(), &self.zeitzone, false),
             })),
             Err(fehler) => hinweis_oder_fehler(fehler),
@@ -546,7 +559,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Mail in den Papierkorb legen.
     #[tool(
-        description = "Eine Mail in den Papierkorb legen (nicht endgültig löschen – wiederherstellbar). Verändert das Postfach.",
+        description = "Move a mail to the trash (not deleted for good – recoverable). Changes the mailbox.",
         annotations(destructive_hint = true)
     )]
     pub async fn mail_loeschen(
@@ -577,10 +590,10 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await
         {
             Ok(()) => als_json(&json!({
-                "geloescht": true,
-                "papierkorb": true,
+                "deleted": true,
+                "trash": true,
                 "id": id,
-                "betreff": mail.subject,
+                "subject": mail.subject,
             })),
             Err(fehler) => hinweis_oder_fehler(fehler),
         }
@@ -737,7 +750,7 @@ pub fn max_zeichen_begrenzen(max_zeichen: Option<u32>) -> usize {
 
 /// Der Mailtext für die Antwort: Leerzeilen zusammengefasst, auf `max_zeichen`
 /// gekürzt. Der zweite Wert ist die Länge des vollen Textes – nur gesetzt, wenn
-/// wirklich gekürzt wurde (dann gehören `gekuerzt` und `laenge_gesamt` dazu).
+/// really shortened (then `truncated` and `total_length` belong with it).
 fn mail_text(roh: Option<String>, max_zeichen: usize) -> (Option<String>, Option<usize>) {
     let Some(text) = roh else {
         return (None, None);
@@ -843,10 +856,10 @@ fn empfaenger_json(adressen: &[String]) -> Vec<Value> {
 fn mail_kurz(mail: &Nachricht, zone: &Zeitzone) -> Value {
     json!({
         "id": mail.id,
-        "betreff": mail.subject,
-        "von": mail.from.as_ref().map(person),
-        "datum": zeit_in_zone(mail.received_date_time.as_deref(), zone),
-        "vorschau": mail.body_preview,
+        "subject": mail.subject,
+        "from": mail.from.as_ref().map(person),
+        "date": zeit_in_zone(mail.received_date_time.as_deref(), zone),
+        "preview": mail.body_preview,
     })
 }
 
@@ -854,14 +867,14 @@ fn termin_kurz(termin: &Termin, zone: &Zeitzone) -> Value {
     let ganztags = termin.is_all_day.unwrap_or(false);
     json!({
         "id": termin.id,
-        "betreff": termin.subject,
+        "subject": termin.subject,
         "start": zeit_text(termin.start.as_ref(), zone, ganztags),
-        "ende": zeit_text(termin.end.as_ref(), zone, ganztags),
-        "ort": termin
+        "end": zeit_text(termin.end.as_ref(), zone, ganztags),
+        "location": termin
             .location
             .as_ref()
             .and_then(|ort| ort.display_name.clone()),
-        "teilnehmer": termin
+        "attendees": termin
             .attendees
             .as_deref()
             .unwrap_or_default()
@@ -869,7 +882,7 @@ fn termin_kurz(termin: &Termin, zone: &Zeitzone) -> Value {
             .filter_map(|teilnehmer| teilnehmer.email_address.as_ref().map(adresse_text))
             .filter(|text| !text.is_empty())
             .collect::<Vec<String>>(),
-        "ganztags": ganztags,
+        "all_day": ganztags,
         "link": termin.web_link,
     })
 }
@@ -877,13 +890,13 @@ fn termin_kurz(termin: &Termin, zone: &Zeitzone) -> Value {
 fn datei_kurz(datei: &Datei, zone: &Zeitzone) -> Value {
     json!({
         "name": datei.name,
-        "pfad": datei
+        "path": datei
             .parent_reference
             .as_ref()
             .and_then(|eltern| eltern.path.clone()),
         "link": datei.web_url,
-        "geaendert": zeit_in_zone(datei.last_modified_date_time.as_deref(), zone),
-        "groesse": datei.size,
+        "modified": zeit_in_zone(datei.last_modified_date_time.as_deref(), zone),
+        "size": datei.size,
     })
 }
 
@@ -1012,9 +1025,9 @@ mod tests {
         };
         let wert = mail_kurz(&mail, &zone);
         assert_eq!(wert["id"], "m1");
-        assert_eq!(wert["betreff"], "Lage");
-        assert_eq!(wert["von"], "Anna <anna@firma.de>");
-        assert_eq!(wert["datum"], "2026-11-27T10:00:00+01:00");
+        assert_eq!(wert["subject"], "Lage");
+        assert_eq!(wert["from"], "Anna <anna@firma.de>");
+        assert_eq!(wert["date"], "2026-11-27T10:00:00+01:00");
         // Der Volltext steht nur in `mail_lesen`, nicht in der Liste.
         assert!(wert.get("text").is_none());
 
@@ -1026,10 +1039,10 @@ mod tests {
             ..Termin::default()
         };
         let wert = termin_kurz(&termin, &zone);
-        assert_eq!(wert["betreff"], "Jour fixe");
-        assert_eq!(wert["ort"], "Raum 1");
-        assert_eq!(wert["teilnehmer"], json!([]));
-        assert_eq!(wert["ganztags"], false);
+        assert_eq!(wert["subject"], "Jour fixe");
+        assert_eq!(wert["location"], "Raum 1");
+        assert_eq!(wert["attendees"], json!([]));
+        assert_eq!(wert["all_day"], false);
     }
 
     #[test]
@@ -1049,9 +1062,9 @@ mod tests {
             ..Termin::default()
         };
         let wert = termin_kurz(&termin, &zone);
-        assert_eq!(wert["ganztags"], true);
+        assert_eq!(wert["all_day"], true);
         assert_eq!(wert["start"], "2026-11-24");
-        assert_eq!(wert["ende"], "2026-11-25");
+        assert_eq!(wert["end"], "2026-11-25");
     }
 
     #[test]

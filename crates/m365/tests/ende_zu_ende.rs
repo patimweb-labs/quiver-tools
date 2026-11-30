@@ -256,14 +256,14 @@ async fn list_tools_hat_alle_tools_und_profil_liefert_den_namen() {
         .get("properties")
         .and_then(|wert| wert.as_object())
         .expect("inputSchema hat properties");
-    for feld in ["suche", "anzahl"] {
+    for feld in ["query", "limit"] {
         let beschreibung = eigenschaften
             .get(feld)
             .and_then(|wert| wert.get("description"))
             .and_then(|wert| wert.as_str())
             .unwrap_or_else(|| panic!("{feld} hat keine Beschreibung"));
         assert!(
-            beschreibung.contains("Mails") || beschreibung.contains("höchstens"),
+            beschreibung.contains("mails") || beschreibung.contains("at most"),
             "{feld}: {beschreibung}"
         );
     }

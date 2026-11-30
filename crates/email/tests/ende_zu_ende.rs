@@ -299,10 +299,10 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-email"));
     befehl.arg("testen");
     for name in [
-        "EMAIL_ADRESSE",
+        "EMAIL_ADDRESS",
         "EMAIL_IMAP_HOST",
         "EMAIL_SMTP_HOST",
-        "EMAIL_PASSWORT",
+        "EMAIL_PASSWORD",
     ] {
         befehl.env_remove(name);
     }
@@ -310,10 +310,10 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
-    assert!(stderr.contains("EMAIL_ADRESSE"), "{stderr}");
+    assert!(stderr.contains("EMAIL_ADDRESS"), "{stderr}");
     assert!(stderr.contains("EMAIL_IMAP_HOST"), "{stderr}");
     assert!(stderr.contains("EMAIL_SMTP_HOST"), "{stderr}");
-    assert!(stderr.contains("EMAIL_PASSWORT"), "{stderr}");
+    assert!(stderr.contains("EMAIL_PASSWORD"), "{stderr}");
 }
 
 #[test]

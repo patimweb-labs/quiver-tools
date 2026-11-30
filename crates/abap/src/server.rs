@@ -4,7 +4,7 @@
 //! Der MCP-Server: 25 Werkzeuge über stdio (Aufgaben 07 und 08).
 //!
 //! Neunzehn lesende Werkzeuge (Teil 1) und sechs schreibende (Teil 2) – dazu
-//! aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ZUGAENGE`
+//! aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
 //! `system`; bei genau einem System darf der Name fehlen.
@@ -98,7 +98,7 @@ pub struct AbapServer {
 }
 
 impl AbapServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: Zugang) -> Self {
         AbapServer {
             zugang,
@@ -197,123 +197,120 @@ impl AbapServer {
         vec![
             lesend::<StatusParam>(
                 "abap_status",
-                "Systeme",
-                "Listet die im quiver-Fenster eingetragenen SAP-Systeme: Name, Benutzer@Host, \
-                 Mandant, Sprache und ob das Serverzertifikat geprüft wird. Öffnet keine \
-                 Verbindung, zeigt kein Passwort.",
+                "Systems",
+                "Lists the SAP systems configured in the quiver window: name, user@host, client, \
+                 language and whether the server certificate is verified. Opens no connection and \
+                 shows no password.",
             ),
             lesend::<VerbindungParam>(
                 "abap_test_connection",
-                "Verbindung prüfen",
-                "Meldet sich am SAP-System an und gibt zurück, wie viele ADT-Bereiche es meldet. \
-                 Ohne `system` prüft es alle eingetragenen Systeme. Ein abgelehntes Passwort wird \
-                 nicht wiederholt (SAP sperrt den Benutzer).",
+                "Check connection",
+                "Signs in to the SAP system and returns how many ADT areas it reports. Without \
+                 `system` it checks every configured system. A rejected password is not retried \
+                 (SAP locks the user).",
             ),
             lesend::<SuchParam>(
                 "abap_search",
-                "Objekte suchen",
-                "Sucht ABAP-Objekte nach Namen (Platzhalter wie `ZCL_*` gehen auf den meisten \
-                 Systemen). Liefert Name, Typ, Paket, Beschreibung und die Objekt-URL für \
-                 abap_read und abap_object_structure.",
+                "Search objects",
+                "Searches ABAP objects by name (wildcards such as `ZCL_*` work on most systems). \
+                 Returns name, type, package, description and the object URL for abap_read and \
+                 abap_object_structure.",
             ),
             lesend::<ObjektParam>(
                 "abap_object_structure",
-                "Objektstruktur",
-                "Zeigt Kennwerte (Typ, Beschreibung, Verantwortlicher, Sprache) und die Includes \
-                 eines Objekts samt Adresse des Hauptquelltexts. Entweder `name` (mit optionalem \
-                 `type`) oder `objectUrl` angeben.",
+                "Object structure",
+                "Shows the characteristics (type, description, owner, language) and the includes of \
+                 an object, including the address of the main source. Either `name` (with an \
+                 optional `type`) or `objectUrl`.",
             ),
             lesend::<LesenParam>(
                 "abap_read",
-                "Quelltext lesen",
-                "Liest den Hauptquelltext eines Objekts (Klasse, Programm, Funktionsgruppe, \
-                 Interface …). Mit `max_zeichen` gekürzt (Standard 20000).",
+                "Read source",
+                "Reads the main source of an object (class, program, function group, interface …). \
+                 Shortened with `max_chars` (default 20000).",
             ),
             lesend::<ObjektParam>(
                 "abap_where_used",
-                "Wo verwendet",
-                "Zeigt, welche Objekte ein Objekt verwenden (Wo-eingesetzt-Liste). Entweder `name` \
-                 oder `objectUrl` angeben.",
+                "Where used",
+                "Shows which objects use an object (where-used list). Either `name` or `objectUrl`.",
             ),
             lesend::<NurSystemParam>(
                 "abap_object_types",
-                "Objektarten",
-                "Listet die Objektarten, nach denen die Suche filtern kann (z. B. CLAS, PROG, FUGR, \
-                 INTF) – als Hinweis für `objectType` von abap_search.",
+                "Object types",
+                "Lists the object types the search can filter by (e.g. CLAS, PROG, FUGR, INTF) – a \
+                 hint for `objectType` of abap_search.",
             ),
             lesend::<KnotenParam>(
                 "abap_node_contents",
-                "Paketinhalt",
-                "Zeigt den Inhalt eines Pakets oder einer Funktionsgruppe. `parentType` ist meist \
-                 `DEVC/K` (Paket), `parentName` der Paketname; `$TMP` sind die lokalen Objekte.",
+                "Package contents",
+                "Shows the contents of a package or a function group. `parentType` is usually \
+                 `DEVC/K` (package), `parentName` the package name; `$TMP` holds the local objects.",
             ),
             lesend::<TabellenParam>(
                 "abap_table",
-                "Tabelle ansehen",
-                "Zeigt die ersten Zeilen einer DDIC-Tabelle oder Sicht. `filter` ist eine \
-                 SQL-Bedingung ohne WHERE, z. B. `CARRID = 'LH'`. Höchstens 1000 Zeilen.",
+                "View table",
+                "Shows the first rows of a DDIC table or view. `filter` is an SQL condition without \
+                 WHERE, e.g. `CARRID = 'LH'`. At most 1000 rows.",
             ),
             lesend::<AbfrageParam>(
                 "abap_query",
-                "SQL-Abfrage",
-                "Führt eine freie ABAP-SQL-Abfrage aus, z. B. `SELECT carrid, connid FROM sflight`. \
-                 Nur SELECT. Höchstens 1000 Zeilen. Auf Produktionssystemen sparsam verwenden.",
+                "SQL query",
+                "Runs a free ABAP SQL query, e.g. `SELECT carrid, connid FROM sflight`. SELECT only. \
+                 At most 1000 rows. Use sparingly on production systems.",
             ),
             lesend::<SyntaxParam>(
                 "abap_syntax_check",
-                "Syntax-Check",
-                "Prüft einen Quelltext auf Syntaxfehler. Ohne `source` wird der gespeicherte \
-                 Hauptquelltext geprüft; mit `source` der übergebene – gespeichert wird nichts.",
+                "Syntax check",
+                "Checks a source for syntax errors. Without `source` the stored main source is \
+                 checked; with `source` the one passed in – nothing is saved.",
             ),
             lesend::<TestParam>(
                 "abap_unit_test",
-                "Unit-Tests",
-                "Führt die ABAP-Unit-Tests einer Klasse oder eines Programms aus. Standardmäßig \
-                 laufen nur kurze, harmlose Tests; gefährliche, kritische und längere Tests \
-                 schaltet man einzeln dazu.",
+                "Unit tests",
+                "Runs the ABAP unit tests of a class or a program. By default only short, harmless \
+                 tests run; dangerous, critical and longer tests are switched on one by one.",
             ),
             lesend::<AtcParam>(
                 "abap_atc",
-                "ATC-Prüfung",
-                "Startet eine ATC-Prüfung (ABAP Test Cockpit) für ein Objekt und gibt die Befunde \
-                 mit Priorität, Prüfung und Zeile zurück. `variant` ist die Prüfvariante (Standard \
-                 `DEFAULT`).",
+                "ATC check",
+                "Starts an ATC check (ABAP Test Cockpit) for an object and returns the findings with \
+                 priority, check and line. `variant` is the check variant (default `DEFAULT`).",
             ),
             lesend::<DumpParam>(
                 "abap_dumps",
-                "Kurzspeicherauszüge",
-                "Listet die Kurzspeicherauszüge (Dumps) des Systems, optional gefiltert über \
-                 `query` (z. B. ein Programmname).",
+                "Short dumps",
+                "Lists the short dumps of the system, optionally filtered via `query` (e.g. a \
+                 program name).",
             ),
             lesend::<BenutzerParam>(
                 "abap_traces",
-                "Aufzeichnungen",
-                "Listet die Performance-Aufzeichnungen eines Benutzers (Standard: der angemeldete \
-                 Benutzer) mit Kennung, Zustand und Laufzeit.",
+                "Traces",
+                "Lists the performance traces of a user (default: the signed-in user) with id, \
+                 state and runtime.",
             ),
             lesend::<TraceParam>(
                 "abap_trace_hitlist",
-                "Aufzeichnung auswerten",
-                "Wertet eine Aufzeichnung aus: Hot Spots (Trefferliste) und der aggregierte \
-                 Aufrufbaum der Aussagen. `traceId` stammt aus abap_traces.",
+                "Evaluate trace",
+                "Evaluates a trace: hot spots (hit list) and the aggregated call tree of the \
+                 statements. `traceId` comes from abap_traces.",
             ),
             lesend::<BenutzerParam>(
                 "abap_transports",
-                "Transporte",
-                "Listet die Transportaufträge eines Benutzers (Standard: der angemeldete Benutzer) \
-                 nach Ziel und Auftragsnummer.",
+                "Transports",
+                "Lists the transport requests of a user (default: the signed-in user) by target and \
+                 request number.",
             ),
             lesend::<TransportParam>(
                 "abap_transport_details",
-                "Transport ansehen",
-                "Zeigt einen Auftrag mit Status, Inhaber, Aufgaben und den enthaltenen Objekten. \
-                 `transportNumber` stammt aus abap_transports.",
+                "View transport",
+                "Shows a request with state, owner, tasks and the objects it contains. \
+                 `transportNumber` comes from abap_transports.",
             ),
             lesend::<TextelementParam>(
                 "abap_text_elements",
-                "Textelemente",
-                "Liest die Textelemente eines Objekts: `symbols` (Textsymbole), `selections` \
-                 (Selectionstexte) oder `headings` (Überschriften). Standard `symbols`.",
+                "Text elements",
+                "Reads the text elements of an object: `symbols` (text symbols), `selections` \
+                 (selection texts) or `headings` (headings). Default `symbols`.",
             ),
         ]
     }
@@ -323,45 +320,45 @@ impl AbapServer {
         vec![
             aendernd::<SperrParam>(
                 "abap_lock",
-                "Objekt sperren",
-                "Sperrt ein Objekt zum Bearbeiten und gibt den Lock-Handle zurück. Der Handle gilt \
-                 nur in dieser Sitzung und muss an abap_write gehen oder mit abap_unlock \
-                 freigegeben werden. Nur Objekte im Kundennamensraum (Z*, Y*, /…/); der Schalter \
-                 „schreiben“ muss für das System an sein.",
+                "Lock object",
+                "Locks an object for editing and returns the lock handle. The handle is valid only in \
+                 this session and has to go to abap_write or be released with abap_unlock. Only \
+                 objects in the customer namespace (Z*, Y*, /…/); the `write` switch has to be on \
+                 for the system.",
             ),
             aendernd::<EntsperrParam>(
                 "abap_unlock",
-                "Objekt freigeben",
-                "Gibt eine Sperre wieder frei. `lockHandle` stammt aus abap_lock und muss aus \
-                 dieser Sitzung kommen.",
+                "Unlock object",
+                "Releases a lock again. `lockHandle` comes from abap_lock and has to come from this \
+                 session.",
             ),
             schreibend::<SchreibParam>(
                 "abap_write",
-                "Quelltext schreiben",
-                "Schreibt (speichert) den vollständigen Quelltext eines Objekts. Ohne \
-                 `lockHandle` wird gesperrt, geschrieben und wieder entsperrt; mit `lockHandle` \
-                 bleibt die Sperre stehen. Höchstens 2 MB, nur Kundennamensraum, nur bei \
-                 eingeschaltetem „schreiben“. Danach mit abap_activate aktivieren.",
+                "Write source",
+                "Writes (saves) the complete source of an object. Without `lockHandle` the object is \
+                 locked, written and unlocked again; with `lockHandle` the lock stays. At most 2 MB, \
+                 customer namespace only, only with `write` switched on. Activate afterwards with \
+                 abap_activate.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
-                "Objekt aktivieren",
-                "Aktiviert ein Objekt nach dem Schreiben und gibt die Meldungen mit Typ, Zeile und \
-                 Text zurück (höchstens 50). `preauditRequested` ist standardmäßig an.",
+                "Activate object",
+                "Activates an object after writing and returns the messages with type, line and text \
+                 (at most 50). `preauditRequested` is on by default.",
             ),
             schreibend::<AnlegenParam>(
                 "abap_create_object",
-                "Objekt anlegen",
-                "Legt ein neues Objekt an: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, TABL/DT, \
-                 DTEL/DE, DOMA/DD oder DDLS/DF. Das Paket ist `$TMP` oder ein Kundenpaket; der \
-                 Name muss im Kundennamensraum liegen. Gibt die Adresse des neuen Objekts zurück.",
+                "Create object",
+                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, TABL/DT, DTEL/DE, \
+                 DOMA/DD or DDLS/DF. The package is `$TMP` or a customer package; the name has to \
+                 be in the customer namespace. Returns the address of the new object.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",
-                "Textelemente schreiben",
-                "Schreibt Textelemente eines Objekts: `symbols` (Schlüssel mit drei Zeichen, \
-                 optional `maxLength`), `selections` oder `headings`. Ohne `lockHandle` wird \
-                 gesperrt, geschrieben und entsperrt.",
+                "Write text elements",
+                "Writes the text elements of an object: `symbols` (three-character keys, optionally \
+                 `maxLength`), `selections` or `headings`. Without `lockHandle` the object is \
+                 locked, written and unlocked.",
             ),
         ]
     }
@@ -1758,8 +1755,8 @@ pub struct ObjektParam {
     /// Objekt-URL, z. B. `/sap/bc/adt/oo/classes/zcl_my_class`. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
-    #[serde(default)]
+    /// Kind as a hint for the search, e.g. `CLAS/OC`.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
 }
 
@@ -1775,11 +1772,11 @@ pub struct LesenParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
-    #[serde(default)]
+    /// Kind as a hint for the search, e.g. `CLAS/OC`.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
-    /// Quelltext nach so vielen Zeichen kürzen. Standard 20000.
-    #[serde(default)]
+    /// Shorten the source after this many characters. Default 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
@@ -1813,8 +1810,8 @@ pub struct TabellenParam {
     pub system: Option<String>,
     /// Tabellen- oder Sichtname, z. B. `SFLIGHT`.
     pub table: String,
-    /// Höchstens so viele Zeilen. Standard 100, höchstens 1000.
-    #[serde(default)]
+    /// At most this many rows. Default 100, at most 1000.
+    #[serde(rename = "max_rows", alias = "max_zeilen", default)]
     pub max_zeilen: Option<u32>,
     /// Bedingung ohne WHERE, z. B. `CARRID = 'LH'`.
     #[serde(default)]
@@ -1829,8 +1826,8 @@ pub struct AbfrageParam {
     pub system: Option<String>,
     /// ABAP-SQL-SELECT, z. B. `SELECT carrid, connid FROM sflight`.
     pub sql: String,
-    /// Höchstens so viele Zeilen. Standard 100, höchstens 1000.
-    #[serde(default)]
+    /// At most this many rows. Default 100, at most 1000.
+    #[serde(rename = "max_rows", alias = "max_zeilen", default)]
     pub max_zeilen: Option<u32>,
 }
 
@@ -1846,8 +1843,8 @@ pub struct SyntaxParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Zu prüfender Quelltext. Ohne Angabe wird der gespeicherte geprüft.
     #[serde(default)]
@@ -1866,8 +1863,8 @@ pub struct TestParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Auch gefährliche Tests. Standard false.
     #[serde(default)]
@@ -1895,8 +1892,8 @@ pub struct AtcParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Prüfvariante. Standard `DEFAULT`.
     #[serde(default)]
@@ -1965,8 +1962,8 @@ pub struct TextelementParam {
     /// Objekt-URL. Geht vor `name`.
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
-    /// Art als Hinweis für die Suche.
-    #[serde(default)]
+    /// Kind as a hint for the search.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// `symbols`, `selections` oder `headings`. Standard `symbols`.
     #[serde(default)]
@@ -1988,7 +1985,7 @@ pub struct SperrParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Sperrmodus: `MODIFY` (Standard) oder `EDIT`.
     #[serde(default, rename = "accessMode")]
@@ -2019,7 +2016,7 @@ pub struct EntsperrParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Der Handle aus `abap_lock`.
     #[serde(rename = "lockHandle")]
@@ -2050,7 +2047,7 @@ pub struct SchreibParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Der vollständige neue Quelltext (höchstens 2 MB).
     pub source: String,
@@ -2086,7 +2083,7 @@ pub struct AktivierParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Vorprüfung anfordern. Standard `true`.
     #[serde(default, rename = "preauditRequested")]
@@ -2151,7 +2148,7 @@ pub struct TextelementeSchreibenParam {
     #[serde(default, rename = "objectUrl")]
     pub object_url: Option<String>,
     /// Art als Hinweis für die Suche.
-    #[serde(default, alias = "type")]
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// `symbols`, `selections` oder `headings`.
     pub category: String,
@@ -2183,15 +2180,15 @@ impl ServerHandler for AbapServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "ABAP über SAP ADT: Objekte suchen und lesen, Tabellen und freie SELECTs ansehen, \
-                 Syntax prüfen, Unit-Tests und ATC laufen lassen, Dumps, Traces und Transporte \
-                 ansehen. Schreibend gehen Sperren, Quelltext schreiben, Aktivieren, Anlegen und \
-                 Textelemente – aber nur für Objekte im Kundennamensraum (Z*, Y*, /…/) und nur, \
-                 wenn der Schalter „schreiben“ für das System an ist (Standard: aus). Ist er aus, \
-                 antworten die schreibenden Werkzeuge mit dem Hinweis und ohne Anfrage an SAP. \
-                 Die {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}e) legt der User im quiver-Fenster unter \
-                 Tools → {TITEL} an; jedes Werkzeug nimmt `system`, bei genau einem System darf der \
-                 Name fehlen. Fehlt die Liste, sagen die Werkzeuge das als Text."
+                "ABAP over SAP ADT: search and read objects, view tables and free SELECTs, check \
+                 syntax, run unit tests and ATC, look at dumps, traces and transports. Changing: \
+                 lock, write source, activate, create and text elements – but only for objects in \
+                 the customer namespace (Z*, Y*, /…/) and only when the `write` switch is on for the \
+                 system (default: off). When it is off, the writing tools answer with the note and \
+                 send no request to SAP. The user creates the {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}e) \
+                 in the quiver window under Tools → {TITEL}; every tool takes `system`, and with \
+                 exactly one system the name may be left out. If the list is missing, the tools say \
+                 so as plain text.",
             ))
     }
 
@@ -2473,7 +2470,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "abap_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

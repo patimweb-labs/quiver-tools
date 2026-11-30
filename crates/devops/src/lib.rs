@@ -6,7 +6,7 @@
 //! | Modul | Aufgabe | Zustand |
 //! |---|---|---|
 //! | [`werkzeug`] | die Felder einer Organisation, `mehrfach`, `testen` | keiner |
-//! | [`organisationen`] | `QUIVER_ZUGAENGE` → geprüfte `Organisation`en, Auswahl | Umgebungsvariable |
+//! | [`organisationen`] | `QUIVER_ACCESS` → geprüfte `Organisation`en, Auswahl | Umgebungsvariable |
 //! | [`client`] | der einzige Ort mit Netzverkehr (reqwest): PAT, `api-version`, 429 | keiner |
 //! | [`fehler`] | 401, 203 mit HTML, HTTP, Netz – ohne PAT | keiner |
 //! | [`daten`] | JSON → Werte (Punktpfade, Listen, Datum) | keiner |

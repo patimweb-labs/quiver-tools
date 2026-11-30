@@ -5,7 +5,7 @@
 //!
 //! Achtzehn lesende Werkzeuge (`read_only_hint`) und acht verändernde
 //! (`destructive_hint`, brauchen den Schalter `schreiben`) – dazu aus dem Kern
-//! `devops_profile`. Die Organisationen kommen aus `QUIVER_ZUGAENGE` (mehrere je
+//! `devops_profile`. Die Organisationen kommen aus `QUIVER_ACCESS` (mehrere je
 //! Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem Hinweis auf das
 //! quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt `verbindung`; bei
 //! genau einer Organisation darf der Name fehlen.
@@ -59,7 +59,7 @@ pub struct DevopsServer {
 }
 
 impl DevopsServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: Zugang) -> Self {
         DevopsServer {
             zugang,
@@ -90,69 +90,67 @@ impl DevopsServer {
         vec![
             lesend::<StatusParam>(
                 "devops_status",
-                "Organisationen",
-                "Listet die im quiver-Fenster eingetragenen Azure-DevOps-Organisationen: Name, \
-                 Adresse, Standardprojekt und ob „schreiben“ an ist. Öffnet keine Verbindung, \
-                 zeigt keinen PAT.",
+                "Organisations",
+                "Lists the Azure DevOps organisations configured in the quiver window: name, \
+                 address, default project and whether `write` is on. Opens no connection and shows \
+                 no PAT.",
             ),
             lesend::<VerbindungParam>(
                 "devops_testen",
-                "Anmeldung prüfen",
-                "Meldet sich mit dem PAT an und gibt zurück, wer angemeldet ist. Ohne \
-                 `verbindung` prüft es alle Organisationen. Ein abgelehnter PAT wird nicht \
-                 wiederholt.",
+                "Check sign-in",
+                "Signs in with the PAT and returns who is signed in. Without `connection` it checks \
+                 every organisation. A rejected PAT is not retried.",
             ),
             lesend::<VerbindungParam>(
                 "devops_projekte",
-                "Projekte",
-                "Listet die Projekte der Organisation: Name, Zustand, Sichtbarkeit.",
+                "Projects",
+                "Lists the projects of the organisation: name, state, visibility.",
             ),
             lesend::<SucheParam>(
                 "devops_workitems_suchen",
-                "Arbeitsitems suchen",
-                "Sucht Arbeitsitems. Entweder mit fertigem `wiql` oder bequem über `text`, \
-                 `status`, `typ` und `zugewiesen_an_mich`; daraus wird die WIQL gebaut. \
-                 `top` ist standardmäßig 50 und höchstens 200. Gibt ID, Typ, Status, Titel und \
-                 Zuweisung zurück.",
+                "Search work items",
+                "Searches work items. Either with a ready-made `wiql` or conveniently via `text`, \
+                 `status`, `type` and `assigned_to_me`; the WIQL is built from those. `top` \
+                 defaults to 50 and is at most 200. Returns id, type, state, title and assignment.",
             ),
             lesend::<ItemParam>(
                 "devops_workitem",
-                "Arbeitsitem",
-                "Ein Arbeitsitem mit Feldern, Beschreibung, Akzeptanzkriterien und Links. Lange \
-                 Texte werden über `max_zeichen` gekürzt (Standard 4000).",
+                "Work item",
+                "One work item with its fields, description, acceptance criteria and links. Long \
+                 texts are shortened via `max_chars` (default 4000).",
             ),
             lesend::<ItemParam>(
                 "devops_workitem_kommentare",
-                "Kommentare",
-                "Alle Kommentare eines Arbeitsitems mit Autor, Datum und Text (gekürzt über \
-                 `max_zeichen`, Standard 4000).",
+                "Comments",
+                "All comments of a work item with author, date and text (shortened via `max_chars`, \
+                 default 4000).",
             ),
             lesend::<ProjektParam>(
                 "devops_workitem_typen",
-                "Arbeitsitem-Typen",
-                "Die Arbeitsitem-Typen des Projekts mit Kurzname und den erlaubten Zuständen. Vor \
-                 dem Anlegen fragen, welche Typen es gibt.",
+                "Work item types",
+                "The work item types of the project with their short name and allowed states. Ask \
+                 which types exist before creating one.",
             ),
             lesend::<IterationenParam>(
                 "devops_iterationen",
-                "Iterationen",
-                "Die Iterationen (Sprints) eines Teams mit Pfad, Zeitraum und Zeitfenster. Mit \
-                 `aktuell` nur die laufende. `team` ist Pflicht.",
+                "Iterations",
+                "The iterations (sprints) of a team with path, date range and time frame. With \
+                 `current` only the running one. `team` is required.",
             ),
             lesend::<IterationsitemsParam>(
                 "devops_iteration_workitems",
-                "Arbeitsitems einer Iteration",
-                "Die Arbeitsitems einer Iteration mit ID, Typ, Status, Titel und Zuweisung.",
+                "Work items of an iteration",
+                "The work items of an iteration with id, type, state, title and assignment.",
             ),
             lesend::<ProjektParam>(
                 "devops_repos",
                 "Repositories",
-                "Die Git-Repositories des Projekts mit Standardbranch und Größe.",
+                "The Git repositories of the project with their default branch and size.",
             ),
             lesend::<BranchesParam>(
                 "devops_branches",
                 "Branches",
-                "Die Branches eines Repositories mit kurzem SHA und Ersteller.",
+                "The branches of a repository with their short SHA and creator.",
             ),
             lesend::<PullRequestsParam>(
                 "devops_pull_requests",
@@ -168,32 +166,32 @@ impl DevopsServer {
             ),
             lesend::<PullRequestParam>(
                 "devops_pull_request_threads",
-                "Pull-Request-Threads",
-                "Die Kommentar-Threads eines Pull Requests ohne die System-Threads von DevOps \
-                 (Abstimmungen, Pushes).",
+                "Pull request threads",
+                "The comment threads of a pull request, without the system threads DevOps adds \
+                 (votes, pushes).",
             ),
             lesend::<ProjektParam>(
                 "devops_pipelines",
                 "Pipelines",
-                "Die YAML-Pipelines des Projekts mit Name und Ordner.",
+                "The YAML pipelines of the project with their name and folder.",
             ),
             lesend::<LaeufeParam>(
                 "devops_laeufe",
-                "Läufe",
-                "Die letzten Läufe (Builds) eines Projekts, optional je Pipeline und Branch. \
-                 `top` ist standardmäßig 10.",
+                "Runs",
+                "The latest runs (builds) of a project, optionally per pipeline and branch. `top` \
+                 defaults to 10.",
             ),
             lesend::<LaufParam>(
                 "devops_lauf",
-                "Lauf",
-                "Ein Lauf mit Zustand, Zeiten und der Zeitachse; genannt werden die \
-                 fehlgeschlagenen Schritte samt Log-Nummer.",
+                "Run",
+                "One run with state, times and the timeline; the failed steps are named together \
+                 with their log number.",
             ),
             lesend::<LogParam>(
                 "devops_lauf_log",
-                "Lauf-Log",
-                "Das Ende des Logs eines Schritts, standardmäßig die letzten 200 Zeilen. Die \
-                 Log-Nummer steht in `devops_lauf`.",
+                "Run log",
+                "The end of a step's log, by default the last 200 lines. The log number is shown by \
+                 `devops_lauf`.",
             ),
         ]
     }
@@ -203,49 +201,49 @@ impl DevopsServer {
         vec![
             schreibend::<AnlegenParam>(
                 "devops_workitem_anlegen",
-                "Arbeitsitem anlegen",
-                "Legt ein Arbeitsitem an: Typ, Titel, optional Beschreibung, Zuweisung, Bereich, \
-                 Iteration und ein Eltern-Arbeitsitem. Braucht den Schalter „schreiben“.",
+                "Create work item",
+                "Creates a work item: type, title, optionally description, assignment, area, \
+                 iteration and a parent work item. Needs the `write` switch.",
             ),
             schreibend::<AendernParam>(
                 "devops_workitem_aendern",
-                "Arbeitsitem ändern",
-                "Ändert Felder eines Arbeitsitems: beliebige Felder als Liste `{feld, wert}` oder \
-                 bequem `status`, `titel`, `zugewiesen`.",
+                "Change work item",
+                "Changes fields of a work item: any fields as a list of `{field, value}`, or \
+                 conveniently `status`, `title`, `assigned_to`.",
             ),
             schreibend::<KommentarParam>(
                 "devops_workitem_kommentieren",
-                "Arbeitsitem kommentieren",
-                "Schreibt einen Kommentar an ein Arbeitsitem.",
+                "Comment on work item",
+                "Writes a comment on a work item.",
             ),
             schreibend::<VerknuepfenParam>(
                 "devops_workitem_verknuepfen",
-                "Arbeitsitems verknüpfen",
-                "Verknüpft zwei Arbeitsitems (art `eltern`, `kind` oder `verwandt`) oder entfernt \
-                 den Link wieder (`entfernen`).",
+                "Link work items",
+                "Links two work items (`kind` `parent`, `child` or `related`) or removes the link \
+                 again (`remove`).",
             ),
             schreibend::<PrAnlegenParam>(
                 "devops_pull_request_anlegen",
-                "Pull Request anlegen",
-                "Legt einen Pull Request an: Quelle, Ziel, Titel, Beschreibung, Entwurf und \
-                 optional Arbeitsitems, die verknüpft werden.",
+                "Create pull request",
+                "Creates a pull request: source, target, title, description, draft flag and \
+                 optionally work items to link.",
             ),
             schreibend::<PrKommentarParam>(
                 "devops_pull_request_kommentieren",
-                "Pull Request kommentieren",
-                "Schreibt einen neuen Kommentar-Thread an einen Pull Request oder antwortet mit \
-                 `thread` in einem bestehenden Thread.",
+                "Comment on pull request",
+                "Starts a new comment thread on a pull request or answers inside an existing thread \
+                 using `thread`.",
             ),
             schreibend::<AbstimmenParam>(
                 "devops_pull_request_abstimmen",
-                "Pull Request abstimmen",
-                "Stimmt über einen Pull Request ab: `approve`, `approve-with-suggestions`, `wait`, \
-                 `reject` oder `reset`. Die Stimme gilt für den angemeldeten Benutzer.",
+                "Vote on pull request",
+                "Votes on a pull request: `approve`, `approve-with-suggestions`, `wait`, `reject` \
+                 or `reset`. The vote counts for the signed-in user.",
             ),
             schreibend::<PipelineParam>(
                 "devops_pipeline_starten",
-                "Pipeline starten",
-                "Startet eine Pipeline auf einem Branch, mit Variablen und Vorlagenparametern.",
+                "Start pipeline",
+                "Starts a pipeline on a branch, with variables and template parameters.",
             ),
         ]
     }
@@ -1569,403 +1567,413 @@ fn fehler_zu_mcp(fehler: DevopsFehler) -> McpError {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `devops_status`.
+/// Parameters of `devops_status`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct StatusParam {
-    /// Nur diese Organisation zeigen. Ohne Angabe: alle.
-    #[serde(default)]
+    /// Only this organisation; without it, all of them.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `devops_testen` und `devops_projekte`.
+/// Parameters of `devops_testen` and `devops_projekte`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerbindungParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter der Werkzeuge, die nur ein Projekt brauchen.
+/// Parameters of the tools that only need a project.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ProjektParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
 }
 
-/// Parameter von `devops_workitems_suchen`.
+/// Parameters of `devops_workitems_suchen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SucheParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Fertige WIQL-Abfrage. Ersetzt `text`, `status`, `typ` und `zugewiesen_an_mich`.
+    /// Ready-made WIQL query. Replaces `text`, `status`, `type` and `assigned_to_me`.
     #[serde(default)]
     pub wiql: Option<String>,
-    /// Freitext im Titel (`CONTAINS`).
+    /// Free text in the title (`CONTAINS`).
     #[serde(default)]
     pub text: Option<String>,
-    /// Nur Arbeitsitems, die mir zugewiesen sind (`@Me`).
-    #[serde(default)]
+    /// Only work items assigned to me (`@Me`).
+    #[serde(rename = "assigned_to_me", alias = "zugewiesen_an_mich", default)]
     pub zugewiesen_an_mich: Option<bool>,
-    /// Status, z. B. `Active` oder `Closed`.
+    /// State, e.g. `Active` or `Closed`.
     #[serde(default)]
     pub status: Option<String>,
-    /// Arbeitsitem-Typ, z. B. `Bug` oder `User Story`.
-    #[serde(default)]
+    /// Work item type, e.g. `Bug` or `User Story`.
+    #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
-    /// Höchstens so viele Treffer (Standard 50, höchstens 200).
+    /// At most this many hits (default 50, at most 200).
     #[serde(default)]
     pub top: Option<u32>,
 }
 
-/// Parameter von `devops_workitem`, `devops_workitem_kommentare` und den
-/// Pull-Request-Werkzeugen mit einer ID.
+/// Parameters of `devops_workitem`, `devops_workitem_kommentare` and the
+/// pull request tools that take an id.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ItemParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Arbeitsitem-Nummer.
+    /// Work item number.
     pub id: u64,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `devops_iterationen`.
+/// Parameters of `devops_iterationen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct IterationenParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Team des Projekts (Pflicht).
+    /// Team of the project (required).
     #[serde(default)]
     pub team: Option<String>,
-    /// Nur die laufende Iteration.
-    #[serde(default)]
+    /// Only the current iteration.
+    #[serde(rename = "current", alias = "aktuell", default)]
     pub aktuell: Option<bool>,
 }
 
-/// Parameter von `devops_iteration_workitems`.
+/// Parameters of `devops_iteration_workitems`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct IterationsitemsParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Team des Projekts (Pflicht).
+    /// Team of the project (required).
     #[serde(default)]
     pub team: Option<String>,
-    /// Iterations-ID aus `devops_iterationen`.
+    /// Iteration id from `devops_iterationen`.
     pub iteration: String,
 }
 
-/// Parameter von `devops_branches`.
+/// Parameters of `devops_branches`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct BranchesParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Repository-Name oder -ID.
+    /// Repository name or id.
     pub repo: String,
 }
 
-/// Parameter von `devops_pull_requests`.
+/// Parameters of `devops_pull_requests`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PullRequestsParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Nur dieses Repository (Name oder ID).
+    /// Only this repository (name or id).
     #[serde(default)]
     pub repo: Option<String>,
-    /// `active` (Standard), `abandoned`, `completed` oder `all`.
+    /// `active` (default), `abandoned`, `completed` or `all`.
     #[serde(default)]
     pub status: Option<String>,
-    /// Nur Pull Requests dieses Erstellers (Anzeigename, Teiltreffer).
-    #[serde(default)]
+    /// Only pull requests by this creator (display name, partial match).
+    #[serde(rename = "creator", alias = "ersteller", default)]
     pub ersteller: Option<String>,
-    /// Höchstens so viele Treffer (Standard 100).
+    /// At most this many hits (default 100).
     #[serde(default)]
     pub top: Option<u32>,
 }
 
-/// Parameter von `devops_pull_request` und `devops_pull_request_threads`.
+/// Parameters of `devops_pull_request` and `devops_pull_request_threads`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PullRequestParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Repository; ohne Angabe aus dem Pull Request.
+    /// Repository; without it taken from the pull request.
     #[serde(default)]
     pub repo: Option<String>,
-    /// Pull-Request-Nummer.
+    /// Pull request number.
     pub id: u64,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `devops_laeufe`.
+/// Parameters of `devops_laeufe`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LaeufeParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Nur Läufe dieser Pipeline.
+    /// Only runs of this pipeline.
     #[serde(default)]
     pub pipeline: Option<u32>,
-    /// Nur Läufe dieses Branches (`main` oder `refs/heads/main`).
+    /// Only runs of this branch (`main` or `refs/heads/main`).
     #[serde(default)]
     pub branch: Option<String>,
-    /// Höchstens so viele Läufe (Standard 10).
+    /// At most this many runs (default 10).
     #[serde(default)]
     pub top: Option<u32>,
 }
 
-/// Parameter von `devops_lauf`.
+/// Parameters of `devops_lauf`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LaufParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Lauf-Nummer (Build-ID).
+    /// Run number (build id).
+    #[serde(rename = "run", alias = "lauf")]
     pub lauf: u64,
 }
 
-/// Parameter von `devops_lauf_log`.
+/// Parameters of `devops_lauf_log`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LogParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Lauf-Nummer (Build-ID).
+    /// Run number (build id).
+    #[serde(rename = "run", alias = "lauf")]
     pub lauf: u64,
-    /// Log-Nummer aus `devops_lauf`.
+    /// Log number from `devops_lauf`.
     pub log: u64,
-    /// So viele Zeilen vom Ende (Standard 200).
-    #[serde(default)]
+    /// This many lines from the end (default 200).
+    #[serde(rename = "lines", alias = "zeilen", default)]
     pub zeilen: Option<u32>,
 }
 
-/// Ein Feld und sein neuer Wert.
+/// A field and its new value.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct FeldWert {
-    /// Feldname, z. B. `System.Priority` oder `Microsoft.VSTS.Common.Severity`.
+    /// Field name, e.g. `System.Priority` or `Microsoft.VSTS.Common.Severity`.
+    #[serde(rename = "field", alias = "feld")]
     pub feld: String,
-    /// Neuer Wert.
+    /// New value.
+    #[serde(rename = "value", alias = "wert")]
     pub wert: String,
 }
 
-/// Parameter von `devops_workitem_anlegen`.
+/// Parameters of `devops_workitem_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AnlegenParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Arbeitsitem-Typ, z. B. `Bug` oder `User Story` (siehe `devops_workitem_typen`).
+    /// Work item type, e.g. `Bug` or `User Story` (see `devops_workitem_typen`).
+    #[serde(rename = "type", alias = "typ")]
     pub typ: String,
-    /// Titel (Pflicht).
+    /// Title (required).
+    #[serde(rename = "title", alias = "titel")]
     pub titel: String,
-    /// Beschreibung (HTML oder Text).
-    #[serde(default)]
+    /// Description (HTML or plain text).
+    #[serde(rename = "description", alias = "beschreibung", default)]
     pub beschreibung: Option<String>,
-    /// Zugewiesener Benutzer (E-Mail oder Anzeigename).
-    #[serde(default)]
+    /// Assigned user (email or display name).
+    #[serde(rename = "assigned_to", alias = "zugewiesen", default)]
     pub zugewiesen: Option<String>,
-    /// Bereichspfad, z. B. `PROJEKT\Web`.
-    #[serde(default)]
+    /// Area path, e.g. `PROJECT\Web`.
+    #[serde(rename = "area", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Iterationspfad, z. B. `PROJEKT\Sprint 1`.
+    /// Iteration path, e.g. `PROJECT\Sprint 1`.
     #[serde(default)]
     pub iteration: Option<String>,
-    /// Eltern-Arbeitsitem, wird als Link gesetzt.
-    #[serde(default)]
+    /// Parent work item, set as a link.
+    #[serde(rename = "parent", alias = "eltern", default)]
     pub eltern: Option<i64>,
 }
 
-/// Parameter von `devops_workitem_aendern`.
+/// Parameters of `devops_workitem_aendern`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Arbeitsitem-Nummer.
+    /// Work item number.
     pub id: u64,
-    /// Felder als Liste `{feld, wert}`.
-    #[serde(default)]
+    /// Fields as a list of `{field, value}`.
+    #[serde(rename = "fields", alias = "felder", default)]
     pub felder: Vec<FeldWert>,
-    /// Kurzform für `System.State`.
+    /// Shortcut for `System.State`.
     #[serde(default)]
     pub status: Option<String>,
-    /// Kurzform für `System.Title`.
-    #[serde(default)]
+    /// Shortcut for `System.Title`.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Kurzform für `System.AssignedTo`.
-    #[serde(default)]
+    /// Shortcut for `System.AssignedTo`.
+    #[serde(rename = "assigned_to", alias = "zugewiesen", default)]
     pub zugewiesen: Option<String>,
 }
 
-/// Parameter von `devops_workitem_kommentieren`.
+/// Parameters of `devops_workitem_kommentieren`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentarParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Arbeitsitem-Nummer.
+    /// Work item number.
     pub id: u64,
-    /// Kommentartext.
+    /// Comment text.
     pub text: String,
 }
 
-/// Parameter von `devops_workitem_verknuepfen`.
+/// Parameters of `devops_workitem_verknuepfen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerknuepfenParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Arbeitsitem-Nummer, von dem der Link ausgeht.
+    /// Work item number the link starts at.
     pub id: u64,
-    /// Ziel-Arbeitsitem.
+    /// Target work item.
+    #[serde(rename = "target", alias = "ziel")]
     pub ziel: u64,
-    /// Art des Links: `eltern`, `kind` oder `verwandt`.
-    #[serde(default)]
+    /// Kind of link: `parent`, `child` or `related`.
+    #[serde(rename = "kind", alias = "art", default)]
     pub art: String,
-    /// `true` entfernt den Link wieder.
-    #[serde(default)]
+    /// `true` removes the link again.
+    #[serde(rename = "remove", alias = "entfernen", default)]
     pub entfernen: Option<bool>,
 }
 
-/// Parameter von `devops_pull_request_anlegen`.
+/// Parameters of `devops_pull_request_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PrAnlegenParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Repository-Name oder -ID.
+    /// Repository name or id.
     pub repo: String,
-    /// Quellbranch (`feature/login` oder `refs/heads/feature/login`).
+    /// Source branch (`feature/login` or `refs/heads/feature/login`).
+    #[serde(rename = "source", alias = "quelle")]
     pub quelle: String,
-    /// Zielbranch (`main` oder `refs/heads/main`).
+    /// Target branch (`main` or `refs/heads/main`).
+    #[serde(rename = "target", alias = "ziel")]
     pub ziel: String,
-    /// Titel (Pflicht).
+    /// Title (required).
+    #[serde(rename = "title", alias = "titel")]
     pub titel: String,
-    /// Beschreibung (Markdown).
-    #[serde(default)]
+    /// Description (Markdown).
+    #[serde(rename = "description", alias = "beschreibung", default)]
     pub beschreibung: Option<String>,
-    /// Arbeitsitems, die verknüpft werden.
-    #[serde(default)]
+    /// Work items to link.
+    #[serde(rename = "work_items", alias = "arbeitsitems", default)]
     pub arbeitsitems: Vec<i64>,
-    /// Als Entwurf anlegen.
-    #[serde(default)]
+    /// Create as a draft.
+    #[serde(rename = "draft", alias = "entwurf", default)]
     pub entwurf: Option<bool>,
 }
 
-/// Parameter von `devops_pull_request_kommentieren`.
+/// Parameters of `devops_pull_request_kommentieren`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PrKommentarParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Repository-Name oder -ID.
+    /// Repository name or id.
     pub repo: String,
-    /// Pull-Request-Nummer.
+    /// Pull request number.
     pub id: u64,
-    /// Kommentartext.
+    /// Comment text.
     pub text: String,
-    /// Thread, in dem geantwortet wird. Ohne Angabe: neuer Thread.
+    /// Thread to answer in. Without it: a new thread.
     #[serde(default)]
     pub thread: Option<u32>,
 }
 
-/// Parameter von `devops_pull_request_abstimmen`.
+/// Parameters of `devops_pull_request_abstimmen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AbstimmenParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Repository-Name oder -ID.
+    /// Repository name or id.
     pub repo: String,
-    /// Pull-Request-Nummer.
+    /// Pull request number.
     pub id: u64,
-    /// `approve` (Standard), `approve-with-suggestions`, `wait`, `reject` oder `reset`.
-    #[serde(default)]
+    /// `approve` (default), `approve-with-suggestions`, `wait`, `reject` or `reset`.
+    #[serde(rename = "vote", alias = "stimme", default)]
     pub stimme: Option<String>,
 }
 
-/// Parameter von `devops_pipeline_starten`.
+/// Parameters of `devops_pipeline_starten`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PipelineParam {
-    /// Organisation; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Pipeline-Nummer (siehe `devops_pipelines`).
+    /// Pipeline number (see `devops_pipelines`).
     pub pipeline: u32,
-    /// Branch (`main` oder `refs/heads/main`).
+    /// Branch (`main` or `refs/heads/main`).
     #[serde(default)]
     pub branch: Option<String>,
-    /// Build-Variablen als Paare.
-    #[serde(default)]
+    /// Build variables as pairs.
+    #[serde(rename = "variables", alias = "variablen", default)]
     pub variablen: std::collections::BTreeMap<String, String>,
-    /// Vorlagenparameter der YAML-Pipeline als Paare.
-    #[serde(default)]
+    /// Template parameters of the YAML pipeline as pairs.
+    #[serde(rename = "parameters", alias = "parameter", default)]
     pub parameter: std::collections::BTreeMap<String, String>,
 }
 
@@ -1976,16 +1984,15 @@ impl ServerHandler for DevopsServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "Azure DevOps über die REST-API 7.1: Arbeitsitems suchen und lesen, Kommentare, \
-                 Iterationen, Repos, Branches, Pull Requests, Pipelines und Läufe ansehen. \
-                 Verändernd gehen Arbeitsitems anlegen und ändern, Kommentare, Links, Pull \
-                 Requests, Abstimmungen und Pipeline-Läufe – aber nur, wenn der Schalter \
-                 „schreiben“ für die Organisation an ist (Standard: aus). Ist er aus, antworten \
-                 die verändernden Werkzeuge mit dem Hinweis und ohne Anfrage an DevOps. Die \
-                 {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}en) legt der User im quiver-Fenster unter \
-                 Tools → {TITEL} an; jedes Werkzeug nimmt `verbindung`, bei genau einer darf der \
-                 Name fehlen. Das Projekt kommt aus dem Zugang oder aus `projekt`. Fehlt die \
-                 Liste, sagen die Werkzeuge das als Text."
+                "Azure DevOps over REST API 7.1: search and read work items, comments, iterations, \
+                 repos, branches, pull requests, pipelines and runs. Changing: create and change \
+                 work items, comments, links, pull requests, votes and pipeline runs – but only \
+                 when the `write` switch is on for the organisation (default: off). When it is off, \
+                 the changing tools answer with the note and send no request to DevOps. The user \
+                 creates the {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}en) in the quiver window under \
+                 Tools → {TITEL}; every tool takes `connection`, and with exactly one the name may \
+                 be left out. The project comes from the access or from `project`. If the list is \
+                 missing, the tools say so as plain text."
             ))
     }
 
@@ -2093,13 +2100,13 @@ mod tests {
             } else {
                 assert!(werkzeug.title.is_some(), "{name} hat keinen Titel");
             }
-            // Jedes eigene Werkzeug kennt `verbindung`; `devops_status` und
+            // Jedes eigene Werkzeug kennt `connection`; `devops_status` und
             // `devops_profile` dürfen es als einziges Feld tragen.
             let eigenschaften = &werkzeug.input_schema["properties"];
             if name != "devops_profile" {
                 assert!(
-                    eigenschaften.get("verbindung").is_some(),
-                    "{name} kennt kein `verbindung`: {eigenschaften:?}"
+                    eigenschaften.get("connection").is_some(),
+                    "{name} kennt kein `connection`: {eigenschaften:?}"
                 );
             }
         }
@@ -2330,7 +2337,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "devops_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

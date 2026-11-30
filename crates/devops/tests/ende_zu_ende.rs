@@ -3,7 +3,7 @@
 
 //! Ende-zu-Ende: `quiver-devops` als **Kindprozess** über stdio (SPEC §7).
 //!
-//! So startet quiver das Programm wirklich: es setzt `QUIVER_ZUGAENGE` und
+//! So startet quiver das Programm wirklich: es setzt `QUIVER_ACCESS` und
 //! spricht JSON-RPC auf stdin/stdout. Die Attrappe antwortet auf `127.0.0.1`;
 //! ein echtes Azure DevOps ist nie im Spiel.
 
@@ -31,7 +31,7 @@ impl Kind {
     fn starte(umgebung: &[(&'static str, String)]) -> Kind {
         let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-devops"));
         // Nichts aus der Umgebung des Testlaufs soll hineinspielen.
-        befehl.env_remove("QUIVER_ZUGAENGE");
+        befehl.env_remove("QUIVER_ACCESS");
         for (name, wert) in umgebung {
             befehl.env(name, wert);
         }
@@ -165,9 +165,9 @@ fn zugaenge(adresse: &str, schreiben: bool) -> Value {
         "name": "beispiel",
         "werte": {
             "url": adresse,
-            "projekt": attrappe::PROJEKT,
+            "project": attrappe::PROJEKT,
             "pat": attrappe::PAT_A,
-            "schreiben": if schreiben { "an" } else { "aus" },
+            "write": if schreiben { "an" } else { "aus" },
         }
     }])
 }
@@ -177,10 +177,7 @@ fn kindprozess_listet_alle_werkzeuge_und_liest() {
     let laufzeit = tokio::runtime::Runtime::new().unwrap();
     laufzeit.block_on(async {
         let server = attrappe::Attrappe::starte().await;
-        let umgebung = [(
-            "QUIVER_ZUGAENGE",
-            zugaenge(&server.adresse, true).to_string(),
-        )];
+        let umgebung = [("QUIVER_ACCESS", zugaenge(&server.adresse, true).to_string())];
 
         let mut kind = Kind::starte(&umgebung);
         let werkzeuge = kind.begruessen();
@@ -289,10 +286,7 @@ fn kindprozess_legt_ein_arbeitsitem_an() {
     let laufzeit = tokio::runtime::Runtime::new().unwrap();
     laufzeit.block_on(async {
         let server = attrappe::Attrappe::starte().await;
-        let umgebung = [(
-            "QUIVER_ZUGAENGE",
-            zugaenge(&server.adresse, true).to_string(),
-        )];
+        let umgebung = [("QUIVER_ACCESS", zugaenge(&server.adresse, true).to_string())];
 
         let mut kind = Kind::starte(&umgebung);
         kind.begruessen();
@@ -325,7 +319,7 @@ fn ohne_schreiben_antwortet_der_kindprozess_ohne_anfrage() {
     laufzeit.block_on(async {
         let server = attrappe::Attrappe::starte().await;
         let umgebung = [(
-            "QUIVER_ZUGAENGE",
+            "QUIVER_ACCESS",
             zugaenge(&server.adresse, false).to_string(),
         )];
 
@@ -401,6 +395,8 @@ fn eintrag_enthaelt_mehrfach_mit_vier_feldern_und_pat_link() {
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
         .collect();
+    // Die Namen bleiben die des Clients – ändern nur mit Client-Migration
+    // (`crates/kern/tests/eintrag_namen.rs`).
     assert_eq!(
         namen,
         vec![
@@ -454,13 +450,13 @@ fn eintrag_enthaelt_mehrfach_mit_vier_feldern_und_pat_link() {
 fn testen_ohne_zugaenge_endet_mit_fehler_und_nennt_die_variable() {
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-devops"))
         .arg("testen")
-        .env_remove("QUIVER_ZUGAENGE")
+        .env_remove("QUIVER_ACCESS")
         .output()
         .expect("quiver-devops testen startet nicht");
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
-    assert!(stderr.contains("QUIVER_ZUGAENGE"), "{stderr}");
+    assert!(stderr.contains("QUIVER_ACCESS"), "{stderr}");
 }
 
 #[test]
@@ -470,10 +466,7 @@ fn testen_meldet_sich_an_der_attrappe_an() {
         let server = attrappe::Attrappe::starte().await;
         let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-devops"))
             .arg("testen")
-            .env(
-                "QUIVER_ZUGAENGE",
-                zugaenge(&server.adresse, true).to_string(),
-            )
+            .env("QUIVER_ACCESS", zugaenge(&server.adresse, true).to_string())
             .output()
             .expect("quiver-devops testen startet nicht");
         assert!(
@@ -504,7 +497,7 @@ fn hilfe_und_version_nennen_das_programm() {
     let text = String::from_utf8_lossy(&hilfe.stdout);
     assert!(text.contains("quiver-devops eintrag"), "{text}");
     assert!(text.contains("MCP über stdio"), "{text}");
-    assert!(text.contains("QUIVER_ZUGAENGE"), "{text}");
+    assert!(text.contains("QUIVER_ACCESS"), "{text}");
 
     let version = Command::new(env!("CARGO_BIN_EXE_quiver-devops"))
         .arg("--version")

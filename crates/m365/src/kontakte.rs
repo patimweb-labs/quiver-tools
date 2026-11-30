@@ -62,14 +62,14 @@ pub fn kontakt_json(kontakt: &Kontakt) -> Value {
     let mut wert = json!({
         "id": kontakt.id,
         "name": kontakt.display_name,
-        "vorname": kontakt.given_name,
-        "nachname": kontakt.surname,
-        "firma": kontakt.company_name,
-        "position": kontakt.job_title,
+        "first_name": kontakt.given_name,
+        "last_name": kontakt.surname,
+        "company": kontakt.company_name,
+        "job_title": kontakt.job_title,
         "mails": mail_texte(kontakt.email_addresses.as_deref()),
     });
     if !telefone.is_empty() {
-        wert["telefone"] = json!(telefone);
+        wert["phones"] = json!(telefone);
     }
     if let Some(mobil) = kontakt
         .mobile_phone
@@ -87,11 +87,11 @@ pub fn person_json(person: &Person) -> Value {
     json!({
         "id": person.id,
         "name": person.display_name,
-        "abteilung": person.department,
-        "position": person.job_title,
-        "firma": person.company_name,
+        "department": person.department,
+        "job_title": person.job_title,
+        "company": person.company_name,
         "mails": mail_texte(person.scored_email_addresses.as_deref()),
-        "telefone": telefon_texte(person.phones.as_deref()),
+        "phones": telefon_texte(person.phones.as_deref()),
     })
 }
 
@@ -183,8 +183,8 @@ mod tests {
             ..Person::default()
         };
         let wert = person_json(&person);
-        assert_eq!(wert["abteilung"], "Vertrieb");
+        assert_eq!(wert["department"], "Vertrieb");
         assert_eq!(wert["mails"], json!(["clara@firma.de"]));
-        assert_eq!(wert["telefone"], json!([]));
+        assert_eq!(wert["phones"], json!([]));
     }
 }

@@ -39,4 +39,7 @@ quiver-jira = { path = "../jira" }
 quiver-confluence = { path = "../confluence" }
 quiver-zephyr = { path = "../zephyr" }
 quiver-zep = { path = "../zep" }
+quiver-drawio = { path = "../drawio" }
+quiver-excalidraw = { path = "../excalidraw" }
+quiver-m365 = { path = "../m365" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

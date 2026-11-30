@@ -360,7 +360,7 @@ fn verhalten_pruefen(roh: Option<&str>) -> Result<&'static str, ToolFehler> {
 impl<A: Anmeldung + 'static> Quiver<A> {
     /// SharePoint-Sites suchen.
     #[tool(
-        description = "SharePoint-Sites suchen (Id und Name). Grundlage für Bibliotheken, Dateien und Listen.",
+        description = "Search SharePoint sites (id and name). The basis for libraries, files and lists.",
         annotations(read_only_hint = true)
     )]
     pub async fn sharepoint_sites(
@@ -372,7 +372,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die Bibliotheken (Drives) einer Site.
     #[tool(
-        description = "Bibliotheken (Dokumentordner) einer SharePoint-Site auflisten.",
+        description = "List the libraries (document folders) of a SharePoint site.",
         annotations(read_only_hint = true)
     )]
     pub async fn sharepoint_bibliotheken(
@@ -384,7 +384,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Den Inhalt eines Ordners lesen.
     #[tool(
-        description = "Ordnerinhalt lesen – in OneDrive oder in einer Bibliothek einer SharePoint-Site, mit Pfad oder Id.",
+        description = "Read folder contents – in OneDrive or in a library of a SharePoint site, by path or id.",
         annotations(read_only_hint = true)
     )]
     pub async fn dateien_liste(
@@ -396,7 +396,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Datei als Text lesen.
     #[tool(
-        description = "Eine Datei lesen: Text, Markdown, CSV und JSON als Text (gekürzt auf max_zeichen); Office-Dateien und PDFs nur als Metadaten mit Hinweis.",
+        description = "Read a file: text, Markdown, CSV and JSON as text (shortened to max_chars); Office files and PDFs only as metadata with a note.",
         annotations(read_only_hint = true)
     )]
     pub async fn datei_lesen(
@@ -408,7 +408,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Textdatei hochladen.
     #[tool(
-        description = "Eine Textdatei hochladen (höchstens 4 MB, einfacher PUT). Bei vorhandenem Namen wird standardmäßig umbenannt. Verändert OneDrive bzw. SharePoint.",
+        description = "Upload a text file (at most 4 MB, simple PUT). When the name exists it is renamed by default. Changes OneDrive or SharePoint.",
         annotations(destructive_hint = true)
     )]
     pub async fn datei_hochladen(
@@ -420,7 +420,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Ordner anlegen.
     #[tool(
-        description = "Einen Ordner in OneDrive oder einer SharePoint-Bibliothek anlegen. Verändert den Speicher des Users.",
+        description = "Create a folder in OneDrive or a SharePoint library. Changes the user's storage.",
         annotations(destructive_hint = true)
     )]
     pub async fn ordner_anlegen(
@@ -432,7 +432,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die Listen einer Site.
     #[tool(
-        description = "SharePoint-Listen einer Site auflisten (Id, Name, Vorlage).",
+        description = "List the SharePoint lists of a site (id, name, template).",
         annotations(read_only_hint = true)
     )]
     pub async fn sharepoint_listen(
@@ -444,7 +444,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einträge einer Liste.
     #[tool(
-        description = "Einträge einer SharePoint-Liste lesen, inklusive der Spaltenwerte.",
+        description = "Read the entries of a SharePoint list, including the column values.",
         annotations(read_only_hint = true)
     )]
     pub async fn sharepoint_listeneintraege(
@@ -456,7 +456,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Listeneintrag anlegen.
     #[tool(
-        description = "Einen Eintrag in einer SharePoint-Liste anlegen. Verändert die Liste.",
+        description = "Create an entry in a SharePoint list. Changes the list.",
         annotations(destructive_hint = true)
     )]
     pub async fn sharepoint_listeneintrag_anlegen(
@@ -468,7 +468,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Listeneintrag ändern.
     #[tool(
-        description = "Die Spaltenwerte eines SharePoint-Listeneintrags ändern. Schreibgeschützte Spalten (LinkTitle, ID, Created, Modified, Author, Editor, _…) werden vorher herausgefiltert. Verändert die Liste.",
+        description = "Change the column values of a SharePoint list entry. Read-only columns (LinkTitle, ID, Created, Modified, Author, Editor, _…) are filtered out first. Changes the list.",
         annotations(destructive_hint = true)
     )]
     pub async fn sharepoint_listeneintrag_aendern(
@@ -480,7 +480,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Datei oder einen Ordner löschen.
     #[tool(
-        description = "Eine Datei oder einen Ordner löschen – in den Papierkorb von OneDrive/SharePoint, nicht endgültig. Verändert den Speicher des Users.",
+        description = "Delete a file or folder – into the OneDrive/SharePoint trash, not for good. Changes the user's storage.",
         annotations(destructive_hint = true)
     )]
     pub async fn datei_loeschen(
@@ -492,7 +492,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Listeneintrag löschen.
     #[tool(
-        description = "Einen Eintrag aus einer SharePoint-Liste löschen (in den Papierkorb der Liste). Verändert die Liste.",
+        description = "Delete an entry from a SharePoint list (into the list's trash). Changes the list.",
         annotations(destructive_hint = true)
     )]
     pub async fn sharepoint_listeneintrag_loeschen(
@@ -664,7 +664,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         let site = self.site_finden(&anfrage.site).await?;
         let laufwerke = self.laufwerke(&site).await?;
         let liste: Vec<Value> = laufwerke.iter().map(laufwerk_json).collect();
-        als_json(&json!({"site": site.text(), "bibliotheken": liste})).map_err(ToolFehler::from)
+        als_json(&json!({"site": site.text(), "libraries": liste})).map_err(ToolFehler::from)
     }
 
     async fn dateien_liste_lauf(&self, anfrage: DateienListeAnfrage) -> Result<String, ToolFehler> {
@@ -711,9 +711,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         let name = eintrag.name.clone().unwrap_or_else(|| datei.to_string());
 
         let mut antwort = eintrag_json(&eintrag, &self.zeitzone);
-        antwort["inhaltstyp"] = json!(leseart(&name).bezeichnung());
+        antwort["content_type"] = json!(leseart(&name).bezeichnung());
         if eintrag.ist_ordner() {
-            antwort["hinweis"] = json!("Das ist ein Ordner – mit `dateien_liste` hineinschauen.");
+            antwort["note"] = json!("Das ist ein Ordner – mit `dateien_liste` hineinschauen.");
             return als_json(&antwort).map_err(ToolFehler::from);
         }
 
@@ -724,8 +724,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                 let (text, gekuerzt, gesamt) = inhalt_kuerzen(&inhalt, max_zeichen);
                 antwort["text"] = json!(text);
                 if let Some(gekuerzt) = gekuerzt {
-                    antwort["gekuerzt"] = json!(gekuerzt);
-                    antwort["laenge_gesamt"] = json!(gesamt);
+                    antwort["truncated"] = json!(gekuerzt);
+                    antwort["total_length"] = json!(gesamt);
                 }
             }
             Leseart::Office => {
@@ -742,18 +742,18 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                     Err(GraphFehler::Graph { .. }) => false,
                     Err(anderes) => return Err(anderes.into()),
                 };
-                antwort["als_pdf"] = json!(als_pdf);
-                antwort["hinweis"] = json!(
+                antwort["as_pdf"] = json!(als_pdf);
+                antwort["note"] = json!(
                     "Office-Datei: Microsoft Graph gibt sie höchstens als PDF aus, nicht als Text. Bitte die Datei öffnen (Link)."
                 );
             }
             Leseart::Pdf => {
-                antwort["hinweis"] = json!(
+                antwort["note"] = json!(
                     "PDF-Datei: nur Metadaten und Link, kein Text (Microsoft Graph liefert PDF nur als Binärinhalt)."
                 );
             }
             Leseart::Binaer => {
-                antwort["hinweis"] = json!(
+                antwort["note"] = json!(
                     "Binärdatei: nur Metadaten und Link, kein Text. Endung unbekannt oder nicht textuell."
                 );
             }
@@ -801,8 +801,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await?;
 
         let mut antwort = eintrag_json(&hochgeladen, &self.zeitzone);
-        antwort["ort"] = json!(ort.name());
-        antwort["verhalten"] = json!(verhalten);
+        antwort["location"] = json!(ort.name());
+        antwort["behaviour"] = json!(verhalten);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -829,7 +829,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         let mut antwort = eintrag_json(&angelegt, &self.zeitzone);
-        antwort["ort"] = json!(ort.name());
+        antwort["location"] = json!(ort.name());
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -850,7 +850,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
         let liste: Vec<Value> = listen.iter().map(liste_json).collect();
-        als_json(&json!({"site": site.text(), "listen": liste})).map_err(ToolFehler::from)
+        als_json(&json!({"site": site.text(), "lists": liste})).map_err(ToolFehler::from)
     }
 
     async fn sharepoint_listeneintraege_lauf(
@@ -890,7 +890,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .iter()
             .map(|eintrag| listeneintrag_json(eintrag, &self.zeitzone))
             .collect();
-        als_json(&json!({"liste": liste.text(), "eintraege": werte})).map_err(ToolFehler::from)
+        als_json(&json!({"liste": liste.text(), "entries": werte})).map_err(ToolFehler::from)
     }
 
     async fn sharepoint_listeneintrag_anlegen_lauf(
@@ -913,7 +913,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await?;
         let mut antwort = listeneintrag_json(&eintrag, &self.zeitzone);
         antwort["liste"] = json!(liste.text());
-        antwort["angelegt"] = json!(true);
+        antwort["created"] = json!(true);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -953,14 +953,14 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .map_err(liste_fehler)?;
 
         let mut antwort = json!({
-            "liste": liste.text(),
-            "eintrag": eintrag,
-            "geaendert": true,
-            "felder": stand,
+            "list": liste.text(),
+            "entry": eintrag,
+            "changed": true,
+            "fields": stand,
         });
         if !ignoriert.is_empty() {
-            antwort["ignoriert"] = json!(ignoriert);
-            antwort["hinweis"] = json!(
+            antwort["ignored"] = json!(ignoriert);
+            antwort["note"] = json!(
                 "Schreibgeschützte Spalten wurden vor dem Senden herausgefiltert (SharePoint führt sie selbst)."
             );
         }
@@ -989,12 +989,12 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         let loesch_pfad = format!("{}/items/{}", ort.basis(), kodieren(&eintrag.id));
         self.graph.delete(&loesch_pfad, &[]).await?;
         als_json(&json!({
-            "geloescht": true,
+            "deleted": true,
             "name": eintrag.name,
             "id": eintrag.id,
-            "art": if eintrag.ist_ordner() { "ordner" } else { "datei" },
-            "ort": ort.name(),
-            "papierkorb": true,
+            "kind": if eintrag.ist_ordner() { "folder" } else { "file" },
+            "location": ort.name(),
+            "trash": true,
         }))
         .map_err(ToolFehler::from)
     }
@@ -1024,10 +1024,10 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .map_err(liste_fehler)?;
         self.graph.delete(&basis, &[]).await.map_err(liste_fehler)?;
         als_json(&json!({
-            "geloescht": true,
-            "liste": liste.text(),
-            "eintrag": eintrag,
-            "titel": listeneintrag_titel(&aktuell),
+            "deleted": true,
+            "list": liste.text(),
+            "entry": eintrag,
+            "title": listeneintrag_titel(&aktuell),
             "link": aktuell.web_url,
         }))
         .map_err(ToolFehler::from)

@@ -139,7 +139,7 @@ async fn senden_loest_namen_auf_und_escaped_html() {
             .expect("gesendet"),
     );
     assert_eq!(wert["id"], "neu-nachricht");
-    assert_eq!(wert["gesendet"], true);
+    assert_eq!(wert["sent"], true);
     assert_eq!(wert["link"], "https://teams.example/neu-nachricht");
 
     let alle = graph.aufzeichnungen();
@@ -204,12 +204,12 @@ async fn kanal_lesen_wandelt_html_kuerzt_und_laesst_system_nachrichten_weg() {
 
     let erster = &liste[0];
     assert_eq!(erster["id"], "m1");
-    assert_eq!(erster["von"], "Bert Beispiel");
+    assert_eq!(erster["from"], "Bert Beispiel");
     assert_eq!(erster["text"], "Status grün", "HTML wird zu Text");
-    assert_eq!(erster["anhaenge"], json!(["Anhang.pdf"]));
-    assert_eq!(erster["antworten"], 2);
-    assert!(erster.get("gekuerzt").is_none());
-    let zeit = erster["zeit"].as_str().expect("Zeit");
+    assert_eq!(erster["attachments"], json!(["Anhang.pdf"]));
+    assert_eq!(erster["replies"], 2);
+    assert!(erster.get("truncated").is_none());
+    let zeit = erster["time"].as_str().expect("Zeit");
     assert!(
         zeit.ends_with("+01:00") || zeit.ends_with("+02:00"),
         "RFC 3339 mit Versatz: {zeit}"
@@ -217,12 +217,12 @@ async fn kanal_lesen_wandelt_html_kuerzt_und_laesst_system_nachrichten_weg() {
 
     let zweiter = &liste[1];
     assert_eq!(zweiter["id"], "m3");
-    assert_eq!(zweiter["gekuerzt"], true);
+    assert_eq!(zweiter["truncated"], true);
     assert!(
         zweiter["text"].as_str().expect("Text").chars().count() <= 50,
         "gekürzt auf max_zeichen"
     );
-    assert!(zweiter["laenge_gesamt"].as_u64().unwrap_or(0) > 300);
+    assert!(zweiter["total_length"].as_u64().unwrap_or(0) > 300);
 
     for verboten in ["m2", "m4"] {
         assert!(
@@ -276,9 +276,9 @@ async fn thread_lesen_holt_beitrag_und_antworten() {
             .await
             .expect("Thread"),
     );
-    assert_eq!(wert["beitrag"]["id"], "m1");
-    assert_eq!(wert["beitrag"]["text"], "Status grün");
-    let antworten = wert["antworten"].as_array().expect("Antworten");
+    assert_eq!(wert["post"]["id"], "m1");
+    assert_eq!(wert["post"]["text"], "Status grün");
+    let antworten = wert["replies"].as_array().expect("Antworten");
     assert_eq!(antworten.len(), 1, "die System-Antwort fehlt");
     assert_eq!(antworten[0]["id"], "r1");
     assert_eq!(antworten[0]["text"], "Alles gut.");
@@ -438,8 +438,8 @@ async fn mitglieder_von_team_und_kanal() {
             .await
             .expect("Mitglieder"),
     );
-    assert_eq!(wert["wo"], "Entwicklung / Allgemein");
-    assert_eq!(wert["mitglieder"].as_array().expect("Liste").len(), 3);
+    assert_eq!(wert["where"], "Entwicklung / Allgemein");
+    assert_eq!(wert["members"].as_array().expect("Liste").len(), 3);
 
     let pfade: Vec<String> = graph
         .aufzeichnungen()
@@ -469,8 +469,8 @@ async fn chat_anlegen_mit_teilnehmer_und_erster_nachricht() {
             .expect("angelegt"),
     );
     assert_eq!(wert["id"], "19:chat-neu@thread.v2");
-    assert_eq!(wert["art"], "oneOnOne");
-    assert_eq!(wert["nachricht"], "neu-nachricht");
+    assert_eq!(wert["kind"], "oneOnOne");
+    assert_eq!(wert["message"], "neu-nachricht");
 
     let alle = graph.aufzeichnungen();
     let angelegt = alle
@@ -513,8 +513,8 @@ async fn gruppenchat_bekommt_thema_und_mehrere_mitglieder() {
             .await
             .expect("angelegt"),
     );
-    assert_eq!(wert["art"], "group");
-    assert_eq!(wert["thema"], "Projekt Nord");
+    assert_eq!(wert["kind"], "group");
+    assert_eq!(wert["topic"], "Projekt Nord");
 
     let alle = graph.aufzeichnungen();
     let angelegt = alle
@@ -571,8 +571,8 @@ async fn reagieren_setzt_und_entfernt_die_reaktion() {
             .await
             .expect("reagiert"),
     );
-    assert_eq!(wert["reaktion"], "👍");
-    assert_eq!(wert["reagiert"], true);
+    assert_eq!(wert["reaction"], "👍");
+    assert_eq!(wert["reacted"], true);
 
     let post = graph.einzige();
     assert_eq!(
@@ -692,7 +692,7 @@ async fn als_gelesen_und_wieder_ungelesen() {
             .await
             .expect("gelesen"),
     );
-    assert_eq!(wert["gelesen"], true);
+    assert_eq!(wert["read"], true);
 
     let alle = graph.aufzeichnungen();
     assert_eq!(alle.len(), 2, "die eigene Id, dann die Lesemarke");
@@ -738,12 +738,12 @@ async fn eingang_zeigt_ungelesene_chats_und_erwaehnungen() {
             .await
             .expect("Eingang"),
     );
-    assert_eq!(wert["tage"], 3);
+    assert_eq!(wert["days"], 3);
 
     let chats = wert["chats"].as_array().expect("Chats");
     let themen: Vec<&str> = chats
         .iter()
-        .filter_map(|chat| chat["thema"].as_str())
+        .filter_map(|chat| chat["topic"].as_str())
         .collect();
     assert!(themen.contains(&"Projekt Nord"), "ungelesen: {themen:?}");
     assert!(
@@ -757,12 +757,12 @@ async fn eingang_zeigt_ungelesene_chats_und_erwaehnungen() {
 
     let projekt = chats
         .iter()
-        .find(|chat| chat["thema"] == "Projekt Nord")
+        .find(|chat| chat["topic"] == "Projekt Nord")
         .expect("Projekt Nord");
-    assert_eq!(projekt["von"], "Bert Beispiel");
-    assert_eq!(projekt["vorschau"], "Kurze Frage zum Plan");
+    assert_eq!(projekt["from"], "Bert Beispiel");
+    assert_eq!(projekt["preview"], "Kurze Frage zum Plan");
 
-    let erwaehnungen = wert["erwaehnungen"].as_array().expect("Erwähnungen");
+    let erwaehnungen = wert["mentions"].as_array().expect("Erwähnungen");
     assert_eq!(erwaehnungen.len(), 1, "nur die frische echte Erwähnung");
     assert_eq!(erwaehnungen[0]["id"], "s1");
     assert_eq!(erwaehnungen[0]["text"], "Der Plan steht");
@@ -791,14 +791,11 @@ async fn chats_zeigen_mitglieder_und_vorschau() {
     );
     let liste = wert.as_array().expect("Liste");
     assert_eq!(liste[0]["id"], graph_attrappe::CHAT_PROJEKT);
-    assert_eq!(liste[0]["thema"], "Projekt Nord");
-    assert_eq!(liste[0]["art"], "group");
-    assert_eq!(
-        liste[0]["mitglieder"],
-        json!(["Anna Muster", "Bert Beispiel"])
-    );
-    assert_eq!(liste[0]["vorschau"], "Kurze Frage zum Plan");
-    assert_eq!(liste[0]["von"], "Bert Beispiel");
+    assert_eq!(liste[0]["topic"], "Projekt Nord");
+    assert_eq!(liste[0]["kind"], "group");
+    assert_eq!(liste[0]["members"], json!(["Anna Muster", "Bert Beispiel"]));
+    assert_eq!(liste[0]["preview"], "Kurze Frage zum Plan");
+    assert_eq!(liste[0]["from"], "Bert Beispiel");
 
     let anfrage = graph.einzige();
     assert_eq!(anfrage.pfad, "/v1.0/me/chats");
@@ -1161,8 +1158,8 @@ async fn eigener_user_wird_nie_doppelt_gebunden() {
             .await
             .expect("angelegt"),
     );
-    assert_eq!(wert["art"], "oneOnOne", "eine andere Person: 1:1");
-    assert_eq!(wert["teilnehmer"], json!(["Bert Beispiel"]));
+    assert_eq!(wert["kind"], "oneOnOne", "eine andere Person: 1:1");
+    assert_eq!(wert["participants"], json!(["Bert Beispiel"]));
 
     let alle = graph.aufzeichnungen();
     let angelegt = alle

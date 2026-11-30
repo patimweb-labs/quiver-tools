@@ -28,12 +28,22 @@ pub fn schluessel_client(url: &str) -> String {
 
 /// Der Tresor, den die Umgebung wählt.
 ///
-/// Normalfall ist die Tresor-Datei. `ZEP_TRESOR=speicher` legt die Werte nur in
+/// Normalfall ist die Tresor-Datei. `ZEP_VAULT=memory` legt die Werte nur in
 /// den Arbeitsspeicher – für Testläufe und für einen Lauf ohne Tresor-Datei;
-/// damit kommt kein Test je an die echte Tresor-Datei.
+/// damit kommt kein Test je an die echte Tresor-Datei. Der alte Name
+/// `ZEP_TRESOR` und der alte Wert `speicher` gelten weiter.
 pub fn aus_umgebung() -> std::sync::Arc<dyn Tresor> {
-    match std::env::var("ZEP_TRESOR").ok().as_deref() {
-        Some("speicher") => std::sync::Arc::new(SpeicherTresor::neu()),
+    let roh = quiver_tools_kern::umgebung::env_with_legacy("ZEP_VAULT", "ZEP_TRESOR");
+    aus_wert(roh.as_deref())
+}
+
+/// Die reine Regel: `memory` (Groß-/Kleinschreibung egal) → Arbeitsspeicher,
+/// alles andere → Datei. Der frühere Wert `speicher` gilt weiter.
+pub fn aus_wert(roh: Option<&str>) -> std::sync::Arc<dyn Tresor> {
+    match roh.map(|wert| wert.trim().to_ascii_lowercase()) {
+        Some(wert) if wert == "memory" || wert == "speicher" => {
+            std::sync::Arc::new(SpeicherTresor::neu())
+        }
         _ => std::sync::Arc::new(DateiTresor::standard()),
     }
 }
@@ -47,19 +57,30 @@ pub trait Tresor: Send + Sync {
 
 pub use crate::dateitresor::DateiTresor;
 
+/// Der Ordnername im Datenordner des Clients.
+pub const VAULT: &str = "vault";
+/// Der bisherige Ordnername im Zustandsordner des Users.
+const VAULT_ALT: &str = "tresor";
+
 impl DateiTresor {
     /// Der Standard-Tresor des Werkzeugs.
     ///
     /// Mit Vertrag „Schlüssel vom Client“ liegt er unter
-    /// `<QUIVER_TOOL_DATA>/tresor`, verschlüsselt mit dem Schlüssel vom
-    /// Client; ein vorhandener Tresor am alten Ort (Zustandsordner, sonst
-    /// `~/.local/state/quiver-zep`) wird einmalig übernommen. Ohne Vertrag
-    /// bleibt es beim alten Ort mit eigener Schlüsseldatei.
+    /// `<QUIVER_TOOL_DATA>/vault`, verschlüsselt mit dem Schlüssel vom Client;
+    /// ein vorhandener Tresor am alten Ort (Zustandsordner `…/quiver-zep`, dort
+    /// unter `tresor`) wird einmalig übernommen. Ohne Vertrag bleibt es beim
+    /// eigenen Ordner des Users mit eigener Schlüsseldatei.
+    ///
+    /// Die deutschen Dateinamen im Ordner (`tresor.json`, `tresor.schluessel`,
+    /// `tresor.sperre`) werden beim Start auf die englischen umbenannt.
     pub fn standard() -> Self {
         match quiver_tools_kern::schluessel::auftrag() {
             quiver_tools_kern::schluessel::Vertrag::Gesetzt { schluessel, daten } => {
-                let neu = DateiTresor::mit_client_schluessel(daten.join("tresor"), schluessel);
-                let alt = crate::werkzeug::alter_zustandsordner().join("tresor");
+                let neu = DateiTresor::mit_client_schluessel(daten.join(VAULT), schluessel);
+                for meldung in neu.namens_umzug() {
+                    tracing::info!("{meldung}");
+                }
+                let alt = crate::werkzeug::alter_zustandsordner().join(VAULT_ALT);
                 match neu.umzug_aus(&alt) {
                     Ok(true) => tracing::info!(
                         "Der Tresor aus {} wurde übernommen; der alte Ort ist leer.",
@@ -77,13 +98,18 @@ impl DateiTresor {
             quiver_tools_kern::schluessel::Vertrag::Ungueltig { daten, grund } => {
                 DateiTresor::unlesbar(
                     daten
-                        .map(|ordner| ordner.join("tresor"))
-                        .unwrap_or_else(|| crate::werkzeug::zustandsordner().join("tresor")),
+                        .map(|ordner| ordner.join(VAULT))
+                        .unwrap_or_else(|| crate::werkzeug::zustandsordner().join(VAULT_ALT)),
                     grund.start_text(),
                 )
             }
             quiver_tools_kern::schluessel::Vertrag::NichtGesetzt => {
-                DateiTresor::im_ordner(crate::werkzeug::zustandsordner().join("tresor"))
+                let tresor =
+                    DateiTresor::im_ordner(crate::werkzeug::zustandsordner().join(VAULT_ALT));
+                for meldung in tresor.namens_umzug() {
+                    tracing::info!("{meldung}");
+                }
+                tresor
             }
         }
     }

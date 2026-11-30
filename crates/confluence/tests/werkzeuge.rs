@@ -27,13 +27,13 @@ fn eintrag(name: &str, adresse: &str, nur: Option<&str>, token: &str, schreiben:
         ("url", adresse),
         ("email", EMAIL),
         ("api_token", token),
-        ("schreiben", if schreiben { "an" } else { "aus" }),
+        ("write", if schreiben { "an" } else { "aus" }),
     ]
     .into_iter()
     .map(|(feld, wert)| (feld.to_string(), wert.to_string()))
     .collect();
     if let Some(nur) = nur {
-        werte.insert("nur".to_string(), nur.to_string());
+        werte.insert("only".to_string(), nur.to_string());
     }
     Eintrag {
         name: name.to_string(),

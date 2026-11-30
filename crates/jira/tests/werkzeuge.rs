@@ -29,13 +29,13 @@ fn eintrag(name: &str, adresse: &str, schreiben: bool, nur: Option<&str>) -> Ein
         ("url", adresse),
         ("email", EMAIL_A),
         ("api_token", TOKEN_A),
-        ("schreiben", if schreiben { "an" } else { "aus" }),
+        ("write", if schreiben { "an" } else { "aus" }),
     ]
     .into_iter()
     .map(|(feld, wert)| (feld.to_string(), wert.to_string()))
     .collect();
     if let Some(nur) = nur {
-        werte.insert("nur".to_string(), nur.to_string());
+        werte.insert("only".to_string(), nur.to_string());
     }
     Eintrag {
         name: name.to_string(),
@@ -309,7 +309,7 @@ async fn nur_erlaubt_kein_schreiben_ausserhalb_der_projekte() {
     let text = antwort(
         &server,
         "jira_anlegen",
-        json!({ "projekt": PROJEKT_FREMD, "vorgangstyp": TYP, "titel": "Neu" }),
+        json!({ "project": PROJEKT_FREMD, "vorgangstyp": TYP, "titel": "Neu" }),
     )
     .await;
     assert!(text.contains("nicht freigegeben"), "{text}");
@@ -378,7 +378,7 @@ async fn die_suche_baut_die_jql_aus_den_komfort_parametern() {
         &server,
         "jira_suchen",
         json!({
-            "projekt": PROJEKT,
+            "project": PROJEKT,
             "status": "In Progress",
             "zugewiesen_an_mich": true,
             "text": "Kunde's Login",
@@ -506,7 +506,7 @@ async fn felder_zum_anlegen_zeigt_typen_und_pflichtfelder() {
     let text = antwort(
         &server,
         "jira_felder_zum_anlegen",
-        json!({ "projekt": PROJEKT }),
+        json!({ "project": PROJEKT }),
     )
     .await;
     assert!(text.contains("2 Vorgangstyp(en) in ABC"), "{text}");
@@ -519,7 +519,7 @@ async fn felder_zum_anlegen_zeigt_typen_und_pflichtfelder() {
     let text = antwort(
         &server,
         "jira_felder_zum_anlegen",
-        json!({ "projekt": PROJEKT, "vorgangstyp": TYP }),
+        json!({ "project": PROJEKT, "vorgangstyp": TYP }),
     )
     .await;
     assert!(
@@ -540,7 +540,7 @@ async fn felder_zum_anlegen_zeigt_typen_und_pflichtfelder() {
     let fehler = aufruf(
         &server,
         "jira_felder_zum_anlegen",
-        json!({ "projekt": PROJEKT, "vorgangstyp": "Gibtsnicht" }),
+        json!({ "project": PROJEKT, "vorgangstyp": "Gibtsnicht" }),
     )
     .await
     .unwrap_err();
@@ -606,7 +606,7 @@ async fn schreiben_aus_macht_bei_allen_fuenf_werkzeugen_keine_anfrage() {
     for (name, argumente) in [
         (
             "jira_anlegen",
-            json!({ "projekt": PROJEKT, "vorgangstyp": TYP, "titel": "Neu" }),
+            json!({ "project": PROJEKT, "vorgangstyp": TYP, "titel": "Neu" }),
         ),
         ("jira_aendern", json!({ "key": VORGANG, "titel": "Neu" })),
         (
@@ -648,7 +648,7 @@ async fn ein_vorgang_wird_angelegt() {
         &server,
         "jira_anlegen",
         json!({
-            "projekt": PROJEKT,
+            "project": PROJEKT,
             "vorgangstyp": TYP,
             "titel": "Neuer Fehler",
             "beschreibung": "Erster Absatz\n- Punkt",
@@ -969,7 +969,7 @@ async fn ein_elternvorgang_ausserhalb_von_nur_wird_abgelehnt() {
     let text = antwort(
         &server,
         "jira_anlegen",
-        json!({ "projekt": PROJEKT, "vorgangstyp": TYP, "titel": "Neu",
+        json!({ "project": PROJEKT, "vorgangstyp": TYP, "titel": "Neu",
                 "eltern": VORGANG_FREMD }),
     )
     .await;
@@ -1004,7 +1004,7 @@ async fn beim_anlegen_wird_der_projektschluessel_vom_server_gesendet() {
     let text = antwort(
         &server,
         "jira_anlegen",
-        json!({ "projekt": "abc", "vorgangstyp": TYP, "titel": "Neu" }),
+        json!({ "project": "abc", "vorgangstyp": TYP, "titel": "Neu" }),
     )
     .await;
     assert!(text.contains("Vorgang angelegt: ABC-9"), "{text}");
@@ -1021,7 +1021,7 @@ async fn beim_anlegen_wird_der_projektschluessel_vom_server_gesendet() {
     let fehler = aufruf(
         &server,
         "jira_anlegen",
-        json!({ "projekt": PROJEKT, "vorgangstyp": TYP, "titel": "Neu",
+        json!({ "project": PROJEKT, "vorgangstyp": TYP, "titel": "Neu",
                 "felder": { "summary": "noch ein Titel" } }),
     )
     .await

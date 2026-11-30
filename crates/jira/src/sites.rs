@@ -3,7 +3,7 @@
 
 //! Eine Jira-Site, wie der User sie im quiver-Fenster pflegt (Aufgabe 13).
 //!
-//! quiver übergibt **alle** Sites als JSON in `QUIVER_ZUGAENGE`
+//! quiver übergibt **alle** Sites als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `url`, `email`,
 //! `api_token`, `nur` und `schreiben`. Dieses Modul macht daraus geprüfte
 //! [`Site`]en und wählt die richtige aus.
@@ -30,9 +30,9 @@ pub const EMAIL: &str = "email";
 /// Feldname des API-Tokens (geheim, Pflicht).
 pub const TOKEN: &str = "api_token";
 /// Feldname der erlaubten Projektschlüssel (optional, kommagetrennt).
-pub const NUR: &str = "nur";
+pub const NUR: &str = "only";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**).
-pub const SCHREIBEN: &str = "schreiben";
+pub const SCHREIBEN: &str = "write";
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
@@ -241,7 +241,7 @@ pub struct Sammlung {
 }
 
 impl Sammlung {
-    /// Aus der echten Umgebung (`QUIVER_ZUGAENGE`).
+    /// Aus der echten Umgebung (`QUIVER_ACCESS`).
     pub fn aus_umgebung() -> Result<Sammlung, SammelFehler> {
         Sammlung::aus_zugaengen(zugaenge::zugaenge()?)
     }

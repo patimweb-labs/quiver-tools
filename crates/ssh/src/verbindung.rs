@@ -3,7 +3,7 @@
 
 //! Eine SSH-Verbindung, wie der User sie im quiver-Fenster pflegt.
 //!
-//! quiver übergibt **alle** Verbindungen als JSON in `QUIVER_ZUGAENGE`
+//! quiver übergibt **alle** Verbindungen als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `host`, `port`,
 //! `benutzer`, `anmelde_passwort`. Dieses Modul macht daraus geprüfte [`Verbindung`]en
 //! und wählt die richtige aus.
@@ -21,7 +21,7 @@ pub const HOST: &str = "host";
 /// Feldname des Ports (Standard 22).
 pub const PORT: &str = "port";
 /// Feldname des Anmeldenamens (Pflicht).
-pub const BENUTZER: &str = "benutzer";
+pub const BENUTZER: &str = "user";
 /// Feldname des Passworts (geheim): Anmeldung und `sudo`.
 ///
 /// Der Name stammt aus früheren Versionen und bleibt: quiver übergibt nur
@@ -34,7 +34,7 @@ pub const SUDO_PASSWORT: &str = "sudo_passwort";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**).
 pub const SCHREIBEN: &str = quiver_tools_kern::FELD_SCHREIBEN;
 /// Feldname des Austauschordners für Hoch- und Herunterladen.
-pub const AUSTAUSCHORDNER: &str = "austauschordner";
+pub const AUSTAUSCHORDNER: &str = "exchange_folder";
 
 /// Port, wenn keiner eingetragen ist.
 pub const STANDARD_PORT: u16 = 22;
@@ -195,7 +195,7 @@ pub struct Sammlung {
 }
 
 impl Sammlung {
-    /// Aus der echten Umgebung (`QUIVER_ZUGAENGE`).
+    /// Aus der echten Umgebung (`QUIVER_ACCESS`).
     pub fn aus_umgebung() -> Result<Sammlung, SammelFehler> {
         Sammlung::aus_zugaengen(zugaenge::zugaenge()?)
     }
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn schreiben_ist_im_zweifel_aus_und_der_austauschordner_optional() {
         let ohne =
-            Verbindung::aus_zugang(&zugang("web-01", &[("host", "h"), ("benutzer", "u")])).unwrap();
+            Verbindung::aus_zugang(&zugang("web-01", &[("host", "h"), ("user", "u")])).unwrap();
         assert!(!ohne.schreiben_erlaubt());
         assert!(ohne.ablage().is_err());
 
@@ -341,9 +341,9 @@ mod tests {
             "web-01",
             &[
                 ("host", "h"),
-                ("benutzer", "u"),
-                ("schreiben", "an"),
-                ("austauschordner", "/tmp/austausch"),
+                ("user", "u"),
+                ("write", "an"),
+                ("exchange_folder", "/tmp/austausch"),
             ],
         ))
         .unwrap();
@@ -355,7 +355,7 @@ mod tests {
     fn eine_verbindung_wird_geprueft_und_standardport_gesetzt() {
         let verbindung = Verbindung::aus_zugang(&zugang(
             "web-01",
-            &[("host", "web.example.test"), ("benutzer", "admin")],
+            &[("host", "web.example.test"), ("user", "admin")],
         ))
         .unwrap();
         assert_eq!(verbindung.name, "web-01");
@@ -372,7 +372,7 @@ mod tests {
             &[
                 ("host", "db.example.test"),
                 ("port", "2222"),
-                ("benutzer", "root"),
+                ("user", "root"),
                 ("anmelde_passwort", "geheim-4711"),
             ],
         ))
@@ -391,7 +391,7 @@ mod tests {
             "web-01",
             &[
                 ("host", "web.example.test"),
-                ("benutzer", "admin"),
+                ("user", "admin"),
                 ("anmelde_passwort", "anmelde-4711"),
                 ("sudo_passwort", "sudo-4712"),
             ],
@@ -406,7 +406,7 @@ mod tests {
             "web-01",
             &[
                 ("host", "web.example.test"),
-                ("benutzer", "admin"),
+                ("user", "admin"),
                 ("anmelde_passwort", "anmelde-4711"),
             ],
         ))
@@ -415,13 +415,46 @@ mod tests {
         assert_eq!(nur_anmeldung.sudo_passwort(), Some("anmelde-4711"));
     }
 
+    /// Ein älterer Client schickt die Felder noch unter ihren deutschen
+    /// Namen; sie gelten weiter – der neue Name hat Vorrang.
+    #[test]
+    fn deutsche_feldnamen_gelten_weiter() {
+        let alt = Verbindung::aus_zugang(&zugang(
+            "web-01",
+            &[
+                ("host", "web.example.test"),
+                ("benutzer", "admin"),
+                ("schreiben", "an"),
+                ("austauschordner", "/tmp/austausch"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(alt.benutzer, "admin");
+        assert!(alt.schreiben_erlaubt());
+        assert!(alt.ablage().is_ok());
+
+        let beide = Verbindung::aus_zugang(&zugang(
+            "web-01",
+            &[
+                ("host", "web.example.test"),
+                ("user", "neu"),
+                ("benutzer", "alt"),
+                ("write", "aus"),
+                ("schreiben", "an"),
+            ],
+        ))
+        .unwrap();
+        assert_eq!(beide.benutzer, "neu", "der neue Name gewinnt");
+        assert!(!beide.schreiben_erlaubt(), "der neue Name gewinnt");
+    }
+
     #[test]
     fn debug_zeigt_keine_passwoerter() {
         let verbindung = Verbindung::aus_zugang(&zugang(
             "web-01",
             &[
                 ("host", "web.example.test"),
-                ("benutzer", "admin"),
+                ("user", "admin"),
                 ("anmelde_passwort", "anmelde-4711"),
                 ("sudo_passwort", "sudo-4712"),
             ],
@@ -453,21 +486,20 @@ mod tests {
         assert!(matches!(
             Verbindung::aus_zugang(&zugang(
                 "web-01",
-                &[("host", "h"), ("benutzer", "u"), ("port", "ssh")]
+                &[("host", "h"), ("user", "u"), ("port", "ssh")]
             )),
             Err(VerbindungsFehler::Port { .. })
         ));
         assert!(matches!(
-            Verbindung::aus_zugang(&zugang("Böser Name", &[("host", "h"), ("benutzer", "u")])),
+            Verbindung::aus_zugang(&zugang("Böser Name", &[("host", "h"), ("user", "u")])),
             Err(VerbindungsFehler::Name(_))
         ));
     }
 
     #[test]
     fn die_auswahl_ist_ohne_namen_eindeutig() {
-        let eine =
-            Sammlung::aus_zugaengen(vec![zugang("web-01", &[("host", "h"), ("benutzer", "u")])])
-                .unwrap();
+        let eine = Sammlung::aus_zugaengen(vec![zugang("web-01", &[("host", "h"), ("user", "u")])])
+            .unwrap();
         assert_eq!(eine.waehlen(None).unwrap().name, "web-01");
         assert_eq!(eine.waehlen(Some("web-01")).unwrap().name, "web-01");
         assert!(matches!(

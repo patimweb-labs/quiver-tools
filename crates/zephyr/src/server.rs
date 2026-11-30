@@ -5,7 +5,7 @@
 //!
 //! Elf lesende Werkzeuge (`read_only_hint`) und drei verändernde
 //! (`destructive_hint`, brauchen den Schalter `schreiben`) – dazu aus dem Kern
-//! `zephyr_profile`. Die Zugänge kommen aus `QUIVER_ZUGAENGE` (mehrere je
+//! `zephyr_profile`. Die Zugänge kommen aus `QUIVER_ACCESS` (mehrere je
 //! Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem Hinweis auf das
 //! quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt `verbindung`; bei
 //! genau einem Zugang darf der Name fehlen.
@@ -60,7 +60,7 @@ pub struct ZephyrServer {
 }
 
 impl ZephyrServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: KernZugang) -> Self {
         ZephyrServer {
             zugang,
@@ -88,71 +88,69 @@ impl ZephyrServer {
         vec![
             lesend::<StatusParam>(
                 "zephyr_status",
-                "Zugänge",
-                "Listet die im quiver-Fenster eingetragenen Zephyr-Zugänge: Name, Basisadresse, \
-                 Standardprojekt, erlaubte Projekte und ob „schreiben“ an ist. Öffnet keine \
-                 Verbindung, zeigt kein Token.",
+                "Accesses",
+                "Lists the Zephyr accesses configured in the quiver window: name, base URL, default \
+                 project, allowed projects and whether `write` is on. Opens no connection and shows \
+                 no token.",
             ),
             lesend::<VerbindungParam>(
                 "zephyr_testen",
-                "Token prüfen",
-                "Prüft mit `/projects?maxResults=1`, ob das API-Token gilt, und nennt die Zahl der \
-                 sichtbaren Projekte. Zephyr nennt keinen Benutzernamen. Ohne `verbindung` prüft \
-                 es alle Zugänge.",
+                "Check token",
+                "Checks with `/projects?maxResults=1` whether the API token is valid and names the \
+                 number of visible projects. Zephyr does not name a user. Without `connection` it \
+                 checks every access.",
             ),
             lesend::<ProjektlisteParam>(
                 "zephyr_projekte",
-                "Projekte",
-                "Listet die Projekte mit Schlüssel und Id: `anzahl` (Standard 25, höchstens 100) \
-                 und `ab` (Startposition).",
+                "Projects",
+                "Lists the projects with key and id: `limit` (default 25, at most 100) and `offset` \
+                 (start position).",
             ),
             lesend::<ListenParam>(
                 "zephyr_testfaelle",
-                "Testfälle",
-                "Listet die Testfälle eines Projekts: Schlüssel, Id, Name, Status, Priorität und \
-                 Ordner-Id. `projekt` fehlt nur, wenn der Zugang eines nennt.",
+                "Test cases",
+                "Lists the test cases of a project: key, id, name, state, priority and folder id. \
+                 `project` may only be missing when the access names one.",
             ),
             lesend::<TestfallParam>(
                 "zephyr_testfall",
-                "Testfall",
-                "Ein Testfall mit Objektiv, Vorbedingung und Schritten (`/teststeps`) oder \
-                 Skripttext (`/testscript`). Lange Texte werden über `max_zeichen` gekürzt \
-                 (Standard 4000).",
+                "Test case",
+                "One test case with objective, precondition and steps (`/teststeps`) or script text \
+                 (`/testscript`). Long texts are shortened via `max_chars` (default 4000).",
             ),
             lesend::<ListenParam>(
                 "zephyr_testzyklen",
-                "Testzyklen",
-                "Listet die Testzyklen eines Projekts: Schlüssel, Id, Name, Status und geplanten \
-                 Zeitraum.",
+                "Test cycles",
+                "Lists the test cycles of a project: key, id, name, state and planned period.",
             ),
             lesend::<ZyklusParam>(
                 "zephyr_testzyklus",
-                "Testzyklus",
-                "Ein Testzyklus mit der Zahl der Ausführungen je Status. Gezählt werden höchstens \
-                 500 Ausführungen; fehlen welche, steht das dabei.",
+                "Test cycle",
+                "One test cycle with the number of executions per state. At most 500 executions \
+                 are counted; if some are missing, the answer says so.",
             ),
             lesend::<AusfuehrungenParam>(
                 "zephyr_ausfuehrungen",
-                "Ausführungen",
-                "Listet die Ausführungen eines Projekts, optional nur die eines Testzyklus: Id, \
-                 Schlüssel, Testfall-Id, Status, Zyklus und Umgebung.",
+                "Executions",
+                "Lists the executions of a project, optionally only those of one test cycle: id, \
+                 key, test case id, state, cycle and environment.",
             ),
             lesend::<AusfuehrungParam>(
                 "zephyr_ausfuehrung",
-                "Ausführung",
-                "Eine Ausführung mit Status, Zeitraum, Dauer, Art und Kommentar (gekürzt über \
-                 `max_zeichen`, Standard 4000).",
+                "Execution",
+                "One execution with state, period, duration, kind and comment (shortened via \
+                 `max_chars`, default 4000).",
             ),
             lesend::<StatuslisteParam>(
                 "zephyr_status_liste",
-                "Status",
-                "Die erlaubten Status eines Projekts. `art` wählt die Statusart: `TEST_EXECUTION` \
-                 (Standard, für Ergebnisse), `TEST_CASE`, `TEST_CYCLE` oder `TEST_PLAN`.",
+                "States",
+                "The allowed states of a project. `kind` picks the kind of state: `TEST_EXECUTION` \
+                 (default, for results), `TEST_CASE`, `TEST_CYCLE` or `TEST_PLAN`.",
             ),
             lesend::<OrdnerParam>(
                 "zephyr_ordner",
-                "Ordner",
-                "Die Ordner eines Projekts, mit `art` `TEST_CASE` (Standard), `TEST_PLAN` oder \
+                "Folders",
+                "The folders of a project, with `kind` `TEST_CASE` (default), `TEST_PLAN` or \
                  `TEST_CYCLE`.",
             ),
         ]
@@ -163,26 +161,26 @@ impl ZephyrServer {
         vec![
             schreibend::<TestfallAnlegenParam>(
                 "zephyr_testfall_anlegen",
-                "Testfall anlegen",
-                "Legt einen Testfall an: Projekt, Name, optional Objektiv, Vorbedingung und Ordner. \
-                 Das Projekt wird vorher mit `GET /projects/{id}` geprüft. Braucht den Schalter \
-                 „schreiben“.",
+                "Create test case",
+                "Creates a test case: project, name, optionally objective, precondition and folder. \
+                 The project is checked beforehand with `GET /projects/{id}`. Needs the `write` \
+                 switch.",
             ),
             schreibend::<ZyklusHinzufuegenParam>(
                 "zephyr_zyklus_testfaelle_hinzufuegen",
-                "Testfälle einem Zyklus zuordnen",
-                "Ordnet einem Testzyklus Testfälle zu: je Testfall entsteht eine Ausführung. \
-                 `status` ist Pflicht (oder der Standard aus `/statuses`); jeder Testfall wird \
-                 vorher auf Existenz und Projekt geprüft. Die Testfälle laufen **nacheinander**; \
-                 bricht einer ab, nennt die Antwort die angelegten, den gescheiterten und die \
-                 nicht versuchten. Nichts wird wiederholt.",
+                "Assign test cases to a cycle",
+                "Assigns test cases to a test cycle: one execution is created per test case. \
+                 `status` is required (or the default from `/statuses`); every test case is checked \
+                 beforehand for existence and project. The test cases run **one after another**; if \
+                 one fails, the answer names the created, the failed and the unattempted ones. \
+                 Nothing is retried.",
             ),
             schreibend::<ErgebnisParam>(
                 "zephyr_ergebnis_eintragen",
-                "Ergebnis eintragen",
-                "Trägt einen Status und optional einen Kommentar an einer Ausführung ein. Der \
-                 Statusname wird gegen `/statuses` (`statusType=TEST_EXECUTION`) geprüft; die \
-                 Ausführung wird vorher gelesen, und der gelesene Wert von `automated` geht mit.",
+                "Enter result",
+                "Enters a state and optionally a comment on an execution. The state name is checked \
+                 against `/statuses` (`statusType=TEST_EXECUTION`); the execution is read beforehand \
+                 and the value read for `automated` goes along.",
             ),
         ]
     }
@@ -1265,202 +1263,208 @@ fn fehler_zu_mcp(fehler: ZephyrFehler) -> McpError {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `zephyr_status`.
+/// Parameters of `zephyr_status`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct StatusParam {
-    /// Nur diesen Zugang zeigen. Ohne Angabe: alle.
-    #[serde(default)]
+    /// Only this access; without it, all of them.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `zephyr_testen`.
+/// Parameters of `zephyr_testen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerbindungParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `zephyr_projekte`.
+/// Parameters of `zephyr_projekte`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ProjektlisteParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Startposition in der Liste (Standard 0).
-    #[serde(default)]
+    /// Start position in the list (default 0).
+    #[serde(rename = "offset", alias = "ab", default)]
     pub ab: Option<u32>,
 }
 
-/// Parameter der Werkzeuge, die eine Liste eines Projekts zeigen.
+/// Parameters of the tools that show a list of a project.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListenParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Startposition in der Liste (Standard 0).
-    #[serde(default)]
+    /// Start position in the list (default 0).
+    #[serde(rename = "offset", alias = "ab", default)]
     pub ab: Option<u32>,
 }
 
-/// Parameter von `zephyr_testfall`.
+/// Parameters of `zephyr_testfall`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct TestfallParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Testfallschlüssel, z. B. `QA-T1`.
+    /// Test case key, e.g. `QA-T1`.
+    #[serde(rename = "key", alias = "schluessel")]
     pub schluessel: String,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `zephyr_testzyklus`.
+/// Parameters of `zephyr_testzyklus`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ZyklusParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Testzyklusschlüssel oder Id, z. B. `QA-R1` oder `31`.
+    /// Test cycle key or id, e.g. `QA-R1` or `31`.
+    #[serde(rename = "key", alias = "schluessel")]
     pub schluessel: String,
 }
 
-/// Parameter von `zephyr_ausfuehrungen`.
+/// Parameters of `zephyr_ausfuehrungen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AusfuehrungenParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Nur Ausführungen dieses Testzyklus (Schlüssel, z. B. `QA-R1` – kein
-    /// Filter über die Id).
-    #[serde(default)]
+    /// Only executions of this test cycle (key, e.g. `QA-R1` – there is no
+    /// filter by id).
+    #[serde(rename = "cycle", alias = "zyklus", default)]
     pub zyklus: Option<String>,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Startposition in der Liste (Standard 0).
-    #[serde(default)]
+    /// Start position in the list (default 0).
+    #[serde(rename = "offset", alias = "ab", default)]
     pub ab: Option<u32>,
 }
 
-/// Parameter von `zephyr_ausfuehrung`.
+/// Parameters of `zephyr_ausfuehrung`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AusfuehrungParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Id oder Schlüssel der Ausführung, z. B. `101` oder `QA-E1`.
+    /// Id or key of the execution, e.g. `101` or `QA-E1`.
+    #[serde(rename = "execution", alias = "ausfuehrung")]
     pub ausfuehrung: String,
-    /// Höchstens so viele Zeichen je Text (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per text (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `zephyr_status_liste`.
+/// Parameters of `zephyr_status_liste`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct StatuslisteParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// `TEST_EXECUTION` (Standard), `TEST_CASE`, `TEST_CYCLE` oder `TEST_PLAN`.
-    #[serde(default)]
+    /// `TEST_EXECUTION` (default), `TEST_CASE`, `TEST_CYCLE` or `TEST_PLAN`.
+    #[serde(rename = "kind", alias = "art", default)]
     pub art: Option<String>,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Startposition in der Liste (Standard 0).
-    #[serde(default)]
+    /// Start position in the list (default 0).
+    #[serde(rename = "offset", alias = "ab", default)]
     pub ab: Option<u32>,
 }
 
-/// Parameter von `zephyr_ordner`.
+/// Parameters of `zephyr_ordner`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct OrdnerParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// `TEST_CASE` (Standard), `TEST_PLAN` oder `TEST_CYCLE`.
-    #[serde(default)]
+    /// `TEST_CASE` (default), `TEST_PLAN` or `TEST_CYCLE`.
+    #[serde(rename = "kind", alias = "art", default)]
     pub art: Option<String>,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Startposition in der Liste (Standard 0).
-    #[serde(default)]
+    /// Start position in the list (default 0).
+    #[serde(rename = "offset", alias = "ab", default)]
     pub ab: Option<u32>,
 }
 
-/// Parameter von `zephyr_testfall_anlegen`.
+/// Parameters of `zephyr_testfall_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct TestfallAnlegenParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Projekt; ohne Angabe gilt das Projekt des Zugangs.
-    #[serde(default)]
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
     pub projekt: Option<String>,
-    /// Name des Testfalls (Pflicht).
+    /// Name of the test case (required).
     pub name: String,
-    /// Objektiv (Ziel des Tests).
-    #[serde(default)]
+    /// Objective (the goal of the test).
+    #[serde(rename = "objective", alias = "objektiv", default)]
     pub objektiv: Option<String>,
-    /// Vorbedingung.
-    #[serde(default)]
+    /// Precondition.
+    #[serde(rename = "precondition", alias = "vorbedingung", default)]
     pub vorbedingung: Option<String>,
-    /// Ordner-Id aus `zephyr_ordner`.
-    #[serde(default)]
+    /// Folder id from `zephyr_ordner`.
+    #[serde(rename = "folder", alias = "ordner", default)]
     pub ordner: Option<u32>,
 }
 
-/// Parameter von `zephyr_zyklus_testfaelle_hinzufuegen`.
+/// Parameters of `zephyr_zyklus_testfaelle_hinzufuegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ZyklusHinzufuegenParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Testzyklusschlüssel oder Id, z. B. `QA-R1` oder `31`.
+    /// Test cycle key or id, e.g. `QA-R1` or `31`.
+    #[serde(rename = "cycle", alias = "zyklus")]
     pub zyklus: String,
-    /// Testfallschlüssel; je Testfall entsteht eine Ausführung.
+    /// Test case keys; one execution is created per test case.
+    #[serde(rename = "test_cases", alias = "testfaelle")]
     pub testfaelle: Vec<String>,
-    /// Status der Ausführung; Pflicht, außer `/statuses` nennt einen Standard.
+    /// State of the execution; required unless `/statuses` names a default.
     #[serde(default)]
     pub status: Option<String>,
-    /// Umgebung, z. B. `Test`.
-    #[serde(default)]
+    /// Environment, e.g. `Test`.
+    #[serde(rename = "environment", alias = "umgebung", default)]
     pub umgebung: Option<String>,
 }
 
-/// Parameter von `zephyr_ergebnis_eintragen`.
+/// Parameters of `zephyr_ergebnis_eintragen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ErgebnisParam {
-    /// Zugang; bei genau einem darf der Name fehlen.
-    #[serde(default)]
+    /// Access; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Id oder Schlüssel der Ausführung, z. B. `101` oder `QA-E1`.
+    /// Id or key of the execution, e.g. `101` or `QA-E1`.
+    #[serde(rename = "execution", alias = "ausfuehrung")]
     pub ausfuehrung: String,
-    /// Statusname aus `zephyr_status_liste`, z. B. `Pass`.
+    /// State name from `zephyr_status_liste`, e.g. `Pass`.
     pub status: String,
-    /// Kommentar zum Ergebnis.
-    #[serde(default)]
+    /// Comment on the result.
+    #[serde(rename = "comment", alias = "kommentar", default)]
     pub kommentar: Option<String>,
 }
 
@@ -1471,17 +1475,15 @@ impl ServerHandler for ZephyrServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "Zephyr Scale Cloud über die REST-API v2: Testfälle, Testzyklen, Ausführungen, \
-                 Status und Ordner lesen. Verändernd gehen einen Testfall anlegen, Testfälle einem \
-                 Zyklus zuordnen und ein Ergebnis eintragen – aber nur, wenn der Schalter \
-                 „schreiben“ für den Zugang an ist (Standard: aus). Ist er aus, antworten die \
-                 verändernden Werkzeuge mit dem Hinweis und ohne Anfrage an Zephyr. Ist `nur` \
-                 gesetzt, gilt es auch fürs Lesen. \
-                 gesetzt, wird außerhalb dieser Projekte nicht geschrieben; den Projektschlüssel \
-                 liest das Werkzeug vom Server, nicht aus dem Aufruf. Die {MEHRFACH_TITEL} \
-                 (ein Element heißt {MEHRFACH_EINZAHL}) legt der User im quiver-Fenster unter \
-                 Tools → {TITEL} an; jedes Werkzeug nimmt `verbindung`, bei genau einem darf der \
-                 Name fehlen. Fehlt die Liste, sagen die Werkzeuge das als Text."
+                "Zephyr Scale Cloud over REST API v2: read test cases, test cycles, executions, \
+                 states and folders. Changing: create a test case, assign test cases to a cycle \
+                 and enter a result – but only when the `write` switch is on for the access \
+                 (default: off). When it is off, the changing tools answer with the note and send \
+                 no request to Zephyr. When `only` is set it also applies to reading; outside those \
+                 projects nothing is written, and the project key is read from the server, not from \
+                 the call. The user creates the {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}) in the quiver \
+                 window under Tools → {TITEL}; every tool takes `connection`, and with exactly one \
+                 the name may be left out. If the list is missing, the tools say so as plain text."
             ))
     }
 
@@ -1587,8 +1589,8 @@ mod tests {
             let eigenschaften = &werkzeug.input_schema["properties"];
             if name != "zephyr_profile" {
                 assert!(
-                    eigenschaften.get("verbindung").is_some(),
-                    "{name} kennt kein `verbindung`: {eigenschaften:?}"
+                    eigenschaften.get("connection").is_some(),
+                    "{name} kennt kein `connection`: {eigenschaften:?}"
                 );
             }
             assert_eq!(werkzeug.input_schema["type"], json!("object"), "{name}");
@@ -1785,7 +1787,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "zephyr_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

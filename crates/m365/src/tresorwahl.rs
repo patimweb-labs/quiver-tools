@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Patrick Weppelmann
 
 //! Wo das Refresh-Token liegt (SPEC.md §2): eigene verschlüsselte Datei oder – mit
-//! `M365_TRESOR=speicher` – nur im Arbeitsspeicher.
+//! `M365_VAULT=memory` – nur im Arbeitsspeicher.
 
 use m365_anmeldung::{DateiTresor, SpeicherTresor, Tresor};
 
@@ -10,23 +10,25 @@ use m365_anmeldung::{DateiTresor, SpeicherTresor, Tresor};
 pub enum TresorWahl {
     /// Eigene verschlüsselte Datei (Standard).
     Datei(DateiTresor),
-    /// Nur im Arbeitsspeicher (Tests, Entwicklung, `M365_TRESOR=speicher`).
+    /// Nur im Arbeitsspeicher (Tests, Entwicklung, `M365_VAULT=memory`).
     Speicher(SpeicherTresor),
 }
 
 impl TresorWahl {
-    /// Die reine Regel: `speicher` (Groß-/Kleinschreibung egal) → Speicher,
-    /// alles andere → Datei.
+    /// Die reine Regel: `memory` (Groß-/Kleinschreibung egal) → Speicher,
+    /// alles andere → Datei. Der frühere Wert `speicher` gilt weiter.
     pub fn aus_wert(roh: Option<&str>) -> Self {
         match roh.map(|wert| wert.trim().to_ascii_lowercase()) {
-            Some(wert) if wert == "speicher" => Self::Speicher(SpeicherTresor::neu()),
+            Some(wert) if wert == "memory" || wert == "speicher" => {
+                Self::Speicher(SpeicherTresor::neu())
+            }
             _ => Self::Datei(DateiTresor::standard()),
         }
     }
 
-    /// `M365_TRESOR` aus der Umgebung.
+    /// `M365_VAULT` aus der Umgebung; der alte Name `M365_TRESOR` gilt weiter.
     pub fn aus_umgebung() -> Self {
-        let roh = crate::umgebung::wert("M365_TRESOR");
+        let roh = quiver_tools_kern::umgebung::env_with_legacy("M365_VAULT", "M365_TRESOR");
         Self::aus_wert(roh.as_deref())
     }
 
@@ -68,6 +70,9 @@ mod tests {
 
     #[test]
     fn speicher_wird_erkannt() {
+        assert_eq!(TresorWahl::aus_wert(Some("memory")).name(), "speicher");
+        assert_eq!(TresorWahl::aus_wert(Some(" Memory ")).name(), "speicher");
+        // Der frühere Wert gilt weiter.
         assert_eq!(TresorWahl::aus_wert(Some("speicher")).name(), "speicher");
         assert_eq!(TresorWahl::aus_wert(Some(" Speicher ")).name(), "speicher");
     }
@@ -100,9 +105,6 @@ mod tests {
         let TresorWahl::Datei(tresor) = TresorWahl::aus_wert(None) else {
             panic!("ohne Wert muss es die Datei sein");
         };
-        assert!(
-            tresor.ordner().ends_with("quiver-m365/tresor"),
-            "{tresor:?}"
-        );
+        assert!(tresor.ordner().ends_with("quiver-m365/vault"), "{tresor:?}");
     }
 }

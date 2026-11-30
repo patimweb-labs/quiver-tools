@@ -96,13 +96,9 @@ async fn lesende_werkzeuge_holen_und_formatieren() {
     assert!(!kriterien.ungelesen);
 
     // Lesen, gekürzt.
-    let text = ruf(
-        &server,
-        "email_read",
-        json!({ "uid": 42, "max_zeichen": 12 }),
-    )
-    .await
-    .unwrap();
+    let text = ruf(&server, "email_read", json!({ "uid": 42, "max_chars": 12 }))
+        .await
+        .unwrap();
     assert!(text.contains("Von: Ada <ada@example.test>"), "{text}");
     assert!(
         text.contains("bericht.pdf (application/pdf, 2 KB)"),

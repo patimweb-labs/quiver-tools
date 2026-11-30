@@ -47,8 +47,9 @@ DevOps, die eine Liste pflegen (§2a).
 `quiver-ssh`, `quiver-abap` und `quiver-devops` pflegen statt eines Zugangs eine Liste
 (`Werkzeug::mehrfach` = Titel und Einzahl, z. B. „Organisationen“/„Organisation“). Der Eintrag trägt
 die Felder dann unter `mehrfach` und hat selbst keine `felder` und keine `umgebung`; quiver übergibt
-alle Zugänge als JSON in `QUIVER_ZUGAENGE`. Jedes Werkzeug nimmt den Namen (`verbindung` bzw.
-`system`); bei genau einem Zugang darf er fehlen.
+alle Zugänge als JSON in `QUIVER_ACCESS` (früher `QUIVER_ZUGAENGE`, gilt weiter). Jedes Werkzeug
+nimmt den Namen (`connection` bzw. `system`; früher `verbindung`, gilt weiter); bei genau einem
+Zugang darf er fehlen.
 
 *Begründung:* ein Nutzer arbeitet mit mehreren Hosts, SAP-Systemen oder DevOps-Organisationen (eigene
 und Kundenorganisationen, oft in fremden Tenants oder auf einem Server). Ein Bibliothekseintrag je
@@ -119,12 +120,12 @@ Geheimnis drucken.
   Eingang, den rmcp danach liest – kein Byte des MCP-Stroms geht verloren), höchstens 128 Byte und
   mit 10 s Zeitlimit, prüft 64 Hex und überschreibt den Puffer. Fehlt oder passt sie nicht, endet
   das Programm mit Meldung auf stderr (Exit ≠ 0). **Kein** Rückfall auf einen Dateischlüssel.
-- Ablage mit Vertrag: `<QUIVER_TOOL_DATA>/tresor/tresor.json` (XChaCha20-Poly1305) **ohne**
-  `tresor.schluessel`; SSH privat unter `<QUIVER_TOOL_DATA>/ssh/…` verschlüsselt, `.pub` und
+- Ablage mit Vertrag: `<QUIVER_TOOL_DATA>/vault/vault.json` (XChaCha20-Poly1305) **ohne**
+  `vault.key`; SSH privat unter `<QUIVER_TOOL_DATA>/ssh/keys/…` verschlüsselt, `.pub` und
   `known_hosts` offen. Einmaliger Umzug vom bisherigen Ort: alt entschlüsseln, neu schreiben, neu
   zurücklesen, vergleichen, **erst dann** alt löschen. Scheitert etwas, bleibt alt unangetastet und
   das Tool läuft mit leerem neuen Tresor weiter.
-- Passt der Schlüssel nicht zur Datei, wird sie nach `tresor.json.unlesbar-<UTC-Zeit>` umbenannt,
+- Passt der Schlüssel nicht zur Datei, wird sie nach `vault.json.unlesbar-<UTC-Zeit>` umbenannt,
   gewarnt und mit leerem Tresor weitergearbeitet. Nie löschen, nie abstürzen. **Preis:** nach einem
   Schlüsselwechsel ist eine neue Anmeldung nötig; die alte Datei bleibt als Beweis liegen.
 - Ohne `QUIVER_KEY` (Tool allein gestartet, Entwicklung) bleibt alles wie bisher: eigener

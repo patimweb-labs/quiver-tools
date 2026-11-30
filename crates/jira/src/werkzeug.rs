@@ -5,7 +5,7 @@
 //!
 //! Wie `quiver-devops` hat Jira **mehrere** Zugänge: der User legt im
 //! quiver-Fenster Sites an (`Eintrag.mehrfach`), quiver übergibt sie als JSON in
-//! `QUIVER_ZUGAENGE`. Die Felder einer Site stehen darum unter `mehrfach` und
+//! `QUIVER_ACCESS`. Die Felder einer Site stehen darum unter `mehrfach` und
 //! nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
@@ -173,10 +173,10 @@ mod tests {
                 "url",
                 "email",
                 "api_token",
-                "nur",
-                "unverschluesselt_erlauben",
-                "ca_zertifikat",
-                "schreiben"
+                "only",
+                "allow_insecure",
+                "ca_certificate",
+                "write"
             ]
         );
         assert_eq!(felder[0].art, FeldArt::Url);

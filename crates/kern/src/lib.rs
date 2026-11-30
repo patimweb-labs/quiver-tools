@@ -19,6 +19,7 @@ pub mod schluessel;
 pub mod schutz;
 pub mod start;
 pub mod umgebung;
+pub mod umzug;
 pub mod zugaenge;
 
 pub use ablage::Ablage;
@@ -28,7 +29,7 @@ pub use profil::{Profil, ProfilFehler};
 pub use schluessel::{schluessel_vom_client, werkzeug_daten, Schluessel, Vertrag};
 pub use schutz::{schreibschutz, FELD_SCHREIBEN, TITEL_SCHREIBEN};
 pub use start::{aufruf_aus_args, starten, Aufruf};
-pub use umgebung::Zugang;
+pub use umgebung::{env_with_legacy, mit_rueckfall, Zugang};
 
 /// Art eines Feldes im quiver-Fenster.
 #[derive(Debug, Clone, PartialEq, Eq)]

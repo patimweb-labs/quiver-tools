@@ -5,7 +5,7 @@
 //!
 //! Neun lesende Werkzeuge (`read_only_hint`) und vier verändernde
 //! (`destructive_hint`, brauchen den Schalter `schreiben`) – dazu aus dem Kern
-//! `confluence_profile`. Die Sites kommen aus `QUIVER_ZUGAENGE` (mehrere je
+//! `confluence_profile`. Die Sites kommen aus `QUIVER_ACCESS` (mehrere je
 //! Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem Hinweis auf das
 //! quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt `verbindung`; bei
 //! genau einer Site darf der Name fehlen.
@@ -61,7 +61,7 @@ pub struct ConfluenceServer {
 }
 
 impl ConfluenceServer {
-    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ZUGAENGE`).
+    /// Der Normalfall: alles aus der Umgebung (`QUIVER_ACCESS`).
     pub fn neu(zugang: Zugang) -> Self {
         ConfluenceServer {
             zugang,
@@ -90,60 +90,58 @@ impl ConfluenceServer {
             lesend::<VerbindungParam>(
                 "confluence_status",
                 "Sites",
-                "Listet die im quiver-Fenster eingetragenen Confluence-Sites: Name, Adresse, \
-                 freigegebene Bereiche und ob „schreiben“ an ist. Öffnet keine Verbindung, zeigt \
-                 weder Token noch E-Mail.",
+                "Lists the Confluence sites configured in the quiver window: name, address, allowed \
+                 spaces and whether `write` is on. Opens no connection and shows neither token nor \
+                 email.",
             ),
             lesend::<VerbindungParam>(
                 "confluence_testen",
-                "Anmeldung prüfen",
-                "Meldet sich mit E-Mail und API-Token an und gibt zurück, wer angemeldet ist. \
-                 Ohne `verbindung` prüft es alle Sites. Ein abgelehntes Token wird nicht \
-                 wiederholt.",
+                "Check sign-in",
+                "Signs in with email and API token and returns who is signed in. Without \
+                 `connection` it checks every site. A rejected token is not retried.",
             ),
             lesend::<BereicheParam>(
                 "confluence_bereiche",
-                "Bereiche",
-                "Listet die Bereiche (Spaces) einer Site: Schlüssel, Name, Id, Art. `schluessel` \
-                 filtert auf einzelne Schlüssel (kommagetrennt). `anzahl` ist standardmäßig 25 und \
-                 höchstens 100.",
+                "Spaces",
+                "Lists the spaces of a site: key, name, id, kind. `keys` filters to individual keys \
+                 (comma-separated). `limit` defaults to 25 and is at most 100.",
             ),
             lesend::<SucheParam>(
                 "confluence_suchen",
-                "Suchen (CQL)",
-                "Sucht Inhalte. Entweder mit fertigem `cql` oder bequem über `text` und `bereich`; \
-                 daraus wird eine CQL-Abfrage gebaut, maskiert und über die Suche der älteren API \
-                 geschickt. Gibt Id, Typ, Titel und Bereich zurück.",
+                "Search (CQL)",
+                "Searches content. Either with ready-made `cql` or conveniently via `text` and \
+                 `space`; a CQL query is built from those, escaped and sent through the search of \
+                 the older API. Returns id, type, title and space.",
             ),
             lesend::<SeiteParam>(
                 "confluence_seite",
-                "Seite",
-                "Eine Seite per `id` oder per `bereich` und `titel`. Der Inhalt kommt als Text \
-                 (Storage-Format gelesen); `als_storage` gibt das Original. Lange Texte werden \
-                 über `max_zeichen` gekürzt (Standard 4000).",
+                "Page",
+                "A page by `id` or by `space` and `title`. The content comes as text (the storage \
+                 format is read); `as_storage` returns the original. Long texts are shortened via \
+                 `max_chars` (default 4000).",
             ),
             lesend::<ListeParam>(
                 "confluence_unterseiten",
-                "Unterseiten",
-                "Die Unterseiten einer Seite mit Id, Titel und Status. `anzahl` ist standardmäßig \
-                 25 und höchstens 100.",
+                "Child pages",
+                "The child pages of a page with id, title and state. `limit` defaults to 25 and is at \
+                 most 100.",
             ),
             lesend::<KommentareParam>(
                 "confluence_kommentare",
-                "Kommentare",
-                "Die Fußkommentare einer Seite mit Autor-Id, Datum und Text (gekürzt über \
-                 `max_zeichen`, Standard 4000).",
+                "Comments",
+                "The footer comments of a page with author id, date and text (shortened via \
+                 `max_chars`, default 4000).",
             ),
             lesend::<ListeParam>(
                 "confluence_anhaenge",
-                "Anhänge",
-                "Die Anhänge einer Seite: Name, Medientyp, Größe und Version. Nur die Liste – \
-                 heruntergeladen wird nichts.",
+                "Attachments",
+                "The attachments of a page: name, media type, size and version. The list only – \
+                 nothing is downloaded.",
             ),
             lesend::<ListeParam>(
                 "confluence_labels",
                 "Labels",
-                "Die Labels einer Seite mit Präfix und Name.",
+                "The labels of a page with prefix and name.",
             ),
         ]
     }
@@ -153,29 +151,29 @@ impl ConfluenceServer {
         vec![
             schreibend::<AnlegenParam>(
                 "confluence_seite_anlegen",
-                "Seite anlegen",
-                "Legt eine Seite in einem Bereich an: Titel, Text und optional eine Elternseite. \
-                 `text` wird maskiert ins Storage-Format gesetzt, `storage` unverändert übernommen \
-                 (genau eines von beiden). Braucht den Schalter „schreiben“.",
+                "Create page",
+                "Creates a page in a space: title, text and optionally a parent page. `text` is \
+                 escaped and put into the storage format, `storage` is taken over unchanged (exactly \
+                 one of the two). Needs the `write` switch.",
             ),
             schreibend::<AendernParam>(
                 "confluence_seite_aendern",
-                "Seite ändern",
-                "Ändert Titel und Inhalt einer Seite. `version` ist Pflicht: weicht sie von der \
-                 Version auf dem Server ab (oder antwortet er mit 409), wird nichts überschrieben. \
-                 Titel und Status bleiben, wenn sie nicht angegeben sind; `anhaengen` hängt an den \
-                 vorhandenen Inhalt an, statt ihn zu ersetzen.",
+                "Update page",
+                "Changes title and content of a page. `version` is required: if it differs from the \
+                 version on the server (or the server answers 409), nothing is overwritten. Title \
+                 and state stay when they are not given; `append` appends to the existing content \
+                 instead of replacing it.",
             ),
             schreibend::<KommentierenParam>(
                 "confluence_kommentieren",
-                "Kommentieren",
-                "Schreibt einen Fußkommentar an eine Seite. `text` wird maskiert ins \
-                 Storage-Format gesetzt, `storage` unverändert übernommen (genau eines von beiden).",
+                "Comment",
+                "Writes a footer comment on a page. `text` is escaped and put into the storage \
+                 format, `storage` is taken over unchanged (exactly one of the two).",
             ),
             schreibend::<LabelParam>(
                 "confluence_label_hinzufuegen",
-                "Label hinzufügen",
-                "Hängt ein globales Label an eine Seite. Vorhandene Labels bleiben stehen.",
+                "Add label",
+                "Adds a global label to a page. Existing labels stay.",
             ),
         ]
     }
@@ -1009,175 +1007,176 @@ fn fehler_zu_mcp(fehler: Fehler) -> McpError {
 
 // ------------------------------------------------------------- Parameter
 
-/// Parameter von `confluence_status`, `confluence_testen` und `confluence_profile`.
+/// Parameters of `confluence_status`, `confluence_testen` and `confluence_profile`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct VerbindungParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
 }
 
-/// Parameter von `confluence_bereiche`.
+/// Parameters of `confluence_bereiche`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct BereicheParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Nur diese Bereichsschlüssel, kommagetrennt (z. B. `ENG,OPS`).
-    #[serde(default)]
+    /// Only these space keys, comma-separated (e.g. `ENG,OPS`).
+    #[serde(rename = "keys", alias = "schluessel", default)]
     pub schluessel: Option<String>,
-    /// Höchstens so viele Bereiche (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many spaces (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `confluence_suchen`.
+/// Parameters of `confluence_suchen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SucheParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Fertige CQL-Abfrage. Ersetzt `text` und `bereich`.
+    /// Ready-made CQL query. Replaces `text` and `space`.
     #[serde(default)]
     pub cql: Option<String>,
-    /// Freitext im Inhalt (`text ~ "…"`).
+    /// Free text in the content (`text ~ "…"`).
     #[serde(default)]
     pub text: Option<String>,
-    /// Bereichsschlüssel (`space = "…"`).
-    #[serde(default)]
+    /// Space key (`space = "…"`).
+    #[serde(rename = "space", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Höchstens so viele Treffer (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many hits (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `confluence_seite`.
+/// Parameters of `confluence_seite`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SeiteParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id. Ohne Id werden `bereich` und `titel` gebraucht.
+    /// Page id. Without an id `space` and `title` are needed.
     #[serde(default)]
     pub id: Option<String>,
-    /// Bereichsschlüssel (z. B. `ENG`) für die Suche über den Titel.
-    #[serde(default)]
+    /// Space key (e.g. `ENG`) for the search by title.
+    #[serde(rename = "space", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Titel der Seite für die Suche über `bereich`.
-    #[serde(default)]
+    /// Title of the page for the search via `space`.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Das Storage-Format unverändert zeigen statt als Text.
-    #[serde(default)]
+    /// Show the storage format unchanged instead of as text.
+    #[serde(rename = "as_storage", alias = "als_storage", default)]
     pub als_storage: Option<bool>,
-    /// Höchstens so viele Zeichen Inhalt (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters of content (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `confluence_unterseiten`, `confluence_anhaenge` und
+/// Parameters of `confluence_unterseiten`, `confluence_anhaenge` and
 /// `confluence_labels`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ListeParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Höchstens so viele Einträge (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many entries (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
 }
 
-/// Parameter von `confluence_kommentare`.
+/// Parameters of `confluence_kommentare`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentareParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Höchstens so viele Kommentare (Standard 25, höchstens 100).
-    #[serde(default)]
+    /// At most this many comments (default 25, at most 100).
+    #[serde(rename = "limit", alias = "anzahl", default)]
     pub anzahl: Option<u32>,
-    /// Höchstens so viele Zeichen je Kommentar (Standard 4000).
-    #[serde(default)]
+    /// At most this many characters per comment (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
 }
 
-/// Parameter von `confluence_seite_anlegen`.
+/// Parameters of `confluence_seite_anlegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AnlegenParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Bereichsschlüssel, in dem die Seite entsteht (Pflicht).
-    #[serde(default)]
+    /// Space key the page is created in (required).
+    #[serde(rename = "space", alias = "bereich", default)]
     pub bereich: Option<String>,
-    /// Titel der neuen Seite.
+    /// Title of the new page.
+    #[serde(rename = "title", alias = "titel")]
     pub titel: String,
-    /// Inhalt als Text; wird maskiert ins Storage-Format gesetzt.
+    /// Content as text; escaped and put into the storage format.
     #[serde(default)]
     pub text: Option<String>,
-    /// Inhalt als Storage-Format; wird unverändert übernommen.
+    /// Content as storage format; taken over unchanged.
     #[serde(default)]
     pub storage: Option<String>,
-    /// Elternseite, unter der die Seite hängt.
-    #[serde(default)]
+    /// Parent page the page hangs below.
+    #[serde(rename = "parent", alias = "eltern", default)]
     pub eltern: Option<String>,
 }
 
-/// Parameter von `confluence_seite_aendern`.
+/// Parameters of `confluence_seite_aendern`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Die zuletzt gelesene Version der Seite (Pflicht, z. B. aus `confluence_seite`).
+    /// The page version read last (required, e.g. from `confluence_seite`).
     pub version: u64,
-    /// Neuer Titel; ohne Angabe bleibt der Titel.
-    #[serde(default)]
+    /// New title; without it the title stays.
+    #[serde(rename = "title", alias = "titel", default)]
     pub titel: Option<String>,
-    /// Neuer Inhalt als Text; wird maskiert ins Storage-Format gesetzt.
+    /// New content as text; escaped and put into the storage format.
     #[serde(default)]
     pub text: Option<String>,
-    /// Neuer Inhalt als Storage-Format; wird unverändert übernommen.
+    /// New content as storage format; taken over unchanged.
     #[serde(default)]
     pub storage: Option<String>,
-    /// An den vorhandenen Inhalt anhängen statt ihn zu ersetzen.
-    #[serde(default)]
+    /// Append to the existing content instead of replacing it.
+    #[serde(rename = "append", alias = "anhaengen", default)]
     pub anhaengen: Option<bool>,
-    /// Neuer Status (`current` oder `draft`); ohne Angabe bleibt der Status.
+    /// New state (`current` or `draft`); without it the state stays.
     #[serde(default)]
     pub status: Option<String>,
 }
 
-/// Parameter von `confluence_kommentieren`.
+/// Parameters of `confluence_kommentieren`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct KommentierenParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Kommentar als Text; wird maskiert ins Storage-Format gesetzt.
+    /// Comment as text; escaped and put into the storage format.
     #[serde(default)]
     pub text: Option<String>,
-    /// Kommentar als Storage-Format; wird unverändert übernommen.
+    /// Comment as storage format; taken over unchanged.
     #[serde(default)]
     pub storage: Option<String>,
 }
 
-/// Parameter von `confluence_label_hinzufuegen`.
+/// Parameters of `confluence_label_hinzufuegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LabelParam {
-    /// Site; bei genau einer darf der Name fehlen.
-    #[serde(default)]
+    /// Site; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
     pub verbindung: Option<String>,
-    /// Seiten-Id.
+    /// Page id.
     pub id: String,
-    /// Das Label (ohne Präfix, es wird `global`).
+    /// The label (without prefix, it becomes `global`).
     pub label: String,
 }
 
@@ -1188,17 +1187,17 @@ impl ServerHandler for ConfluenceServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
-                "Confluence Cloud über die REST-API v2 (Suche über CQL in der älteren API): \
-                 Bereiche, Seiten, Unterseiten, Kommentare, Anhänge und Labels lesen, Seiten und \
-                 Kommentare suchen. Verändernd gehen Seite anlegen und ändern, Kommentar und Label \
-                 schreiben – aber nur, wenn der Schalter „schreiben“ für die Site an ist \
-                 (Standard: aus). Ist er aus, antworten die verändernden Werkzeuge mit dem Hinweis \
-                 und ohne Anfrage an Confluence. Beim Ändern ist `version` Pflicht: weicht sie ab \
-                 oder meldet der Server 409, wird nichts überschrieben. Das Feld „nur“ begrenzt \
-                 das Schreiben auf bestimmte Bereiche; den Schlüssel liest das Werkzeug vom \
-                 Server. Die {MEHRFACH_TITEL} ({MEHRFACH_EINZAHL}s) legt der User im quiver-Fenster \
-                 unter Tools → {TITEL} an; jedes Werkzeug nimmt `verbindung`, bei genau einer darf \
-                 der Name fehlen. Fehlt die Liste, sagen die Werkzeuge das als Text."
+                "Confluence Cloud over REST API v2 (search via CQL in the older API): read \
+                 spaces, pages, child pages, comments, attachments and labels, search pages and \
+                 comments. Changing: create and update a page, write a comment and a label – but \
+                 only when the `write` switch is on for the site (default: off). When it is off, \
+                 the changing tools answer with the note and send no request to Confluence. When \
+                 updating, `version` is required: if it differs or the server answers 409, nothing \
+                 is overwritten. The field \"Nur diese Bereiche\" limits writing to certain spaces; \
+                 the key is read from the server. The user creates the {MEHRFACH_TITEL} \
+                 ({MEHRFACH_EINZAHL}s) in the quiver window under Tools → {TITEL}; every tool takes \
+                 `connection`, and with exactly one the name may be left out. If the list is \
+                 missing, the tools say so as plain text."
             ))
     }
 
@@ -1307,8 +1306,8 @@ mod tests {
             let eigenschaften = &werkzeug.input_schema["properties"];
             if name != "confluence_profile" {
                 assert!(
-                    eigenschaften.get("verbindung").is_some(),
-                    "{name} kennt kein `verbindung`: {eigenschaften:?}"
+                    eigenschaften.get("connection").is_some(),
+                    "{name} kennt kein `connection`: {eigenschaften:?}"
                 );
             }
             // Jedes Schema ist ein Objekt – sonst lehnen manche Clients die
@@ -1490,7 +1489,7 @@ mod tests {
         );
         let fehler = aufruf(&server, "confluence_status", json!({})).unwrap_err();
         assert!(
-            fehler.message.contains("QUIVER_ZUGAENGE"),
+            fehler.message.contains("QUIVER_ACCESS"),
             "{}",
             fehler.message
         );

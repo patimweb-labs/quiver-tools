@@ -27,9 +27,13 @@ pub fn graph_url() -> String {
     wert_oder(wert("M365_GRAPH_URL"), STANDARD_GRAPH)
 }
 
-/// `M365_ZEITZONE`, Standard [`STANDARD_ZEITZONE`].
+/// `M365_TIMEZONE`, Standard [`STANDARD_ZEITZONE`]. Der alte Name
+/// `M365_ZEITZONE` gilt weiter.
 pub fn zeitzone() -> String {
-    wert_oder(wert("M365_ZEITZONE"), STANDARD_ZEITZONE)
+    wert_oder(
+        quiver_tools_kern::umgebung::env_with_legacy("M365_TIMEZONE", "M365_ZEITZONE"),
+        STANDARD_ZEITZONE,
+    )
 }
 
 #[cfg(test)]
@@ -77,42 +81,42 @@ pub struct Bereich {
 pub const BEREICHE: &[Bereich] = &[
     Bereich {
         name: "mail",
-        variabale: "M365_SCHREIBEN_MAIL",
+        variabale: "M365_WRITE_MAIL",
         titel: "Mail senden erlauben",
     },
     Bereich {
-        name: "kalender",
-        variabale: "M365_SCHREIBEN_KALENDER",
+        name: "calendar",
+        variabale: "M365_WRITE_CALENDAR",
         titel: "Kalender ändern erlauben",
     },
     Bereich {
-        name: "dateien",
-        variabale: "M365_SCHREIBEN_DATEIEN",
+        name: "files",
+        variabale: "M365_WRITE_FILES",
         titel: "Dateien ändern erlauben",
     },
     Bereich {
         name: "teams",
-        variabale: "M365_SCHREIBEN_TEAMS",
+        variabale: "M365_WRITE_TEAMS",
         titel: "Teams schreiben erlauben",
     },
     Bereich {
         name: "planner",
-        variabale: "M365_SCHREIBEN_PLANNER",
+        variabale: "M365_WRITE_PLANNER",
         titel: "Planner und To Do ändern erlauben",
     },
     Bereich {
-        name: "kontakte",
-        variabale: "M365_SCHREIBEN_KONTAKTE",
+        name: "contacts",
+        variabale: "M365_WRITE_CONTACTS",
         titel: "Kontakte ändern erlauben",
     },
     Bereich {
         name: "onenote",
-        variabale: "M365_SCHREIBEN_ONENOTE",
+        variabale: "M365_WRITE_ONENOTE",
         titel: "OneNote ändern erlauben",
     },
     Bereich {
-        name: "allgemein",
-        variabale: "M365_SCHREIBEN",
+        name: "general",
+        variabale: "M365_WRITE",
         titel: "Schreiben erlauben",
     },
 ];
@@ -146,12 +150,15 @@ pub fn eintrag(befehl: Option<&str>) -> serde_json::Value {
             "standard": "organizations",
         }),
     ];
-    for bereich in BEREICHE
-        .iter()
-        .filter(|bereich| bereich.name != "allgemein")
-    {
-        let feld = format!("schreiben_{}", bereich.name);
-        umgebung.insert(bereich.variabale.into(), format!("${{{feld}}}").into());
+    for bereich in BEREICHE.iter().filter(|bereich| bereich.name != "general") {
+        // Die Namen im Eintrag bleiben die des Clients (`schreiben_mail`,
+        // `M365_SCHREIBEN_MAIL`): unter ihnen liegen Werte und Geheimnisse.
+        // Gelesen wird zuerst der neue Name (`schalter_mit` → `wert_mit_alt`).
+        let neu = format!("write_{}", bereich.name);
+        let feld = quiver_tools_kern::umgebung::eintrag_name(&neu);
+        let variable =
+            quiver_tools_kern::umgebung::alter_name(bereich.variabale).unwrap_or(bereich.variabale);
+        umgebung.insert(variable.into(), format!("${{{feld}}}").into());
         felder.push(serde_json::json!({
             "name": feld,
             "titel": bereich.titel,
@@ -189,13 +196,18 @@ pub fn schalter(name: &str) -> bool {
 }
 
 /// Wie [`schalter`], aus einer beliebigen Quelle (Tests).
+///
+/// Der englische Name gilt zuerst; den deutschen Namen eines älteren Clients
+/// liest [`quiver_tools_kern::umgebung::alter_name`].
 pub fn schalter_mit(name: &str, lesen: impl Fn(&str) -> Option<String>) -> bool {
+    let roh = quiver_tools_kern::umgebung::wert_mit_alt(&lesen, name);
     matches!(
-        lesen(name)
-            .map(|roh| roh.trim().to_string())
-            .filter(|roh| !roh.is_empty())
-            .map(|roh| roh.to_ascii_lowercase()),
-        Some(wert) if matches!(wert.as_str(), "an" | "ja" | "1" | "true" | "ein" | "on")
+        roh.map(|roh| roh.trim().to_ascii_lowercase()),
+        Some(wert)
+            if matches!(
+                wert.as_str(),
+                "an" | "ja" | "ein" | "yes" | "1" | "true" | "on"
+            )
     )
 }
 
@@ -215,19 +227,19 @@ pub fn bereich_fuer(werkzeug: &str) -> &'static str {
     if passt(&["mail_"]) {
         "mail"
     } else if passt(&["termin"]) {
-        "kalender"
+        "calendar"
     } else if passt(&["datei", "ordner_", "sharepoint_"]) {
-        "dateien"
+        "files"
     } else if passt(&["teams_"]) {
         "teams"
     } else if passt(&["planner_", "todo_"]) {
         "planner"
     } else if passt(&["kontakt", "personen_"]) {
-        "kontakte"
+        "contacts"
     } else if passt(&["onenote_"]) {
         "onenote"
     } else {
-        "allgemein"
+        "general"
     }
 }
 
@@ -243,7 +255,7 @@ pub fn schreiben_erlaubt(bereich: &str) -> bool {
 pub fn schreiben_erlaubt_mit(bereich: &str, lesen: impl Fn(&str) -> Option<String>) -> bool {
     let eintrag = bereich_als(bereich);
     schalter_mit(eintrag.variabale, &lesen)
-        || (eintrag.name != "allgemein" && schalter_mit("M365_SCHREIBEN", &lesen))
+        || (eintrag.name != "general" && schalter_mit("M365_WRITE", &lesen))
 }
 
 /// Wie [`bereich`], aber ohne den Platzhalter für unbekannte Namen.
@@ -322,21 +334,36 @@ mod schreibschutz_tests {
         assert!(!schreiben_erlaubt_mit("mail", aus(&[])));
         assert!(!schreiben_erlaubt_mit(
             "mail",
-            aus(&[("M365_SCHREIBEN_MAIL", "aus")])
+            aus(&[("M365_WRITE_MAIL", "aus")])
         ));
+        assert!(schreiben_erlaubt_mit(
+            "mail",
+            aus(&[("M365_WRITE_MAIL", "an")])
+        ));
+        assert!(schreiben_erlaubt_mit(
+            "mail",
+            aus(&[("M365_WRITE_MAIL", "yes")])
+        ));
+        // Der allgemeine Schalter gilt für alle Bereiche.
+        assert!(schreiben_erlaubt_mit("teams", aus(&[("M365_WRITE", "on")])));
+        // Ein Bereichsschalter gilt nicht für einen anderen.
+        assert!(!schreiben_erlaubt_mit(
+            "teams",
+            aus(&[("M365_WRITE_MAIL", "an")])
+        ));
+        // Die deutschen Namen eines älteren Clients gelten weiter.
         assert!(schreiben_erlaubt_mit(
             "mail",
             aus(&[("M365_SCHREIBEN_MAIL", "an")])
         ));
-        // Der allgemeine Schalter gilt für alle Bereiche.
         assert!(schreiben_erlaubt_mit(
             "teams",
             aus(&[("M365_SCHREIBEN", "an")])
         ));
-        // Ein Bereichsschalter gilt nicht für einen anderen.
+        // Bei beiden gewinnt der neue Name.
         assert!(!schreiben_erlaubt_mit(
-            "teams",
-            aus(&[("M365_SCHREIBEN_MAIL", "an")])
+            "mail",
+            aus(&[("M365_WRITE_MAIL", "aus"), ("M365_SCHREIBEN_MAIL", "an")])
         ));
     }
 
@@ -344,18 +371,18 @@ mod schreibschutz_tests {
     fn werkzeuge_werden_ihrem_bereich_zugeordnet() {
         assert_eq!(bereich_fuer("mail_senden"), "mail");
         assert_eq!(bereich_fuer("mail_loeschen"), "mail");
-        assert_eq!(bereich_fuer("termin_anlegen"), "kalender");
-        assert_eq!(bereich_fuer("termin_loeschen"), "kalender");
-        assert_eq!(bereich_fuer("datei_hochladen"), "dateien");
-        assert_eq!(bereich_fuer("sharepoint_listeneintrag_anlegen"), "dateien");
+        assert_eq!(bereich_fuer("termin_anlegen"), "calendar");
+        assert_eq!(bereich_fuer("termin_loeschen"), "calendar");
+        assert_eq!(bereich_fuer("datei_hochladen"), "files");
+        assert_eq!(bereich_fuer("sharepoint_listeneintrag_anlegen"), "files");
         assert_eq!(bereich_fuer("teams_kanal_senden"), "teams");
         assert_eq!(bereich_fuer("planner_aufgabe_anlegen"), "planner");
         assert_eq!(bereich_fuer("todo_aufgabe_erledigen"), "planner");
-        assert_eq!(bereich_fuer("kontakt_anlegen"), "kontakte");
+        assert_eq!(bereich_fuer("kontakt_anlegen"), "contacts");
         assert_eq!(bereich_fuer("onenote_seite_anlegen"), "onenote");
         // Unbekanntes gilt als allgemein – im Zweifel zu.
-        assert_eq!(bereich_fuer("irgendwas"), "allgemein");
-        assert!(!schreiben_erlaubt_mit("allgemein", aus(&[])));
+        assert_eq!(bereich_fuer("irgendwas"), "general");
+        assert!(!schreiben_erlaubt_mit("general", aus(&[])));
     }
 
     #[test]

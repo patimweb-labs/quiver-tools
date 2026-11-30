@@ -33,12 +33,12 @@ fn eintrag_mit(adresse: &str, name: &str, passwort: &str, schreiben: bool) -> Ei
     Eintrag {
         name: name.to_string(),
         werte: [
-            ("benutzer", BENUTZER),
+            ("user", BENUTZER),
             ("url", adresse),
-            ("mandant", "100"),
-            ("sprache", "DE"),
-            ("passwort", passwort),
-            ("schreiben", if schreiben { "an" } else { "aus" }),
+            ("client", "100"),
+            ("language", "DE"),
+            ("password", passwort),
+            ("write", if schreiben { "an" } else { "aus" }),
         ]
         .into_iter()
         .map(|(feld, wert)| (feld.to_string(), wert.to_string()))

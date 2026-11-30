@@ -204,7 +204,7 @@ pub fn nachricht(nachricht: &Nachricht, max_zeichen: usize) -> String {
     zeilen.push(text);
     if let Some(weg) = weggelassen {
         zeilen.push(format!(
-            "\n[… {weg} Zeichen gekürzt – email_read mit größerem max_zeichen lesen]"
+            "\n[… {weg} Zeichen gekürzt – email_read mit größerem max_chars lesen]"
         ));
     }
     zeilen.join("\n")

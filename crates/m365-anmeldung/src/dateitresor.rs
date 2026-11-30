@@ -12,18 +12,21 @@
 //!
 //! - **Mit Schlüssel vom Client** (so startet quiver das Tool): der Schlüssel
 //!   kommt über stdin (siehe `quiver_tools_kern::schluessel`), die Daten liegen
-//!   unter `<QUIVER_TOOL_DATA>/tresor/tresor.json`. Eine Schlüsseldatei
-//!   daneben gibt es **nicht**.
-//! - **Ohne Client** (Tool allein gestartet, Entwicklung): `tresor.schluessel`
-//!   mit 32 zufälligen Bytes (0600) neben `tresor.json`.
+//!   unter `<QUIVER_TOOL_DATA>/vault/vault.json`. Eine Schlüsseldatei daneben
+//!   gibt es **nicht**.
+//! - **Ohne Client** (Tool allein gestartet, Entwicklung): `vault.key` mit 32
+//!   zufälligen Bytes (0600) neben `vault.json`.
 //!
-//! In beiden Fällen ist `tresor.json` `{"version":1,"nonce":…,"daten":…}`: die
+//! In beiden Fällen ist `vault.json` `{"version":1,"nonce":…,"data":…}`: die
 //! Schlüssel/Wert-Liste als JSON, verschlüsselt mit XChaCha20-Poly1305 (0600).
+//! Die früheren Namen (`tresor/`, `tresor.json`, `tresor.schluessel`,
+//! `tresor.sperre`, Feld `daten`) gelten weiter und werden beim Start
+//! umbenannt; ein älteres `tresor.json` liest der Tresor auch unverändert.
 //!
 //! Was das schützt – und was nicht: Wer den Benutzer-Account hat, kann die
 //! Datei lesen; dagegen hilft nur ein Passwort beim Start. Die Verschlüsselung
 //! verhindert, dass beim versehentlichen Lesen der Datei (`cat`, `grep`, ein
-//! Agent, eine Sicherung nur von `tresor.json`) Klartext herauskommt.
+//! Agent, eine Sicherung nur von `vault.json`) Klartext herauskommt.
 //!
 //! Mehrere Prozesse dürfen gleichzeitig schreiben: jede Änderung liest die
 //! Datei unter einer Dateisperre neu, ändert einen Wert und ersetzt die Datei
@@ -41,9 +44,32 @@ use chacha20poly1305::{Key, XChaCha20Poly1305, XNonce};
 use quiver_tools_kern::schluessel::Schluessel;
 use rand::RngCore;
 
+/// Die Werte im Ordner (verschlüsselt).
+pub const DATEI: &str = "vault.json";
+/// Der bisherige Name derselben Datei.
+pub const DATEI_ALT: &str = "tresor.json";
+/// Die Sperre über alle Prozesse.
+pub const SPERRE: &str = "vault.lock";
+/// Der bisherige Name derselben Sperre.
+pub const SPERRE_ALT: &str = "tresor.sperre";
+/// Der Schlüssel neben den Werten (nur ohne Client).
+pub const SCHLUESSEL: &str = "vault.key";
+/// Der bisherige Name desselben Schlüssels.
+pub const SCHLUESSEL_ALT: &str = "tresor.schluessel";
+
+/// Der bisherige Ordnername neben dem neuen (`vault`).
+pub const ORDNER_ALT: &str = "tresor";
+
+/// Die Paare alt → neu, die beim Start im Ordner umbenannt werden.
+const ALT_NACH_NEU: &[(&str, &str)] = &[
+    (DATEI_ALT, DATEI),
+    (SCHLUESSEL_ALT, SCHLUESSEL),
+    (SPERRE_ALT, SPERRE),
+];
+
 /// Woher der Schlüssel kommt.
 enum Herkunft {
-    /// `tresor.schluessel` im Ordner (Tool allein gestartet).
+    /// `vault.key` im Ordner (Tool allein gestartet).
     Datei,
     /// Der Schlüssel vom Client (Vertrag „Schlüssel vom Client“).
     Client(Schluessel),
@@ -83,7 +109,10 @@ impl std::fmt::Debug for DateiTresor {
 struct Huelle {
     version: u32,
     nonce: String,
-    daten: String,
+    /// Der verschlüsselte Inhalt. Hieß bis 0.5 `daten`; beide Namen werden
+    /// gelesen, geschrieben wird `data`.
+    #[serde(alias = "daten")]
+    data: String,
 }
 
 impl DateiTresor {
@@ -124,6 +153,72 @@ impl DateiTresor {
         matches!(self.herkunft, Herkunft::Client(_))
     }
 
+    /// Den Ordner und die alten Dateinamen darin auf die englischen umbenennen
+    /// (beim Start).
+    ///
+    /// Scheitert das Umbenennen, wird nichts erzwungen: der Tresor liest und
+    /// schreibt weiter unter dem Namen, den [`DateiTresor::aktueller_ordner`]
+    /// als brauchbar findet, und der nächste Start versucht es erneut. Liegen
+    /// beide Namen vor, wird nur gewarnt. Gibt die Meldungen fürs Log zurück.
+    pub fn namens_umzug(&self) -> Vec<String> {
+        let mut meldungen = self.ordner_umzug();
+        let ordner = self.aktueller_ordner();
+        if ordner.is_dir() {
+            meldungen.extend(quiver_tools_kern::umzug::dateien_umbenennen(
+                &ordner,
+                ALT_NACH_NEU,
+            ));
+        }
+        meldungen
+    }
+
+    /// Den Ordner `tresor/` → `vault/` umbenennen, ohne je etwas zu erzwingen.
+    fn ordner_umzug(&self) -> Vec<String> {
+        let alt = self.ordner.with_file_name(ORDNER_ALT);
+        match quiver_tools_kern::umzug::ordner_umbenennen(&alt, &self.ordner) {
+            Ok(quiver_tools_kern::umzug::Umzug::Nichts) => Vec::new(),
+            Ok(quiver_tools_kern::umzug::Umzug::Umbenannt) => {
+                vec![format!(
+                    "{} heißt jetzt {}.",
+                    alt.display(),
+                    self.ordner.display()
+                )]
+            }
+            Ok(quiver_tools_kern::umzug::Umzug::Beide) => vec![format!(
+                "{} und {} liegen beide vor; es bleibt bei dem, was der Auflöser liefert.",
+                alt.display(),
+                self.ordner.display()
+            )],
+            Err(fehler) => vec![format!(
+                "{} ließ sich nicht in {} umbenennen: {fehler}",
+                alt.display(),
+                self.ordner.display()
+            )],
+        }
+    }
+
+    /// Der Ordner, mit dem gerade gearbeitet wird: `vault/`, wenn dort eine
+    /// nicht leere Tresor-Datei liegt, sonst `tresor/`, wenn dort eine liegt.
+    /// Eine Sperrdatei allein macht einen Ordner nicht brauchbar.
+    fn aktueller_ordner(&self) -> PathBuf {
+        let alt = self.ordner.with_file_name(ORDNER_ALT);
+        quiver_tools_kern::umzug::tresor(&alt, &self.ordner)
+    }
+
+    /// Der Pfad einer umbenannten Datei im aktuellen Ordner – auch wenn es sie
+    /// noch nicht gibt (dann der neue Name).
+    fn datei_pfad(&self, neu: &str, alt: &str) -> PathBuf {
+        let ordner = self.aktueller_ordner();
+        quiver_tools_kern::umzug::pfad(&ordner.join(alt), &ordner.join(neu))
+    }
+
+    /// Der Pfad einer Datei im Ordner: der brauchbare Name – `None`, wenn
+    /// keiner von beiden vorliegt.
+    fn pfad(&self, neu: &str, alt: &str) -> Option<PathBuf> {
+        let pfad = self.datei_pfad(neu, alt);
+        pfad.exists().then_some(pfad)
+    }
+
     pub fn lesen(&self, schluessel: &str) -> anyhow::Result<Option<String>> {
         let _sperre = self.sperren()?;
         Ok(self.laden()?.get(schluessel).cloned())
@@ -153,11 +248,11 @@ impl DateiTresor {
     /// warnt und arbeitet mit einem leeren neuen Tresor weiter.
     pub fn umzug_aus(&self, alt: &Path) -> Result<bool, String> {
         // Am neuen Ort liegt schon etwas: nichts anfassen.
-        if self.ordner.join("tresor.json").exists() {
+        if self.pfad(DATEI, DATEI_ALT).is_some() {
             return Ok(false);
         }
         // Am alten Ort gibt es nichts umzuziehen.
-        if !alt.join("tresor.json").exists() {
+        if !alt.join(DATEI_ALT).exists() && !alt.join(DATEI).exists() {
             return Ok(false);
         }
         if alt == self.ordner {
@@ -190,8 +285,16 @@ impl DateiTresor {
             }
         }
 
-        // Erst jetzt: alt weg (Schlüssel, Werte, Sperre, Ordner).
-        for name in ["tresor.json", "tresor.schluessel", "tresor.sperre"] {
+        // Erst jetzt: alt weg (Schlüssel, Werte, Sperre, Ordner) – unter dem
+        // alten und dem neuen Namen.
+        for name in [
+            DATEI_ALT,
+            DATEI,
+            SCHLUESSEL_ALT,
+            SCHLUESSEL,
+            SPERRE_ALT,
+            SPERRE,
+        ] {
             let _ = fs::remove_file(alt.join(name));
         }
         let _ = fs::remove_dir(alt);
@@ -206,19 +309,20 @@ impl DateiTresor {
         if let Herkunft::Unlesbar(grund) = &self.herkunft {
             return Err(anyhow::anyhow!("{grund}"));
         }
-        fs::create_dir_all(&self.ordner)?;
-        rechte(&self.ordner, 0o700);
+        let ordner = self.aktueller_ordner();
+        fs::create_dir_all(&ordner)?;
+        rechte(&ordner, 0o700);
         Ok(())
     }
 
-    /// Eine Sperre über alle Prozesse (`tresor.sperre`), solange der Wert lebt.
+    /// Eine Sperre über alle Prozesse (`vault.lock`), solange der Wert lebt.
     fn sperren(&self) -> anyhow::Result<File> {
         self.ordner_anlegen()?;
         let datei = OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.ordner.join("tresor.sperre"))?;
+            .open(self.datei_pfad(SPERRE, SPERRE_ALT))?;
         datei.lock()?;
         Ok(datei)
     }
@@ -233,7 +337,7 @@ impl DateiTresor {
     }
 
     fn schluessel_aus_datei(&self) -> anyhow::Result<[u8; 32]> {
-        let pfad = self.ordner.join("tresor.schluessel");
+        let pfad = self.datei_pfad(SCHLUESSEL, SCHLUESSEL_ALT);
         match fs::read(&pfad) {
             Ok(bytes) => bytes
                 .try_into()
@@ -243,11 +347,11 @@ impl DateiTresor {
                 // einem neuen Schlüssel überschrieben: die Werte wären sonst
                 // endgültig verloren, ohne dass es jemand merkt (Härtung
                 // Paket 4, wie mcp-quiver). Beide Dateien bleiben unberührt.
-                if self.ordner.join("tresor.json").exists() {
+                if self.pfad(DATEI, DATEI_ALT).is_some() {
                     return Err(anyhow::anyhow!(
                         "Der Schlüssel des Tresors fehlt ({}). Die Tresor-Datei bleibt unberührt \
                          – bitte im quiver-Fenster unter Tools den Eintrag erneut anmelden oder \
-                         die Datei tresor.schluessel aus einer Sicherung zurückspielen.",
+                         die Datei {SCHLUESSEL} aus einer Sicherung zurückspielen.",
                         pfad.display()
                     ));
                 }
@@ -261,7 +365,9 @@ impl DateiTresor {
     }
 
     fn laden(&self) -> anyhow::Result<BTreeMap<String, String>> {
-        let pfad = self.ordner.join("tresor.json");
+        let Some(pfad) = self.pfad(DATEI, DATEI_ALT) else {
+            return Ok(BTreeMap::new());
+        };
         let text = match fs::read_to_string(&pfad) {
             Ok(text) => text,
             Err(fehler) if fehler.kind() == std::io::ErrorKind::NotFound => {
@@ -277,7 +383,7 @@ impl DateiTresor {
             .filter(|nonce| nonce.len() == 24)
             .ok_or_else(|| anyhow::anyhow!("{} ist beschädigt", pfad.display()))?;
         let daten = B64
-            .decode(&huelle.daten)
+            .decode(&huelle.data)
             .map_err(|_| anyhow::anyhow!("{} ist beschädigt", pfad.display()))?;
         let schluessel = self.schluessel()?;
         let entschluesselt = XChaCha20Poly1305::new(Key::from_slice(&schluessel))
@@ -294,7 +400,7 @@ impl DateiTresor {
                     return Ok(BTreeMap::new());
                 }
                 return Err(anyhow::anyhow!(
-                    "{} lässt sich nicht entschlüsseln (passt tresor.schluessel?)",
+                    "{} lässt sich nicht entschlüsseln (passt {SCHLUESSEL}?)",
                     pfad.display()
                 ));
             }
@@ -303,11 +409,11 @@ impl DateiTresor {
             .map_err(|_| anyhow::anyhow!("{} ist beschädigt", pfad.display()))
     }
 
-    /// Eine nicht entschlüsselbare Datei umbenennen (`tresor.json.unlesbar-<UTC>`)
-    /// und warnen. Nie löschen, nie abstürzen.
+    /// Eine nicht entschlüsselbare Datei umbenennen
+    /// (`vault.json.unlesbar-<UTC>`) und warnen. Nie löschen, nie abstürzen.
     fn beiseitelegen(&self, pfad: &Path) {
         let ziel = pfad.with_file_name(format!(
-            "tresor.json.unlesbar-{}",
+            "{DATEI}.unlesbar-{}",
             jiff::Timestamp::now().strftime("%Y%m%dT%H%M%SZ")
         ));
         match fs::rename(pfad, &ziel) {
@@ -335,10 +441,10 @@ impl DateiTresor {
         let huelle = Huelle {
             version: 1,
             nonce: B64.encode(nonce),
-            daten: B64.encode(daten),
+            data: B64.encode(daten),
         };
         schreiben_atomar(
-            &self.ordner.join("tresor.json"),
+            &self.datei_pfad(DATEI, DATEI_ALT),
             serde_json::to_string(&huelle)?.as_bytes(),
         )
     }
@@ -399,7 +505,7 @@ mod tests {
         let zweiter = DateiTresor::im_ordner(ordner.path().join("t"));
         assert_eq!(zweiter.lesen("b").unwrap().as_deref(), Some("zwei"));
 
-        let roh = fs::read_to_string(ordner.path().join("t/tresor.json")).unwrap();
+        let roh = fs::read_to_string(ordner.path().join("t").join(DATEI)).unwrap();
         assert!(!roh.contains("streng-geheim"), "Klartext in der Datei");
         assert!(!roh.contains("\"a\""), "Schlüsselnamen im Klartext");
 
@@ -415,11 +521,7 @@ mod tests {
         let ordner = tempfile::tempdir().unwrap();
         let tresor = DateiTresor::im_ordner(ordner.path().join("t"));
         tresor.schreiben("a", "x").unwrap();
-        for (datei, soll) in [
-            ("", 0o700),
-            ("tresor.json", 0o600),
-            ("tresor.schluessel", 0o600),
-        ] {
+        for (datei, soll) in [("", 0o700), (DATEI, 0o600), (SCHLUESSEL, 0o600)] {
             let modus = fs::metadata(ordner.path().join("t").join(datei))
                 .unwrap()
                 .permissions()
@@ -436,9 +538,9 @@ mod tests {
         tresor.schreiben("a", GEHEIM).unwrap();
 
         // Der Schlüssel verschwindet (Sicherung zurückgespielt, Platte getauscht).
-        let schluessel = ordner.path().join("tresor.schluessel");
+        let schluessel = ordner.path().join(SCHLUESSEL);
         fs::remove_file(&schluessel).unwrap();
-        let daten = fs::read(ordner.path().join("tresor.json")).unwrap();
+        let daten = fs::read(ordner.path().join(DATEI)).unwrap();
 
         let fehler = tresor.lesen("a").unwrap_err().to_string();
         assert!(fehler.contains("Schlüssel"), "{fehler}");
@@ -448,7 +550,7 @@ mod tests {
 
         // Nie ein neuer Schlüssel, nie eine geänderte Datei.
         assert!(!schluessel.exists(), "es wurde ein neuer Schlüssel erzeugt");
-        assert_eq!(fs::read(ordner.path().join("tresor.json")).unwrap(), daten);
+        assert_eq!(fs::read(ordner.path().join(DATEI)).unwrap(), daten);
     }
 
     #[test]
@@ -456,7 +558,7 @@ mod tests {
         let ordner = tempfile::tempdir().unwrap();
         let tresor = DateiTresor::im_ordner(ordner.path());
         tresor.schreiben("a", GEHEIM).unwrap();
-        fs::write(ordner.path().join("tresor.schluessel"), [7u8; 32]).unwrap();
+        fs::write(ordner.path().join(SCHLUESSEL), [7u8; 32]).unwrap();
         let fehler = tresor.lesen("a").unwrap_err().to_string();
         assert!(fehler.contains("entschlüsseln"), "{fehler}");
         assert!(!fehler.contains("streng-geheim"));
@@ -508,10 +610,10 @@ mod tests {
         assert_eq!(zweiter.lesen("a").unwrap().as_deref(), Some(GEHEIM));
 
         assert!(
-            !ordner.path().join("t/tresor.schluessel").exists(),
+            !ordner.path().join("t").join(SCHLUESSEL).exists(),
             "mit dem Schlüssel vom Client entsteht keine Schlüsseldatei"
         );
-        let roh = fs::read_to_string(ordner.path().join("t/tresor.json")).unwrap();
+        let roh = fs::read_to_string(ordner.path().join("t").join(DATEI)).unwrap();
         assert!(!roh.contains("streng-geheim"), "Klartext in der Datei");
     }
 
@@ -522,7 +624,7 @@ mod tests {
         DateiTresor::mit_client_schluessel(&ordner, client_schluessel())
             .schreiben("a", GEHEIM)
             .unwrap();
-        let vorher = fs::read(ordner.join("tresor.json")).unwrap();
+        let vorher = fs::read(ordner.join(DATEI)).unwrap();
 
         let fremd = Schluessel::aus_hex(&"cd".repeat(32)).unwrap();
         let tresor = DateiTresor::mit_client_schluessel(&ordner, fremd);
@@ -533,7 +635,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|eintrag| eintrag.file_name().to_string_lossy().to_string())
-            .filter(|name| name.starts_with("tresor.json.unlesbar-"))
+            .filter(|name| name.starts_with(&format!("{DATEI}.unlesbar-")))
             .collect();
         assert_eq!(
             beiseite.len(),
@@ -546,7 +648,7 @@ mod tests {
             "die beiseitegelegte Datei ist unverändert"
         );
         assert!(
-            !ordner.join("tresor.json").exists(),
+            !ordner.join(DATEI).exists(),
             "die alte Datei wurde nicht gelöscht, sondern umbenannt"
         );
     }
@@ -568,18 +670,18 @@ mod tests {
         let alter = DateiTresor::im_ordner(&alt);
         alter.schreiben("a", GEHEIM).unwrap();
         alter.schreiben("b", "zwei").unwrap();
-        assert!(alt.join("tresor.schluessel").exists());
+        assert!(alt.join(SCHLUESSEL).exists());
 
         let neu =
-            DateiTresor::mit_client_schluessel(temp.path().join("neu/tresor"), client_schluessel());
+            DateiTresor::mit_client_schluessel(temp.path().join("neu/vault"), client_schluessel());
         assert!(neu.umzug_aus(&alt).unwrap(), "der Umzug hat stattgefunden");
 
         assert_eq!(neu.lesen("a").unwrap().as_deref(), Some(GEHEIM));
         assert_eq!(neu.lesen("b").unwrap().as_deref(), Some("zwei"));
-        assert!(!alt.join("tresor.json").exists(), "der alte Tresor ist weg");
-        assert!(!alt.join("tresor.schluessel").exists());
+        assert!(!alt.join(DATEI).exists(), "der alte Tresor ist weg");
+        assert!(!alt.join(SCHLUESSEL).exists());
         assert!(!alt.exists(), "der alte Ordner ist weg");
-        assert!(!neu.ordner().join("tresor.schluessel").exists());
+        assert!(!neu.ordner().join(SCHLUESSEL).exists());
     }
 
     #[test]
@@ -588,11 +690,11 @@ mod tests {
         let alt = temp.path().join("alt/tresor");
         DateiTresor::im_ordner(&alt).schreiben("a", GEHEIM).unwrap();
         // Der Schlüssel des alten Tresors fehlt.
-        fs::remove_file(alt.join("tresor.schluessel")).unwrap();
-        let daten = fs::read(alt.join("tresor.json")).unwrap();
+        fs::remove_file(alt.join(SCHLUESSEL)).unwrap();
+        let daten = fs::read(alt.join(DATEI)).unwrap();
 
         let neu =
-            DateiTresor::mit_client_schluessel(temp.path().join("neu/tresor"), client_schluessel());
+            DateiTresor::mit_client_schluessel(temp.path().join("neu/vault"), client_schluessel());
         let fehler = neu.umzug_aus(&alt).unwrap_err();
         assert!(
             fehler.contains("nicht lesen") || fehler.contains("Schlüssel"),
@@ -601,8 +703,64 @@ mod tests {
         assert!(!fehler.contains(GEHEIM));
 
         // Alt bleibt unangetastet, neu bleibt leer.
-        assert_eq!(fs::read(alt.join("tresor.json")).unwrap(), daten);
+        assert_eq!(fs::read(alt.join(DATEI)).unwrap(), daten);
         assert_eq!(neu.lesen("a").unwrap(), None);
+    }
+
+    #[test]
+    fn deutsche_dateinamen_werden_beim_start_umbenannt() {
+        let ordner = tempfile::tempdir().unwrap();
+        let alt = DateiTresor::im_ordner(ordner.path());
+        alt.schreiben("a", GEHEIM).unwrap();
+        // Zurück auf die deutschen Namen: so liegt eine Installation aus 0.4.0.
+        fs::rename(ordner.path().join(DATEI), ordner.path().join(DATEI_ALT)).unwrap();
+        fs::rename(
+            ordner.path().join(SCHLUESSEL),
+            ordner.path().join(SCHLUESSEL_ALT),
+        )
+        .unwrap();
+
+        let tresor = DateiTresor::im_ordner(ordner.path());
+        let meldungen = tresor.namens_umzug();
+        assert_eq!(meldungen.len(), 2, "{meldungen:?}");
+        assert!(ordner.path().join(DATEI).exists());
+        assert!(ordner.path().join(SCHLUESSEL).exists());
+        assert!(!ordner.path().join(DATEI_ALT).exists());
+        // Und der Tresor liest die Werte weiter.
+        assert_eq!(tresor.lesen("a").unwrap().as_deref(), Some(GEHEIM));
+    }
+
+    /// Beides liegt vor: nichts wird beiseitegelegt, der neue (brauchbare)
+    /// Name gilt. Das Alte bleibt unter seinem Namen liegen – lieber eine
+    /// überflüssige Datei als ein unzugängliches Geheimnis.
+    #[test]
+    fn liegen_beide_namen_vor_gewinnt_der_neue_und_nichts_wird_beiseitegelegt() {
+        let ordner = tempfile::tempdir().unwrap();
+        let tresor = DateiTresor::im_ordner(ordner.path());
+        tresor.schreiben("a", "neu").unwrap();
+        fs::write(ordner.path().join(DATEI_ALT), b"alt").unwrap();
+
+        let meldungen = tresor.namens_umzug();
+        assert_eq!(meldungen.len(), 1, "{meldungen:?}");
+        assert_eq!(tresor.lesen("a").unwrap().as_deref(), Some("neu"));
+        assert_eq!(fs::read(ordner.path().join(DATEI_ALT)).unwrap(), b"alt");
+        assert!(
+            fs::read_dir(ordner.path())
+                .unwrap()
+                .flatten()
+                .all(|eintrag| !eintrag.file_name().to_string_lossy().contains(".old-")),
+            "es wurde etwas beiseitegelegt"
+        );
+    }
+
+    #[test]
+    fn ein_alter_tresor_ohne_neuen_namen_wird_trotzdem_gelesen() {
+        let ordner = tempfile::tempdir().unwrap();
+        let tresor = DateiTresor::im_ordner(ordner.path());
+        tresor.schreiben("a", GEHEIM).unwrap();
+        // Nur die Werte umbenennen: die Datei liegt unter dem alten Namen.
+        fs::rename(ordner.path().join(DATEI), ordner.path().join(DATEI_ALT)).unwrap();
+        assert_eq!(tresor.lesen("a").unwrap().as_deref(), Some(GEHEIM));
     }
 
     #[test]
@@ -612,10 +770,134 @@ mod tests {
         DateiTresor::im_ordner(&alt).schreiben("a", "alt").unwrap();
 
         let neu =
-            DateiTresor::mit_client_schluessel(temp.path().join("neu/tresor"), client_schluessel());
+            DateiTresor::mit_client_schluessel(temp.path().join("neu/vault"), client_schluessel());
         neu.schreiben("a", "neu").unwrap();
         assert!(!neu.umzug_aus(&alt).unwrap(), "nichts umgezogen");
         assert_eq!(neu.lesen("a").unwrap().as_deref(), Some("neu"));
-        assert!(alt.join("tresor.json").exists(), "der alte bleibt liegen");
+        assert!(alt.join(DATEI).exists(), "der alte bleibt liegen");
+    }
+    /// Der neue Ordner ist da, aber leer (etwa nach einem gescheiterten
+    /// Umzug): der volle alte gilt, und nichts wird beiseitegelegt.
+    #[test]
+    fn ein_leerer_neuer_tresor_laesst_den_alten_gelten_und_legt_ihn_nicht_beiseite() {
+        let temp = tempfile::tempdir().unwrap();
+        let alt_ordner = temp.path().join("tresor");
+        let alter = DateiTresor::mit_client_schluessel(&alt_ordner, client_schluessel());
+        alter.schreiben("a", GEHEIM).unwrap();
+
+        let neu_ordner = temp.path().join("vault");
+        fs::create_dir_all(&neu_ordner).unwrap();
+        // Eine Sperrdatei allein ist kein Tresor.
+        fs::write(neu_ordner.join(SPERRE), b"").unwrap();
+
+        let tresor = DateiTresor::mit_client_schluessel(&neu_ordner, client_schluessel());
+        let meldungen = tresor.namens_umzug();
+        assert!(
+            meldungen.iter().any(|meldung| meldung.contains("beide")),
+            "{meldungen:?}"
+        );
+        assert_eq!(tresor.lesen("a").unwrap().as_deref(), Some(GEHEIM));
+        tresor.schreiben("b", "zwei").unwrap();
+        assert_eq!(tresor.lesen("b").unwrap().as_deref(), Some("zwei"));
+
+        assert!(
+            alt_ordner.join(DATEI).exists(),
+            "der alte Tresor ist angetastet"
+        );
+        assert!(
+            !neu_ordner.join(DATEI).exists(),
+            "im leeren neuen Ordner wurde ein Tresor angelegt"
+        );
+        assert!(
+            fs::read_dir(temp.path())
+                .unwrap()
+                .flatten()
+                .all(|eintrag| !eintrag.file_name().to_string_lossy().contains(".old-")),
+            "es wurde etwas beiseitegelegt"
+        );
+    }
+
+    /// Der Ordner ist schon umbenannt, die Datei darin noch nicht: der Tresor
+    /// liest sie trotzdem, und der nächste Start benennt sie um.
+    #[test]
+    fn ein_halber_umzug_ordner_neu_datei_alt_wird_weiter_gelesen() {
+        let temp = tempfile::tempdir().unwrap();
+        let ordner = temp.path().join("vault");
+        DateiTresor::mit_client_schluessel(&ordner, client_schluessel())
+            .schreiben("a", GEHEIM)
+            .unwrap();
+        fs::rename(ordner.join(DATEI), ordner.join(DATEI_ALT)).unwrap();
+
+        let tresor = DateiTresor::mit_client_schluessel(&ordner, client_schluessel());
+        assert_eq!(
+            tresor.lesen("a").unwrap().as_deref(),
+            Some(GEHEIM),
+            "die alte Datei im neuen Ordner wird nicht gelesen"
+        );
+
+        let meldungen = tresor.namens_umzug();
+        assert!(
+            meldungen.iter().any(|meldung| meldung.contains(DATEI_ALT)),
+            "{meldungen:?}"
+        );
+        assert!(ordner.join(DATEI).exists());
+        assert!(!ordner.join(DATEI_ALT).exists());
+        assert_eq!(tresor.lesen("a").unwrap().as_deref(), Some(GEHEIM));
+    }
+
+    /// Ein gescheitertes Umbenennen (`rename` scheitert, etwa weil ein
+    /// Virenscanner die Datei hält) darf keinen leeren neuen Tresor anlegen:
+    /// der alte bleibt les- und schreibbar, der nächste Start holt den Umzug
+    /// nach.
+    #[cfg(unix)]
+    #[test]
+    fn ein_gescheiterter_umzug_bleibt_lesbar_und_wird_beim_naechsten_start_nachgeholt() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().unwrap();
+        let daten = temp.path().join("daten");
+        let alt = daten.join("tresor");
+        DateiTresor::mit_client_schluessel(&alt, client_schluessel())
+            .schreiben("a", GEHEIM)
+            .unwrap();
+
+        // Der Elternordner ist schreibgeschützt: `tresor` → `vault` scheitert.
+        let rechte = fs::metadata(&daten).unwrap().permissions();
+        fs::set_permissions(&daten, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let neu = DateiTresor::mit_client_schluessel(daten.join("vault"), client_schluessel());
+        let meldungen = neu.namens_umzug();
+        assert!(
+            meldungen
+                .iter()
+                .any(|meldung| meldung.contains("umbenennen")),
+            "{meldungen:?}"
+        );
+        assert_eq!(
+            neu.lesen("a").unwrap().as_deref(),
+            Some(GEHEIM),
+            "der Tresor ist nach dem gescheiterten Umzug nicht lesbar"
+        );
+        neu.schreiben("b", "zwei").unwrap();
+        assert!(
+            !daten.join("vault").exists(),
+            "es entstand ein leerer neuer Tresor"
+        );
+
+        fs::set_permissions(&daten, rechte).unwrap();
+
+        // Nächster Start: derselbe Umzug gelingt jetzt.
+        let nochmal = DateiTresor::mit_client_schluessel(daten.join("vault"), client_schluessel());
+        let meldungen = nochmal.namens_umzug();
+        assert!(
+            meldungen
+                .iter()
+                .any(|meldung| meldung.contains("heißt jetzt")),
+            "{meldungen:?}"
+        );
+        assert!(daten.join("vault").join(DATEI).exists());
+        assert!(!daten.join("tresor").exists());
+        assert_eq!(nochmal.lesen("a").unwrap().as_deref(), Some(GEHEIM));
+        assert_eq!(nochmal.lesen("b").unwrap().as_deref(), Some("zwei"));
     }
 }

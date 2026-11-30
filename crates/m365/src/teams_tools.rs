@@ -389,7 +389,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Was liegen geblieben ist: ungelesene Chats und Erwähnungen.
     #[tool(
-        description = "Teams-Eingang: Chats mit ungelesenen Nachrichten und Erwähnungen des Users. Für „was habe ich verpasst“.",
+        description = "Teams inbox: chats with unread messages and mentions of the user. For \"what did I miss\".",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_eingang(
@@ -401,7 +401,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Alle Teams, in denen der User Mitglied ist.
     #[tool(
-        description = "Teams auflisten, in denen der User Mitglied ist (Id und Name).",
+        description = "List the teams the user is a member of (id and name).",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_liste(&self) -> Result<String, ErrorData> {
@@ -410,7 +410,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Die Kanäle eines Teams.
     #[tool(
-        description = "Kanäle eines Teams auflisten (Id und Name).",
+        description = "List the channels of a team (id and name).",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_kanaele(
@@ -422,7 +422,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Beiträge eines Kanals, je Beitrag die Anzahl der Antworten.
     #[tool(
-        description = "Beiträge eines Teams-Kanals lesen (neueste zuerst), je Beitrag die Anzahl der Antworten.",
+        description = "Read the posts of a Teams channel (newest first), with the number of replies per post.",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_kanal_lesen(
@@ -434,7 +434,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Ein Beitrag und alle Antworten.
     #[tool(
-        description = "Einen Kanalbeitrag mit allen Antworten lesen.",
+        description = "Read one channel post with all replies.",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_thread_lesen(
@@ -446,7 +446,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Chats mit Mitgliedern und Vorschau.
     #[tool(
-        description = "Die Chats des Users: Thema, Art, Mitglieder, Vorschau der letzten Nachricht.",
+        description = "The user's chats: topic, kind, members, preview of the last message.",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_chats(
@@ -458,7 +458,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Nachrichten eines Chats.
     #[tool(
-        description = "Die Nachrichten eines Chats lesen (neueste zuerst).",
+        description = "Read the messages of a chat (newest first).",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_chat_lesen(
@@ -470,7 +470,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Teams-Nachrichten durchsuchen.
     #[tool(
-        description = "Teams-Nachrichten durchsuchen (Chats und Kanäle, Microsoft Search).",
+        description = "Search Teams messages (chats and channels, Microsoft Search).",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_suchen(
@@ -482,7 +482,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Mitglieder eines Teams oder Kanals.
     #[tool(
-        description = "Mitglieder eines Teams oder – mit `kanal` – eines Kanals auflisten.",
+        description = "List the members of a team or – with `channel` – of a channel.",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_mitglieder(
@@ -494,7 +494,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Personen im Tenant finden.
     #[tool(
-        description = "Personen im Tenant über Name, E-Mail oder UPN finden (für Chats und Erwähnungen).",
+        description = "Find people in the tenant by name, email or UPN (for chats and mentions).",
         annotations(read_only_hint = true)
     )]
     pub async fn teams_person_finden(
@@ -508,7 +508,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Beitrag in einen Kanal schreiben.
     #[tool(
-        description = "Einen Beitrag in einen Teams-Kanal schreiben. Erscheint als Nachricht des Users.",
+        description = "Post to a Teams channel. Appears as a message from the user.",
         annotations(destructive_hint = true)
     )]
     pub async fn teams_kanal_senden(
@@ -520,7 +520,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Auf einen Kanalbeitrag antworten.
     #[tool(
-        description = "Auf einen Kanalbeitrag antworten (im selben Thread). Erscheint als Nachricht des Users.",
+        description = "Reply to a channel post (in the same thread). Appears as a message from the user.",
         annotations(destructive_hint = true)
     )]
     pub async fn teams_kanal_antworten(
@@ -532,7 +532,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine Chat-Nachricht senden.
     #[tool(
-        description = "Eine Nachricht in einen Chat senden. Erscheint als Nachricht des Users.",
+        description = "Send a message into a chat. Appears as a message from the user.",
         annotations(destructive_hint = true)
     )]
     pub async fn teams_chat_senden(
@@ -544,7 +544,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Chat anlegen.
     #[tool(
-        description = "Einen 1:1- oder Gruppenchat anlegen, optional mit erster Nachricht.",
+        description = "Create a 1:1 or group chat, optionally with a first message.",
         annotations(destructive_hint = true)
     )]
     pub async fn teams_chat_anlegen(
@@ -556,7 +556,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Auf eine Nachricht reagieren.
     #[tool(
-        description = "Auf eine Teams-Nachricht reagieren – oder die Reaktion wieder entfernen.",
+        description = "React to a Teams message – or remove the reaction again.",
         annotations(destructive_hint = true)
     )]
     pub async fn teams_reagieren(
@@ -568,7 +568,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Chat als gelesen (oder ungelesen) markieren.
     #[tool(
-        description = "Einen Chat als gelesen – oder wieder ungelesen – markieren (Lesemarke des Users).",
+        description = "Mark a chat as read – or unread again (the user's read marker).",
         annotations(read_only_hint = false, destructive_hint = false)
     )]
     pub async fn teams_als_gelesen(
@@ -580,7 +580,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Eine eigene Nachricht löschen (softDelete, wiederherstellbar).
     #[tool(
-        description = "Eine eigene Teams-Nachricht löschen (softDelete – wiederherstellbar, fremde Nachrichten lehnt Graph ab). Verändert den Chat bzw. Kanal.",
+        description = "Delete one of your own Teams messages (softDelete – recoverable; Graph refuses other people's messages). Changes the chat or channel.",
         annotations(destructive_hint = true)
     )]
     pub async fn teams_nachricht_loeschen(
@@ -943,10 +943,10 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             let (vorschau_text, _) = text_kuerzen(&text, VORSCHAU_ZEICHEN);
             ungelesen.push(json!({
                 "chat": chat.id,
-                "thema": chat_titel(chat, ich_name.as_deref()),
-                "von": absender,
-                "zeit": neu.and_then(|zeit| self.zeitzone.zeitpunkt(zeit, None)),
-                "vorschau": vorschau_text,
+                "topic": chat_titel(chat, ich_name.as_deref()),
+                "from": absender,
+                "time": neu.and_then(|zeit| self.zeitzone.zeitpunkt(zeit, None)),
+                "preview": vorschau_text,
             }));
         }
 
@@ -987,9 +987,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         }
 
         als_json(&json!({
-            "tage": tage,
+            "days": tage,
             "chats": ungelesen,
-            "erwaehnungen": erwaehnungen,
+            "mentions": erwaehnungen,
         }))
         .map_err(ToolFehler::from)
     }
@@ -1007,7 +1007,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                 json!({
                     "id": team.id,
                     "name": team.display_name,
-                    "beschreibung": team.description,
+                    "description": team.description,
                 })
             })
             .collect();
@@ -1028,8 +1028,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                 json!({
                     "id": kanal.id,
                     "name": kanal.display_name,
-                    "beschreibung": kanal.description,
-                    "art": kanal.membership_type,
+                    "description": kanal.description,
+                    "kind": kanal.membership_type,
                 })
             })
             .collect();
@@ -1094,8 +1094,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .collect();
 
         als_json(&json!({
-            "beitrag": nachricht_json(&beitrag, &self.zeitzone, max_zeichen),
-            "antworten": antworten,
+            "post": nachricht_json(&beitrag, &self.zeitzone, max_zeichen),
+            "replies": antworten,
         }))
         .map_err(ToolFehler::from)
     }
@@ -1115,18 +1115,18 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                 let (vorschau_text, _) = text_kuerzen(&text, VORSCHAU_ZEICHEN);
                 json!({
                     "id": chat.id,
-                    "thema": chat.topic,
-                    "art": chat.chat_type,
-                    "mitglieder": chat
+                    "topic": chat.topic,
+                    "kind": chat.chat_type,
+                    "members": chat
                         .members
                         .as_deref()
                         .unwrap_or_default()
                         .iter()
                         .filter_map(|mitglied| mitglied.display_name.clone())
                         .collect::<Vec<String>>(),
-                    "vorschau": vorschau_text,
-                    "von": vorschau.and_then(vorschau_absender),
-                    "zeit": vorschau
+                    "preview": vorschau_text,
+                    "from": vorschau.and_then(vorschau_absender),
+                    "time": vorschau
                         .and_then(|vorschau| vorschau.created_date_time.as_deref())
                         .and_then(|zeit| self.zeitzone.zeitpunkt(zeit, None)),
                 })
@@ -1199,7 +1199,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await
             .map_err(mitglieder_fehler)?;
         let liste: Vec<Value> = mitglieder.iter().map(mitglied_json).collect();
-        als_json(&json!({"wo": wo, "mitglieder": liste})).map_err(ToolFehler::from)
+        als_json(&json!({"where": wo, "members": liste})).map_err(ToolFehler::from)
     }
 
     async fn teams_person_finden_lauf(
@@ -1219,7 +1219,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                     "id": person.id,
                     "name": person.name,
                     "mail": person.mail,
-                    "benutzer": person.upn,
+                    "user": person.upn,
                 })
             })
             .collect();
@@ -1353,9 +1353,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
         let chat: Chat = self.graph.post("/chats", &body).await?;
         let mut antwort = json!({
             "id": chat.id,
-            "art": art,
-            "thema": chat.topic,
-            "teilnehmer": personen.iter().map(|person| person.name.clone()).collect::<Vec<String>>(),
+            "kind": art,
+            "topic": chat.topic,
+            "participants": personen.iter().map(|person| person.name.clone()).collect::<Vec<String>>(),
         });
 
         if let Some(nachricht) = anfrage
@@ -1369,7 +1369,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
                 .graph
                 .post(&format!("/chats/{}/messages", chat.id), &body)
                 .await?;
-            antwort["nachricht"] = json!(neu.id);
+            antwort["message"] = json!(neu.id);
         }
 
         als_json(&antwort).map_err(ToolFehler::from)
@@ -1417,10 +1417,10 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await?;
 
         als_json(&json!({
-            "reagiert": !entfernen,
-            "entfernt": entfernen,
-            "reaktion": reaktion,
-            "nachricht": nachricht,
+            "reacted": !entfernen,
+            "removed": entfernen,
+            "reaction": reaktion,
+            "message": nachricht,
         }))
         .map_err(ToolFehler::from)
     }
@@ -1447,9 +1447,9 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .post_ohne_antwort(&format!("{basis}/softDelete"), &Value::Null)
             .await?;
         als_json(&json!({
-            "geloescht": true,
-            "nachricht": nachricht,
-            "wiederherstellbar": true,
+            "deleted": true,
+            "message": nachricht,
+            "recoverable": true,
         }))
         .map_err(ToolFehler::from)
     }
@@ -1481,7 +1481,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             )
             .await?;
 
-        als_json(&json!({"chat": chat.id, "gelesen": gelesen})).map_err(ToolFehler::from)
+        als_json(&json!({"chat": chat.id, "read": gelesen})).map_err(ToolFehler::from)
     }
 
     /// Der Graph-Pfad einer Nachricht: über den Chat **oder** über Team und Kanal.

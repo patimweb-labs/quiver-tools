@@ -5,7 +5,7 @@
 //!
 //! Wie `quiver-ssh` hat ABAP **mehrere** Zugänge: der User legt im
 //! quiver-Fenster Systeme an (`Eintrag.mehrfach`), quiver übergibt sie als JSON
-//! in `QUIVER_ZUGAENGE`. Die Felder eines Systems stehen darum unter `mehrfach`
+//! in `QUIVER_ACCESS`. Die Felder eines Systems stehen darum unter `mehrfach`
 //! und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
@@ -192,15 +192,15 @@ mod tests {
         assert_eq!(
             felder.iter().map(|feld| feld.name).collect::<Vec<_>>(),
             vec![
-                "benutzer",
+                "user",
                 "url",
-                "mandant",
-                "sprache",
-                "passwort",
-                "zertifikat_pruefen",
-                "ca_zertifikat",
-                "unverschluesselt_erlauben",
-                "schreiben"
+                "client",
+                "language",
+                "password",
+                "verify_certificate",
+                "ca_certificate",
+                "allow_insecure",
+                "write"
             ]
         );
         // Reihenfolge und Art wie in der Aufgabe vorgegeben.

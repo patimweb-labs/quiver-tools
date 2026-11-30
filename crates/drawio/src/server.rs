@@ -99,43 +99,41 @@ impl DrawioServer {
         vec![
             lesend::<LeerParam>(
                 "drawio_status",
-                "Zustand",
-                "Zeigt den Arbeitsordner, die Zahl der .drawio-Dateien und ob „schreiben“ an ist. \
-                 Keine Anmeldung, kein Netz.",
+                "Status",
+                "Shows the working folder, the number of .drawio files and whether `write` is on. \
+                 No sign-in, no network.",
             ),
             lesend::<LeerParam>(
                 "drawio_liste",
-                "Dateien",
-                "Listet die .drawio-Dateien im Arbeitsordner mit Größe; Unterordner werden \
-                 mitgezählt.",
+                "Files",
+                "Lists the .drawio files in the working folder with their size; subfolders are \
+                 counted along.",
             ),
             lesend::<DateiParam>(
                 "drawio_seiten",
-                "Seiten",
-                "Listet die Seiten einer Datei: Nummer, Id, Name, Zellen und ob die Seite \
-                 komprimiert gespeichert ist. Der erste Schritt, wenn eine Seiten-Id gebraucht \
-                 wird.",
+                "Pages",
+                "Lists the pages of a file: number, id, name, cells, and whether the page is stored \
+                 compressed. The first step when a page id is needed.",
             ),
             lesend::<LesenParam>(
                 "drawio_lesen",
-                "Lesen",
-                "Beschreibt eine Seite knapp: `stand` (für jeden Änderungsaufruf), Seiten-Ids und \
-                 je Zelle Id, Art, Form, Elternteil und Text. Mit `roh: true` kommt der Dateitext \
-                 selbst, gekürzt über `max_zeichen`.",
+                "Read",
+                "Describes a page briefly: `revision` (for every change call), page ids and, per \
+                 cell, id, kind, shape, parent and text. With `raw: true` the file text itself comes \
+                 back, shortened via `max_chars`.",
             ),
             lesend::<BildParam>(
                 "drawio_bild",
-                "Bild",
-                "Zeichnet die Seite als PNG und gibt es als Bild zurück (eigener Zeichner, kein \
-                 Browser). Rechteck, Ellipse, Raute, Zylinder, Notiz, Text, Container und Kanten; \
-                 unbekannte Formen werden Rechteck, und die Antwort nennt sie.",
+                "Image",
+                "Draws the page as PNG and returns it as an image (own renderer, no browser). \
+                 Rectangle, ellipse, rhombus, cylinder, note, text, container and edges; unknown \
+                 shapes become rectangles and the answer names them.",
             ),
             lesend::<DateiParam>(
                 "drawio_link",
                 "Link",
-                "Gibt den draw.io-Link als Text: das ganze Diagramm liegt im Fragment der Adresse \
-                 und geht nie an einen Server. Höchstens 1 MB; mit drawio_oeffnen öffnet ihn der \
-                 Browser.",
+                "Returns the draw.io link as text: the whole diagram sits in the URL fragment and \
+                 never goes to a server. At most 1 MB; drawio_oeffnen opens it in the browser.",
             ),
         ]
     }
@@ -144,46 +142,45 @@ impl DrawioServer {
         vec![
             schreibend::<ErstellenParam>(
                 "drawio_erstellen",
-                "Erstellen",
-                "Legt eine Datei aus einem Modell an (Knoten, Kanten, Gruppen, Richtung); das \
-                 Layout rechnet quiver-diagramm. Vorhandene Dateien werden nie überschrieben.",
+                "Create",
+                "Creates a file from a model (nodes, edges, groups, direction); the layout is \
+                 computed by quiver-diagramm. Existing files are never overwritten.",
             ),
             schreibend::<QuelltextParam>(
                 "drawio_aus_quelltext",
-                "Aus Quelltext",
-                "Legt eine Datei aus fertigem draw.io-XML an (ein <mxfile> oder ein \
-                 <mxGraphModel>). Geprüft werden Struktur, Zell-Ids, Kanten und Links (nur \
-                 http(s)/mailto).",
+                "From XML",
+                "Creates a file from ready-made draw.io XML (an <mxfile> or an <mxGraphModel>). \
+                 Structure, cell ids, edges and links (http(s)/mailto only) are checked.",
             ),
             schreibend::<AendernParam>(
                 "drawio_elemente_aendern",
-                "Elemente ändern",
-                "Ändert Text, Farbe, Form, Lage und Verbindung je Zellen-Id. Unbekannte Stile, \
-                 Felder und Elemente bleiben stehen. Verlangt den `stand` aus drawio_lesen.",
+                "Change elements",
+                "Changes text, colour, shape, position and connection per cell id. Unknown styles, \
+                 fields and elements stay untouched. Requires the `revision` from drawio_lesen.",
             ),
             schreibend::<HinzufuegenParam>(
                 "drawio_elemente_hinzufuegen",
-                "Elemente hinzufügen",
-                "Hängt Knoten oder Kanten an (Kante, sobald `quelle`/`ziel` gesetzt ist). Ids \
-                 vergibt das Werkzeug, wenn keine genannt ist; Kanten brauchen vorhandene Knoten.",
+                "Add elements",
+                "Appends nodes or edges (an edge as soon as `source`/`target` is set). The tool \
+                 assigns ids when none is given; edges need existing nodes.",
             ),
             schreibend::<EntfernenParam>(
                 "drawio_elemente_entfernen",
-                "Elemente entfernen",
-                "Entfernt Zellen. Kanten und Kinder gehen nur mit ausdrücklicher Angabe mit: \
-                 `kanten: entfernen|loesen`, `kinder: entfernen|behalten`.",
+                "Remove elements",
+                "Removes cells. Edges and children only go along when named explicitly: \
+                 `edges: remove|detach`, `children: remove|keep`.",
             ),
             schreibend::<SeiteHinzufuegenParam>(
                 "drawio_seite_hinzufuegen",
-                "Seite hinzufügen",
-                "Hängt eine Seite an – aus einem Modell, aus fertigem <mxGraphModel>-XML oder \
-                 leer. Verlangt den `stand` aus drawio_lesen.",
+                "Add page",
+                "Appends a page – from a model, from ready-made <mxGraphModel> XML, or empty. \
+                 Requires the `revision` from drawio_lesen.",
             ),
             schreibend::<ExportParam>(
                 "drawio_exportieren",
-                "Exportieren",
-                "Schreibt die Seite als SVG oder PNG in den Arbeitsordner; die Endung entscheidet. \
-                 Vorhandene Dateien werden nie überschrieben.",
+                "Export",
+                "Writes the page as SVG or PNG into the working folder; the extension decides. \
+                 Existing files are never overwritten.",
             ),
         ]
     }
@@ -191,10 +188,10 @@ impl DrawioServer {
     fn oeffnende_werkzeuge(&self) -> Vec<Tool> {
         vec![oeffnend::<DateiParam>(
             "drawio_oeffnen",
-            "Im Browser öffnen",
-            "Öffnet genau den selbst gebauten Link im Standardbrowser. Änderungen dort landen \
-             NICHT in der lokalen Datei. Ist der Link zu lang für den Startbefehl, nennt die \
-             Antwort den Dateipfad statt eines Fehlers.",
+            "Open in browser",
+            "Opens exactly the link this tool built in the default browser. Changes made there do \
+             NOT reach the local file. If the link is too long for the start command, the answer \
+             names the file path instead of failing.",
         )]
     }
 
@@ -916,231 +913,258 @@ fn format_fehler(fehler: FormatFehler) -> McpError {
 
 // ------------------------------------------------------------- Parameter
 
-/// Werkzeuge ohne Parameter.
+/// Tools without parameters.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LeerParam {}
 
-/// Parameter aller Werkzeuge, die nur eine Datei brauchen.
+/// Parameters of every tool that only needs a file.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DateiParam {
-    /// Pfad im Arbeitsordner, z. B. `ablauf.drawio`.
+    /// Path inside the working folder, e.g. `flow.drawio`.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
 }
 
-/// Parameter von `drawio_lesen`.
+/// Parameters of `drawio_lesen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LesenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Seite als Id oder Name; ohne Angabe die erste.
-    #[serde(default)]
+    /// Page by id or name; without it the first one.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// Den Dateitext selbst liefern statt der Beschreibung.
-    #[serde(default)]
+    /// Return the file text itself instead of the summary.
+    #[serde(rename = "raw", alias = "roh", default)]
     pub roh: bool,
-    /// Höchstzahl Zeichen für `roh` (Standard 4000).
-    #[serde(default)]
+    /// Maximum number of characters for `raw` (default 4000).
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<usize>,
 }
 
-/// Parameter von `drawio_bild`.
+/// Parameters of `drawio_bild`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct BildParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Seite als Id oder Name; ohne Angabe die erste.
-    #[serde(default)]
+    /// Page by id or name; without it the first one.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// Längste Bildkante in Pixeln (Standard 1200, Grenzen 16–2000).
-    #[serde(default)]
+    /// Longest image edge in pixels (default 1200, limits 16–2000).
+    #[serde(rename = "max_edge", alias = "max_kante", default)]
     pub max_kante: Option<u32>,
 }
 
-/// Parameter von `drawio_erstellen`.
+/// Parameters of `drawio_erstellen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ErstellenParam {
-    /// Pfad im Arbeitsordner; die Endung `.drawio` ist Pflicht.
+    /// Path inside the working folder; the extension `.drawio` is required.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Name der ersten Seite; ohne Angabe der Dateiname.
-    #[serde(default)]
+    /// Name of the first page; without it the file name.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// Modell: `{"richtung":"unten|rechts","knoten":[{"id","text","form","farbe","gruppe"}],
-    /// "kanten":[{"von","nach","text","art"}],"gruppen":[{"id","titel"}]}`.
+    /// Model: `{"direction":"down|right","nodes":[{"id","text","shape","color","group"}],
+    /// "edges":[{"source","target","text","kind"}],"groups":[{"id","title"}]}`.
+    #[serde(rename = "model", alias = "modell")]
     #[schemars(with = "serde_json::Map<String, Value>")]
     pub modell: Value,
 }
 
-/// Parameter von `drawio_aus_quelltext`.
+/// Parameters of `drawio_aus_quelltext`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct QuelltextParam {
-    /// Pfad im Arbeitsordner; die Endung `.drawio` ist Pflicht.
+    /// Path inside the working folder; the extension `.drawio` is required.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Name der Seite, wenn der Quelltext nur ein `<mxGraphModel>` ist.
-    #[serde(default)]
+    /// Page name when the source is only an `<mxGraphModel>`.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// Fertiges draw.io-XML: ein `<mxfile>` oder ein `<mxGraphModel>`.
+    /// Ready-made draw.io XML: an `<mxfile>` or an `<mxGraphModel>`.
+    #[serde(rename = "xml", alias = "quelltext")]
     pub quelltext: String,
 }
 
-/// Eine Änderung an einer Zelle.
+/// One change to a cell.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AenderungParam {
-    /// Id der Zelle (aus `drawio_lesen`).
+    /// Id of the cell (from `drawio_lesen`).
+    #[serde(rename = "id")]
     pub id: String,
-    /// Neuer Text (wird als Text maskiert, nicht als HTML gedeutet).
-    #[serde(default)]
+    /// New text (escaped as text, never interpreted as HTML).
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
-    /// Füllfarbe: `blau`, `gruen`, `rot`, `gelb`, `grau`, `violett`, `orange`, `tuerkis`.
-    #[serde(default)]
+    /// Fill colour: `blue`, `green`, `red`, `yellow`, `grey`, `purple`, `orange`,
+    /// `turquoise`.
+    #[serde(rename = "color", alias = "farbe", default)]
     pub farbe: Option<String>,
-    /// Form: `rechteck`, `raute`, `ellipse`, `zylinder`, `notiz`, `text`, `schwimmbahn`.
-    #[serde(default)]
+    /// Shape: `rectangle`, `rhombus`, `ellipse`, `cylinder`, `note`, `text`,
+    /// `swimlane`.
+    #[serde(rename = "shape", alias = "form", default)]
     pub form: Option<String>,
-    /// Neues x (Knoten).
-    #[serde(default)]
+    /// New x (node).
+    #[serde(rename = "x", default)]
     pub x: Option<f32>,
-    /// Neues y (Knoten).
-    #[serde(default)]
+    /// New y (node).
+    #[serde(rename = "y", default)]
     pub y: Option<f32>,
-    /// Neue Breite (Knoten).
-    #[serde(default)]
+    /// New width (node).
+    #[serde(rename = "width", alias = "breite", default)]
     pub breite: Option<f32>,
-    /// Neue Höhe (Knoten).
-    #[serde(default)]
+    /// New height (node).
+    #[serde(rename = "height", alias = "hoehe", default)]
     pub hoehe: Option<f32>,
-    /// Neuer Startknoten (Kante); leerer Text löst die Verbindung.
-    #[serde(default)]
+    /// New source node (edge); an empty text detaches the connection.
+    #[serde(rename = "source", alias = "quelle", default)]
     pub quelle: Option<String>,
-    /// Neuer Zielknoten (Kante); leerer Text löst die Verbindung.
-    #[serde(default)]
+    /// New target node (edge); an empty text detaches the connection.
+    #[serde(rename = "target", alias = "ziel", default)]
     pub ziel: Option<String>,
 }
 
-/// Parameter von `drawio_elemente_aendern`.
+/// Parameters of `drawio_elemente_aendern`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AendernParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Seite als Id oder Name; ohne Angabe die erste.
-    #[serde(default)]
+    /// Page by id or name; without it the first one.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// `stand` aus `drawio_lesen` (oder aus der letzten Änderung).
+    /// `revision` from `drawio_lesen` (or from the last change).
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Die Änderungen.
+    /// The changes.
+    #[serde(rename = "elements", alias = "elemente")]
     pub elemente: Vec<AenderungParam>,
 }
 
-/// Eine neue Zelle.
+/// A new cell.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct NeuesParam {
-    /// Gewünschte Id; ohne Angabe vergibt das Werkzeug `n1`, `n2`, …
-    #[serde(default)]
+    /// Wanted id; without it the tool assigns `n1`, `n2`, …
+    #[serde(rename = "id", default)]
     pub id: Option<String>,
-    /// Beschriftung als Text.
-    #[serde(default)]
+    /// Label as text.
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
-    /// Form (Standard `rechteck`).
-    #[serde(default)]
+    /// Shape (default `rectangle`).
+    #[serde(rename = "shape", alias = "form", default)]
     pub form: Option<String>,
-    /// Füllfarbe aus der festen Liste.
-    #[serde(default)]
+    /// Fill colour from the fixed list.
+    #[serde(rename = "color", alias = "farbe", default)]
     pub farbe: Option<String>,
-    /// x; ohne Angabe unter den vorhandenen Knoten.
-    #[serde(default)]
+    /// x; without it to the right of the existing nodes.
+    #[serde(rename = "x", default)]
     pub x: Option<f32>,
-    /// y; ohne Angabe unter den vorhandenen Knoten.
-    #[serde(default)]
+    /// y; without it below the existing nodes.
+    #[serde(rename = "y", default)]
     pub y: Option<f32>,
-    /// Breite (Standard 120).
-    #[serde(default)]
+    /// Width (default 120).
+    #[serde(rename = "width", alias = "breite", default)]
     pub breite: Option<f32>,
-    /// Höhe (Standard 60).
-    #[serde(default)]
+    /// Height (default 60).
+    #[serde(rename = "height", alias = "hoehe", default)]
     pub hoehe: Option<f32>,
-    /// Elternteil (Ebene, Gruppe, Container); Standard ist die Ebene `1`.
-    #[serde(default)]
+    /// Parent (layer, group, container); the default is layer `1`.
+    #[serde(rename = "parent", alias = "eltern", default)]
     pub eltern: Option<String>,
-    /// Startknoten – gesetzt heißt: es wird eine Kante.
-    #[serde(default)]
+    /// Source node – setting it makes the cell an edge.
+    #[serde(rename = "source", alias = "quelle", default)]
     pub quelle: Option<String>,
-    /// Zielknoten.
-    #[serde(default)]
+    /// Target node.
+    #[serde(rename = "target", alias = "ziel", default)]
     pub ziel: Option<String>,
-    /// Gestrichelte Linie (Kante).
-    #[serde(default)]
+    /// Dashed line (edge).
+    #[serde(rename = "dashed", alias = "gestrichelt", default)]
     pub gestrichelt: Option<bool>,
-    /// Pfeilspitze am Ziel (Kante, Standard an).
-    #[serde(default)]
+    /// Arrow head at the target (edge, on by default).
+    #[serde(rename = "arrow", alias = "pfeil", default)]
     pub pfeil: Option<bool>,
 }
 
-/// Parameter von `drawio_elemente_hinzufuegen`.
+/// Parameters of `drawio_elemente_hinzufuegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct HinzufuegenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Seite als Id oder Name; ohne Angabe die erste.
-    #[serde(default)]
+    /// Page by id or name; without it the first one.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// `stand` aus `drawio_lesen`.
+    /// `revision` from `drawio_lesen`.
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Die neuen Zellen.
+    /// The new cells.
+    #[serde(rename = "elements", alias = "elemente")]
     pub elemente: Vec<NeuesParam>,
 }
 
-/// Parameter von `drawio_elemente_entfernen`.
+/// Parameters of `drawio_elemente_entfernen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct EntfernenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Seite als Id oder Name; ohne Angabe die erste.
-    #[serde(default)]
+    /// Page by id or name; without it the first one.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// `stand` aus `drawio_lesen`.
+    /// `revision` from `drawio_lesen`.
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Die Ids, die weg sollen.
+    /// The ids that should go.
+    #[serde(rename = "ids")]
     pub ids: Vec<String>,
-    /// Kanten an diesen Zellen: `entfernen` (mit) oder `loesen` (behalten, Verbindung lösen).
-    #[serde(default)]
+    /// Edges at these cells: `remove` (along with them) or `detach` (keep them,
+    /// drop the connection).
+    #[serde(rename = "edges", alias = "kanten", default)]
     pub kanten: Option<String>,
-    /// Kinder dieser Zellen: `entfernen` (mit) oder `behalten` (hochziehen).
-    #[serde(default)]
+    /// Children of these cells: `remove` (along with them) or `keep` (move up).
+    #[serde(rename = "children", alias = "kinder", default)]
     pub kinder: Option<String>,
 }
 
-/// Parameter von `drawio_seite_hinzufuegen`.
+/// Parameters of `drawio_seite_hinzufuegen`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct SeiteHinzufuegenParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// `stand` aus `drawio_lesen`.
+    /// `revision` from `drawio_lesen`.
+    #[serde(rename = "revision", alias = "stand")]
     pub stand: String,
-    /// Anzeigename der neuen Seite.
+    /// Display name of the new page.
+    #[serde(rename = "name")]
     pub name: String,
-    /// Gewünschte Seiten-Id; ohne Angabe `seite-1`, `seite-2`, …
-    #[serde(default)]
+    /// Wanted page id; without it `page-1`, `page-2`, …
+    #[serde(rename = "id", default)]
     pub id: Option<String>,
-    /// Modell wie bei `drawio_erstellen`; ohne Angabe und ohne `quelltext` wird die Seite leer.
-    #[serde(default)]
+    /// Model as with `drawio_erstellen`; without it and without `xml` the page
+    /// stays empty.
+    #[serde(rename = "model", alias = "modell", default)]
     #[schemars(with = "Option<serde_json::Map<String, Value>>")]
     pub modell: Option<Value>,
-    /// Fertiges `<mxGraphModel>`-XML statt eines Modells.
-    #[serde(default)]
+    /// Ready-made `<mxGraphModel>` XML instead of a model.
+    #[serde(rename = "xml", alias = "quelltext", default)]
     pub quelltext: Option<String>,
 }
 
-/// Parameter von `drawio_exportieren`.
+/// Parameters of `drawio_exportieren`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ExportParam {
-    /// Pfad im Arbeitsordner.
+    /// Path inside the working folder.
+    #[serde(rename = "file", alias = "datei")]
     pub datei: String,
-    /// Seite als Id oder Name; ohne Angabe die erste.
-    #[serde(default)]
+    /// Page by id or name; without it the first one.
+    #[serde(rename = "page", alias = "seite", default)]
     pub seite: Option<String>,
-    /// Zielpfad im Arbeitsordner mit der Endung `.svg` oder `.png`.
+    /// Target path inside the working folder, with the extension `.svg` or
+    /// `.png`.
+    #[serde(rename = "output", alias = "ausgabe")]
     pub ausgabe: String,
-    /// Längste Bildkante in Pixeln für PNG (Standard 1200).
-    #[serde(default)]
+    /// Longest image edge in pixels for PNG (default 1200).
+    #[serde(rename = "max_edge", alias = "max_kante", default)]
     pub max_kante: Option<u32>,
 }
 
@@ -1151,16 +1175,15 @@ impl ServerHandler for DrawioServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(
-                "draw.io-Dateien (.drawio) lokal bearbeiten: Seiten, Zellen, Formen, Farben, \
-                 Verbindungen und Stile lesen und ändern, als PNG zeichnen und über einen \
-                 #R-Link im Browser öffnen. Es gibt keine Anmeldung und kein Netz; alles \
-                 geschieht im Arbeitsordner aus dem quiver-Fenster. Vor jeder Änderung \
-                 drawio_lesen (oder drawio_seiten) aufrufen: die Antwort enthält den `stand`, \
-                 ohne den nichts geschrieben wird. Unbekannte Elemente, Attribute und Stile \
-                 bleiben erhalten; beim Entfernen müssen Kanten (`kanten`) und Kinder (`kinder`) \
-                 ausdrücklich genannt werden. Ist der Schalter „schreiben“ aus, antworten die \
-                 verändernden Werkzeuge mit einem Hinweis und ohne Schreiben. Änderungen im \
-                 Browser landen nicht in der lokalen Datei.",
+                "Work on draw.io files (.drawio) locally: read and change pages, cells, shapes, \
+                 colours, connections and styles, render as PNG, and open them in the browser via \
+                 a #R link. There is no sign-in and no network; everything happens in the working \
+                 folder from the quiver window. Call drawio_lesen (or drawio_seiten) before every \
+                 change: the answer carries the `revision`, without which nothing is written. \
+                 Unknown elements, attributes and styles are kept; when removing, edges (`edges`) \
+                 and children (`children`) have to be named explicitly. When the `write` switch is \
+                 off, the changing tools answer with a note and write nothing. Changes made in the \
+                 browser do not reach the local file.",
             )
     }
 

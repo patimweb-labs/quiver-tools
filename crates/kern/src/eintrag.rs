@@ -7,12 +7,20 @@
 //! Tool gestartet wird und welche Felder der User im quiver-Fenster füllt; die
 //! Umgebung der Laufzeit verweist mit `${feld}` auf diese Felder. Es gibt kein
 //! `einrichtung`-Feld mehr: eine Seite im Browser öffnet das Tool nicht.
+//!
+//! **Die Feldnamen im Eintrag sind stabil.** Sie sind der Schlüssel, unter dem
+//! der Client die Werte und Geheimnisse des Users ablegt (im Tresor unter
+//! `…/passwort`) und aus dem er `<NAME>_<FELD>` bildet. Sie kommen darum aus
+//! [`eintrag_name`] – dem alten Namen aus origin/main – und nicht aus dem
+//! englischen Namen, den das Werkzeug intern und beim Lesen benutzt. Ein neuer
+//! Name hier verlöre alle eingetragenen Werte. Ändern nur mit
+//! Client-Migration (Phase 2, `docs/environment.md`).
 
 use std::collections::BTreeMap;
 
 use serde::Serialize;
 
-use crate::umgebung::schluessel;
+use crate::umgebung::{eintrag_name, schluessel};
 use crate::{FeldArt, Werkzeug};
 
 /// Wer ein Feld füllt.
@@ -48,7 +56,8 @@ pub enum Laufzeit {
 /// Ein Feld, das der User im quiver-Fenster füllt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Feld {
-    /// Feldname im Tool, z. B. `api_key`.
+    /// Feldname im Eintrag, d. h. der Schlüssel beim Client, z. B. `api_key`.
+    /// Stabil: siehe [`eintrag_name`].
     pub name: String,
     /// Anzeige statt des Feldnamens, z. B. „Mandant“.
     pub titel: String,
@@ -103,7 +112,7 @@ pub struct Eintrag {
     pub felder: Vec<Feld>,
     /// Mehrere gleichartige Zugänge (`Werkzeug::mehrfach`), im Format von
     /// `quiver_domain::Mehrfach`. Dann ist `felder` leer und `laufzeit` hat
-    /// keine `umgebung`: die Werte kommen als JSON in `QUIVER_ZUGAENGE`.
+    /// keine `umgebung`: die Werte kommen als JSON in `QUIVER_ACCESS`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mehrfach: Option<Mehrfach>,
 }
@@ -141,7 +150,13 @@ pub fn eintrag<W: Werkzeug>(werkzeug: &W, befehl: Option<String>) -> Eintrag {
             let mut umgebung = BTreeMap::new();
             let mut felder = Vec::new();
             for feld in werkzeug.felder() {
-                umgebung.insert(schluessel(name, feld.name), format!("${{{}}}", feld.name));
+                // Der Name im Eintrag ist der des Clients, nicht der neue Name
+                // des Werkzeugs (`eintrag_name`).
+                let feld_name = eintrag_name(feld.name);
+                umgebung.insert(
+                    schluessel(werkzeug.name(), feld_name),
+                    format!("${{{feld_name}}}"),
+                );
                 felder.push(als_feld(feld));
             }
             (felder, umgebung, None)
@@ -172,7 +187,7 @@ fn als_feld(feld: crate::Feld) -> Feld {
         Quelle::Client
     };
     Feld {
-        name: feld.name.to_string(),
+        name: eintrag_name(feld.name).to_string(),
         titel: feld.titel.to_string(),
         beschreibung: feld.hilfe.to_string(),
         art: als_art(feld.art),

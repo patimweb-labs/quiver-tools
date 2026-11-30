@@ -20,11 +20,14 @@ impl DateiTresor {
     /// Der Standard-Tresor des Werkzeugs.
     ///
     /// Mit Vertrag „Schlüssel vom Client“ liegt er unter
-    /// `<QUIVER_TOOL_DATA>/tresor`, verschlüsselt mit dem Schlüssel vom
-    /// Client; ein vorhandener Tresor am alten Ort wird einmalig übernommen.
-    /// Ohne Vertrag bleibt es beim alten Ort (macOS: `~/Library/Application
-    /// Support`, Linux: `~/.local/share`, Windows: `%APPDATA%`) mit eigener
-    /// Schlüsseldatei.
+    /// `<QUIVER_TOOL_DATA>/vault`, verschlüsselt mit dem Schlüssel vom Client;
+    /// ein vorhandener Tresor am alten Ort (`…/quiver-m365/tresor`) wird
+    /// einmalig übernommen. Ohne Vertrag bleibt es beim eigenen Ordner des
+    /// Users (macOS: `~/Library/Application Support`, Linux: `~/.local/share`,
+    /// Windows: `%APPDATA%`) mit eigener Schlüsseldatei.
+    ///
+    /// Die deutschen Dateinamen im Ordner (`tresor.json`, `tresor.schluessel`,
+    /// `tresor.sperre`) werden beim Start auf die englischen umbenannt.
     ///
     /// Unter `cfg(test)` liegt er in einem temporären Ordner je Prozess: kein
     /// Unit-Test kommt so an die echte Tresor-Datei des Users (Aufgabe 11).
@@ -32,7 +35,10 @@ impl DateiTresor {
     pub fn standard() -> Self {
         match quiver_tools_kern::schluessel::auftrag() {
             Vertrag::Gesetzt { schluessel, daten } => {
-                let neu = DateiTresor::mit_client_schluessel(daten.join("tresor"), schluessel);
+                let neu = DateiTresor::mit_client_schluessel(daten.join(VAULT), schluessel);
+                for meldung in neu.namens_umzug() {
+                    tracing::info!("{meldung}");
+                }
                 if let Some(alt) = alter_ort() {
                     match neu.umzug_aus(&alt) {
                         Ok(true) => tracing::info!(
@@ -52,11 +58,17 @@ impl DateiTresor {
             }
             Vertrag::Ungueltig { daten, grund } => DateiTresor::unlesbar(
                 daten
-                    .map(|ordner| ordner.join("tresor"))
+                    .map(|ordner| ordner.join(VAULT))
                     .unwrap_or_else(zustandsordner),
                 grund.start_text(),
             ),
-            Vertrag::NichtGesetzt => DateiTresor::im_ordner(zustandsordner()),
+            Vertrag::NichtGesetzt => {
+                let tresor = DateiTresor::im_ordner(zustandsordner());
+                for meldung in tresor.namens_umzug() {
+                    tracing::info!("{meldung}");
+                }
+                tresor
+            }
         }
     }
 
@@ -67,10 +79,18 @@ impl DateiTresor {
     }
 }
 
+/// Der Ordnername im Datenordner des Clients und im eigenen Ordner.
+#[cfg(not(test))]
+pub const VAULT: &str = "vault";
+
+/// Der bisherige Ordnername (0.4.0 und früher).
+#[cfg(not(test))]
+const VAULT_ALT: &str = "tresor";
+
 /// Der bisherige Ort des Tresors (vor dem Vertrag „Schlüssel vom Client“).
 #[cfg(not(test))]
 fn alter_ort() -> Option<PathBuf> {
-    dirs::data_dir().map(|ordner| ordner.join("quiver-m365").join("tresor"))
+    dirs::data_dir().map(|ordner| ordner.join("quiver-m365").join(VAULT_ALT))
 }
 
 /// Der Ordner des Standard-Tresors.
@@ -79,7 +99,7 @@ fn zustandsordner() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("quiver-m365")
-        .join("tresor")
+        .join(VAULT)
 }
 
 /// Im Test ein temporärer Ordner je Prozess – nie der echte Tresor.

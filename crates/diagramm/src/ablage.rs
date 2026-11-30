@@ -45,7 +45,7 @@ pub const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Name der Sperrdatei im Arbeitsordner. Versteckt, damit [`Ablage::liste`] sie
 /// nicht als Diagramm zeigt.
-const SPERRDATEI: &str = ".sperre";
+const SPERRDATEI: &str = ".lock";
 
 /// So tief darf [`Ablage::liste`] in Unterordner steigen.
 const MAX_TIEFE: usize = 16;

@@ -40,12 +40,12 @@ pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 pub const ZEITLIMIT: Duration = Duration::from_secs(60);
 
 /// Feldname des Schalters „Unverschlüsselt erlauben“ im quiver-Fenster.
-pub const FELD_UNVERSCHLUESSELT: &str = "unverschluesselt_erlauben";
+pub const FELD_UNVERSCHLUESSELT: &str = "allow_insecure";
 /// Beschriftung dieses Schalters.
 pub const TITEL_UNVERSCHLUESSELT: &str = "Unverschlüsselt erlauben";
 
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
-pub const FELD_CA_ZERTIFIKAT: &str = "ca_zertifikat";
+pub const FELD_CA_ZERTIFIKAT: &str = "ca_certificate";
 /// Beschriftung dieses Feldes.
 pub const TITEL_CA_ZERTIFIKAT: &str = "CA-Zertifikat";
 

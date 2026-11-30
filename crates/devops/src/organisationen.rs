@@ -4,7 +4,7 @@
 //! Eine Azure-DevOps-Organisation, wie der User sie im quiver-Fenster pflegt
 //! (Aufgabe 09).
 //!
-//! quiver übergibt **alle** Organisationen als JSON in `QUIVER_ZUGAENGE`
+//! quiver übergibt **alle** Organisationen als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `url`, `projekt`,
 //! `pat`, `schreiben`. Dieses Modul macht daraus geprüfte [`Organisation`]en und
 //! wählt die richtige aus. Der PAT bleibt im Speicher und erscheint in keiner
@@ -17,11 +17,11 @@ use quiver_tools_kern::zugaenge::{self, ZugaengeFehler};
 /// Feldname der Organisationsadresse (Pflicht), z. B. `https://dev.azure.com/beispiel`.
 pub const URL: &str = "url";
 /// Feldname des Standardprojekts (optional); leer heißt „je Aufruf angeben“.
-pub const PROJEKT: &str = "projekt";
+pub const PROJEKT: &str = "project";
 /// Feldname des Personal Access Token (geheim, Pflicht).
 pub const PAT: &str = "pat";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**).
-pub const SCHREIBEN: &str = "schreiben";
+pub const SCHREIBEN: &str = "write";
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
@@ -163,7 +163,7 @@ pub struct Sammlung {
 }
 
 impl Sammlung {
-    /// Aus der echten Umgebung (`QUIVER_ZUGAENGE`).
+    /// Aus der echten Umgebung (`QUIVER_ACCESS`).
     pub fn aus_umgebung() -> Result<Sammlung, SammelFehler> {
         Sammlung::aus_zugaengen(zugaenge::zugaenge()?)
     }

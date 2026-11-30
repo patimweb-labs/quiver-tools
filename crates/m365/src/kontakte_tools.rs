@@ -110,7 +110,7 @@ fn texte(werte: Option<&[String]>) -> Vec<String> {
 impl<A: Anmeldung + 'static> Quiver<A> {
     /// Das Adressbuch des Users durchsuchen.
     #[tool(
-        description = "Kontakte im Adressbuch des Users suchen (Name, Firma, Mail).",
+        description = "Search the user's address book for contacts (name, company, mail).",
         annotations(read_only_hint = true)
     )]
     pub async fn kontakte_suchen(
@@ -122,7 +122,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Kontakt anlegen.
     #[tool(
-        description = "Einen Kontakt im Adressbuch des Users anlegen. Verändert das Adressbuch.",
+        description = "Create a contact in the user's address book. Changes the address book.",
         annotations(destructive_hint = true)
     )]
     pub async fn kontakt_anlegen(
@@ -134,7 +134,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Kollegen mit Abteilung, Telefon und Mail finden.
     #[tool(
-        description = "Personen im Tenant finden – mit Abteilung, Telefon und Mail (Microsoft „Personen“).",
+        description = "Find people in the tenant – with department, phone and mail (Microsoft \"People\").",
         annotations(read_only_hint = true)
     )]
     pub async fn personen_suchen(
@@ -146,7 +146,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
     /// Einen Kontakt aus dem Adressbuch löschen.
     #[tool(
-        description = "Einen Kontakt aus dem Adressbuch des Users löschen. Verändert das Adressbuch.",
+        description = "Delete a contact from the user's address book. Changes the address book.",
         annotations(destructive_hint = true)
     )]
     pub async fn kontakt_loeschen(
@@ -232,7 +232,7 @@ impl<A: Anmeldung + 'static> Quiver<A> {
 
         let neu: Kontakt = self.graph.post("/me/contacts", &body).await?;
         let mut antwort = kontakt_json(&neu);
-        antwort["angelegt"] = json!(true);
+        antwort["created"] = json!(true);
         als_json(&antwort).map_err(ToolFehler::from)
     }
 
@@ -281,8 +281,8 @@ impl<A: Anmeldung + 'static> Quiver<A> {
             .await?;
         self.graph.delete(&pfad, &[]).await?;
         als_json(&json!({
-            "geloescht": true,
-            "kontakt": kontakt,
+            "deleted": true,
+            "contact": kontakt,
             "name": aktuell.display_name,
         }))
         .map_err(ToolFehler::from)

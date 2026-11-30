@@ -193,7 +193,7 @@ impl Attrappe {
     }
 }
 
-/// Ein Eintrag für `QUIVER_ZUGAENGE`, wie quiver ihn übergeben würde.
+/// Ein Eintrag für `QUIVER_ACCESS`, wie quiver ihn übergeben würde.
 ///
 /// `passwort` landet im Feld „Passwort“ (Anmeldung und sudo), `sudo_alt` im
 /// Feld `sudo_passwort` aus früheren Versionen.
@@ -201,7 +201,7 @@ pub fn zugang(name: &str, port: u16, passwort: Option<&str>, sudo_alt: Option<&s
     let mut werte = serde_json::Map::new();
     werte.insert("host".to_string(), json!("127.0.0.1"));
     werte.insert("port".to_string(), json!(port.to_string()));
-    werte.insert("benutzer".to_string(), json!(BENUTZER));
+    werte.insert("user".to_string(), json!(BENUTZER));
     if let Some(passwort) = passwort {
         werte.insert("anmelde_passwort".to_string(), json!(passwort));
     }
@@ -209,7 +209,7 @@ pub fn zugang(name: &str, port: u16, passwort: Option<&str>, sudo_alt: Option<&s
         werte.insert("sudo_passwort".to_string(), json!(passwort));
     }
     // Die Tests prüfen die Werkzeuge, nicht den Schalter: Schreiben ist an.
-    werte.insert("schreiben".to_string(), json!("an"));
+    werte.insert("write".to_string(), json!("an"));
     json!({ "name": name, "werte": werte })
 }
 
@@ -220,7 +220,7 @@ pub fn zugang_ohne_schreiben(name: &str, port: u16) -> Value {
         .get_mut("werte")
         .and_then(|werte| werte.as_object_mut())
     {
-        werte.remove("schreiben");
+        werte.remove("write");
     }
     eintrag
 }
@@ -232,7 +232,7 @@ pub fn zugang_mit_ordner(name: &str, port: u16, ordner: &str) -> Value {
         .get_mut("werte")
         .and_then(|werte| werte.as_object_mut())
     {
-        werte.insert("austauschordner".to_string(), json!(ordner));
+        werte.insert("exchange_folder".to_string(), json!(ordner));
     }
     eintrag
 }

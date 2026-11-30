@@ -6,7 +6,8 @@
 //! `quiver-zep` baut den offiziellen ZEP-MCP **nicht** nach: es reicht dessen
 //! Werkzeuge durch und hält die Anmeldung am Leben. Der User trägt Adresse,
 //! Benutzer und Passwort im quiver-Fenster ein; quiver setzt sie als Umgebung
-//! (`ZEP_URL`, `ZEP_BENUTZER`, `ZEP_PASSWORT`).
+//! (`ZEP_URL`, `ZEP_USER`, `ZEP_PASSWORD`; früher `ZEP_BENUTZER` und
+//! `ZEP_PASSWORT`, die weiterhin gelesen werden).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,10 +24,10 @@ pub const NAME: &str = "zep";
 pub const TITEL: &str = "ZEP";
 /// Feldname der MCP-Adresse (`ZEP_URL`).
 pub const ADRESSE: &str = "url";
-/// Feldname des Benutzers (`ZEP_BENUTZER`).
-pub const BENUTZER: &str = "benutzer";
-/// Feldname des Passworts (`ZEP_PASSWORT`, geheim).
-pub const PASSWORT: &str = "passwort";
+/// Feldname des Benutzers (`ZEP_USER`, früher `ZEP_BENUTZER`).
+pub const BENUTZER: &str = "user";
+/// Feldname des Passworts (`ZEP_PASSWORD`, geheim; früher `ZEP_PASSWORT`).
+pub const PASSWORT: &str = "password";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**).
 pub const SCHREIBEN: &str = quiver_tools_kern::FELD_SCHREIBEN;
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
@@ -191,8 +192,8 @@ impl std::fmt::Debug for ZepKonfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ZepKonfig")
             .field("url", &self.url)
-            .field("benutzer", &self.benutzer)
-            .field("passwort", &"<geheim>")
+            .field("user", &self.benutzer)
+            .field("password", &"<geheim>")
             .field("zustand", &self.zustand)
             .field("takt", &self.takt)
             .field("wartezeit", &self.wartezeit)
@@ -262,7 +263,12 @@ fn pflichtwert(profil: &Profil, feld: &str, titel: &str) -> anyhow::Result<Strin
     Ok(wert)
 }
 
-/// Wo der Sperrzustand liegt: `ZEP_ZUSTAND`; startet quiver das Werkzeug
+/// Der Name der zuletzt abgelegten Seite im Zustandsordner.
+pub const LETZTE_SEITE: &str = "last-page.txt";
+/// Der bisherige Name derselben Datei.
+pub const LETZTE_SEITE_ALT: &str = "letzte-seite.txt";
+
+/// Wo der Sperrzustand liegt: `ZEP_STATE` (früher `ZEP_ZUSTAND`); startet quiver das Werkzeug
 /// (`QUIVER_TOOL_DATA`), der Datenordner von quiver; sonst der
 /// Zustandsordner des Users.
 ///
@@ -270,25 +276,78 @@ fn pflichtwert(profil: &Profil, feld: &str, titel: &str) -> anyhow::Result<Strin
 /// verschoben (Sperre, zuletzt gesehene Seite) – der Tresor zieht getrennt um.
 #[cfg(not(test))]
 pub fn zustandsordner() -> PathBuf {
-    if let Some(pfad) = std::env::var_os("ZEP_ZUSTAND") {
-        return PathBuf::from(pfad);
+    if let Some(pfad) = quiver_tools_kern::umgebung::env_with_legacy("ZEP_STATE", "ZEP_ZUSTAND") {
+        let pfad = PathBuf::from(pfad);
+        // Auch ein selbst gesetzter Ordner wird umbenannt: erst die deutschen
+        // Namen im Ordner selbst, dann die Übernahme vom alten Ort.
+        namen_umbenennen(&pfad);
+        if let Some(daten) = quiver_tools_kern::schluessel::werkzeug_daten() {
+            if daten != pfad {
+                zustand_umziehen(&pfad, &daten);
+                return daten;
+            }
+        }
+        return pfad;
     }
     if let Some(daten) = quiver_tools_kern::schluessel::werkzeug_daten() {
         static UMZUG: std::sync::Once = std::sync::Once::new();
         UMZUG.call_once(|| zustand_umziehen(&alter_zustandsordner(), &daten));
+        namen_umbenennen(&daten);
         return daten;
     }
-    alter_zustandsordner()
+    let alt = alter_zustandsordner();
+    namen_umbenennen(&alt);
+    alt
+}
+
+/// Die deutschen Dateinamen im Zustandsordner auf die englischen umbenennen.
+///
+/// Ein Fehler ist nur eine Warnung: beide Dateien lassen sich neu erzeugen,
+/// und die Sperre liest zur Sicherheit auch den alten Namen.
+pub fn namen_umbenennen(ordner: &std::path::Path) {
+    for meldung in quiver_tools_kern::umzug::dateien_umbenennen(
+        ordner,
+        &[
+            (crate::sperre::DATEI_ALT, crate::sperre::DATEI),
+            (LETZTE_SEITE_ALT, LETZTE_SEITE),
+        ],
+    ) {
+        tracing::info!("{meldung}");
+    }
 }
 
 /// Sperre und zuletzt gesehene Seite vom alten Ort übernehmen (Umbenennen,
-/// sonst Kopieren und Löschen). Was schon am neuen Ort liegt, gewinnt.
-/// Fehler sind nur eine Warnung: beides lässt sich neu erzeugen.
+/// sonst Kopieren und Löschen). Was schon am neuen Ort liegt, gewinnt; der
+/// alte Eintrag bleibt dann als `<name>.old-<zeit>` liegen.
+///
+/// Gelesen wird der alte Name am alten Ort und der neue am neuen – eine
+/// Installation aus 0.4.0 hat dort noch `routine-gesperrt.json` und
+/// `letzte-seite.txt`. Fehler sind nur eine Warnung: beides lässt sich neu
+/// erzeugen.
 pub fn zustand_umziehen(alt: &std::path::Path, neu: &std::path::Path) {
-    for name in ["routine-gesperrt.json", "letzte-seite.txt"] {
-        let von = alt.join(name);
-        let nach = neu.join(name);
-        if !von.is_file() || nach.exists() {
+    for (alt_name, neu_name) in [
+        (crate::sperre::DATEI_ALT, crate::sperre::DATEI),
+        (LETZTE_SEITE_ALT, LETZTE_SEITE),
+    ] {
+        let von = alt.join(alt_name);
+        let von = if von.is_file() {
+            von
+        } else {
+            alt.join(neu_name)
+        };
+        if !von.is_file() {
+            continue;
+        }
+        let nach = neu.join(neu_name);
+        if nach.exists() {
+            // Am neuen Ort steht schon etwas: das Alte bleibt liegen.
+            let ziel = quiver_tools_kern::umzug::beiseite_name(&von);
+            if let Err(fehler) = std::fs::rename(&von, &ziel) {
+                eprintln!(
+                    "Warnung: {} ließ sich nicht beiseitelegen: {fehler}",
+                    von.display()
+                );
+            }
             continue;
         }
         let ergebnis = std::fs::create_dir_all(neu).and_then(|()| {
@@ -324,9 +383,9 @@ pub fn alter_zustandsordner() -> PathBuf {
 ///
 /// Kein Unit-Test kommt so an den echten Zustand des Users – weder an die
 /// Sperrdatei noch über [`crate::tresor::DateiTresor::standard`] an den echten
-/// Tresor. Auch `ZEP_ZUSTAND` gilt hier nicht: was ein Test braucht, gibt er
+/// Tresor. Auch `ZEP_STATE` (früher `ZEP_ZUSTAND`) gilt hier nicht: was ein Test braucht, gibt er
 /// über [`crate::ZepKonfig::zustand`] selbst an. Integrationstests setzen
-/// weiterhin `ZEP_ZUSTAND`; die Bibliothek läuft dort ohne `cfg(test)`.
+/// weiterhin `ZEP_STATE`; die Bibliothek läuft dort ohne `cfg(test)`.
 #[cfg(test)]
 pub fn zustandsordner() -> PathBuf {
     std::env::temp_dir().join(format!("quiver-zep-test-{}", std::process::id()))
@@ -384,10 +443,10 @@ mod tests {
         assert_eq!(felder[0].name, "url");
         assert_eq!(felder[0].art, FeldArt::Url);
         assert!(felder[0].pflicht);
-        assert_eq!(felder[1].name, "benutzer");
+        assert_eq!(felder[1].name, "user");
         assert_eq!(felder[1].art, FeldArt::Text);
         assert!(felder[1].pflicht);
-        assert_eq!(felder[2].name, "passwort");
+        assert_eq!(felder[2].name, "password");
         assert_eq!(felder[2].art, FeldArt::Passwort);
         assert!(felder[2].pflicht);
     }
@@ -483,28 +542,59 @@ mod tests {
         let alt = wurzel.path().join("alt");
         let neu = wurzel.path().join("neu");
         std::fs::create_dir_all(&alt).unwrap();
-        std::fs::write(alt.join("routine-gesperrt.json"), b"{\"grund\":\"x\"}").unwrap();
-        std::fs::write(alt.join("letzte-seite.txt"), b"seite").unwrap();
+        // Eine Installation aus 0.4.0: deutsche Namen am alten Ort.
+        std::fs::write(alt.join(crate::sperre::DATEI_ALT), b"{\"grund\":\"x\"}").unwrap();
+        std::fs::write(alt.join(LETZTE_SEITE_ALT), b"seite").unwrap();
         zustand_umziehen(&alt, &neu);
         assert_eq!(
-            std::fs::read(neu.join("routine-gesperrt.json")).unwrap(),
+            std::fs::read(neu.join(crate::sperre::DATEI)).unwrap(),
             b"{\"grund\":\"x\"}"
         );
-        assert_eq!(
-            std::fs::read(neu.join("letzte-seite.txt")).unwrap(),
-            b"seite"
-        );
+        assert_eq!(std::fs::read(neu.join(LETZTE_SEITE)).unwrap(), b"seite");
         assert!(!alt.exists(), "der leere alte Ordner ist weg");
 
-        // Was am neuen Ort schon liegt, gewinnt; der alte bleibt dann liegen.
+        // Was am neuen Ort schon liegt, gewinnt; der alte bleibt liegen.
         std::fs::create_dir_all(&alt).unwrap();
-        std::fs::write(alt.join("letzte-seite.txt"), b"alt").unwrap();
+        std::fs::write(alt.join(LETZTE_SEITE_ALT), b"alt").unwrap();
         zustand_umziehen(&alt, &neu);
-        assert_eq!(
-            std::fs::read(neu.join("letzte-seite.txt")).unwrap(),
-            b"seite"
+        assert_eq!(std::fs::read(neu.join(LETZTE_SEITE)).unwrap(), b"seite");
+        let beiseite: Vec<_> = std::fs::read_dir(&alt)
+            .unwrap()
+            .flatten()
+            .map(|eintrag| eintrag.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(beiseite.len(), 1, "{beiseite:?}");
+        assert!(
+            beiseite[0].starts_with("letzte-seite.txt.old-"),
+            "{beiseite:?}"
         );
-        assert!(alt.join("letzte-seite.txt").is_file());
+    }
+
+    /// Auch ein schon umgestellter Ordner (englische Namen) zieht um.
+    #[test]
+    fn auch_englische_namen_ziehen_um() {
+        let wurzel = tempfile::tempdir().unwrap();
+        let alt = wurzel.path().join("alt");
+        let neu = wurzel.path().join("neu");
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join(crate::sperre::DATEI), b"{\"grund\":\"x\"}").unwrap();
+        std::fs::write(alt.join(LETZTE_SEITE), b"seite").unwrap();
+        zustand_umziehen(&alt, &neu);
+        assert!(neu.join(crate::sperre::DATEI).is_file());
+        assert!(neu.join(LETZTE_SEITE).is_file());
+    }
+
+    /// Ein Ordner mit deutschen Namen wird an Ort und Stelle umbenannt.
+    #[test]
+    fn deutsche_namen_werden_im_ordner_umbenannt() {
+        let ordner = tempfile::tempdir().unwrap();
+        std::fs::write(ordner.path().join(crate::sperre::DATEI_ALT), b"{}").unwrap();
+        std::fs::write(ordner.path().join(LETZTE_SEITE_ALT), b"seite").unwrap();
+        namen_umbenennen(ordner.path());
+        assert!(ordner.path().join(crate::sperre::DATEI).is_file());
+        assert!(ordner.path().join(LETZTE_SEITE).is_file());
+        assert!(!ordner.path().join(crate::sperre::DATEI_ALT).exists());
+        assert!(!ordner.path().join(LETZTE_SEITE_ALT).exists());
     }
 
     #[test]

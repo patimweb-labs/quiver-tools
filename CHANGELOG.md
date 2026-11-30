@@ -8,6 +8,32 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.5.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Neu
+
+* **kern:** englische Namen mit Rückfall auf die alten ([fcb9f8b](https://github.com/patimweb-labs/quiver-tools/commit/fcb9f8bf7ad71a2e66ebd39cc95ebe9bbeb237cb))
+
+
+### Behoben
+
+* Feldnamen im Bibliothekseintrag bleiben stabil ([520c018](https://github.com/patimweb-labs/quiver-tools/commit/520c018fab01d4000ed8923c61b9fbe0d2cbedfd))
+* Umzug fällt auf die alten Namen zurück, statt leer anzufangen ([aaec5e7](https://github.com/patimweb-labs/quiver-tools/commit/aaec5e7b6d566dc6edf2cdb80abf07e25e352e77))
+
+
+### Umgebaut
+
+* Dateien im Datenordner englisch benennen und beim Start umziehen ([959f5eb](https://github.com/patimweb-labs/quiver-tools/commit/959f5eb8bff867b232f2e428771904edeb3daa07))
+* englische Namen für Dateien, Variablen und Tool-Parameter ([dcb81e7](https://github.com/patimweb-labs/quiver-tools/commit/dcb81e795bb8896936b94a300209a8bbc50eccf1))
+* englische Umgebungsvariablen und MCP-Parameter ([6e0cc7b](https://github.com/patimweb-labs/quiver-tools/commit/6e0cc7b6327ca7204ae0d1f0fe5f9276eab056b1))
+* **m365:** englische Parameter, Ergebnisfelder und Beschreibungen ([d3530f0](https://github.com/patimweb-labs/quiver-tools/commit/d3530f090824aa1e29dc625fb1e819e33ea88679))
+
+
+### Dokumentation
+
+* Umgebungsvariablen, Dateien und Parameter alt → neu ([fa08589](https://github.com/patimweb-labs/quiver-tools/commit/fa085891bd9d5509cda58be5caedd45026af3bd0))
+
 ## [0.4.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.3.0...v0.4.0) (2026-11-30)
 
 

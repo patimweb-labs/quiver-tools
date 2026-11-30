@@ -384,16 +384,18 @@ fn eintrag_enthaelt_mehrfach_mit_fuenf_feldern_und_token_link() {
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
         .collect();
+    // Die Namen bleiben die des Clients – ändern nur mit Client-Migration
+    // (`crates/kern/tests/eintrag_namen.rs`).
     assert_eq!(
         namen,
         vec![
             "url",
             "email",
             "api_token",
-            "only",
-            "allow_insecure",
-            "ca_certificate",
-            "write"
+            "nur",
+            "unverschluesselt_erlauben",
+            "ca_zertifikat",
+            "schreiben"
         ]
     );
 
@@ -417,17 +419,17 @@ fn eintrag_enthaelt_mehrfach_mit_fuenf_feldern_und_token_link() {
         json!("https://id.atlassian.com/manage-profile/security/api-tokens")
     );
     // Die Projektliste und der Schalter stehen danach.
-    assert_eq!(felder[3]["name"], json!("only"));
+    assert_eq!(felder[3]["name"], json!("nur"));
     assert_eq!(felder[3]["art"], json!("text"));
     assert_eq!(felder[3]["pflicht"], json!(false));
     assert!(felder[3]["beschreibung"].as_str().unwrap().contains("ABC"));
     // Härtung: http nur mit Schalter, eigenes CA-Zertifikat.
-    assert_eq!(felder[4]["name"], json!("allow_insecure"));
+    assert_eq!(felder[4]["name"], json!("unverschluesselt_erlauben"));
     assert_eq!(felder[4]["art"], json!("schalter"));
     assert_eq!(felder[4]["standard"], json!("aus"));
-    assert_eq!(felder[5]["name"], json!("ca_certificate"));
+    assert_eq!(felder[5]["name"], json!("ca_zertifikat"));
     assert_eq!(felder[5]["art"], json!("text"));
-    assert_eq!(felder[6]["name"], json!("write"));
+    assert_eq!(felder[6]["name"], json!("schreiben"));
     assert_eq!(felder[6]["art"], json!("schalter"));
     assert_eq!(felder[6]["standard"], json!("aus"));
     assert_eq!(felder[6]["pflicht"], json!(false));

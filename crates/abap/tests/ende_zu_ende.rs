@@ -433,18 +433,20 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
         .collect();
+    // Die Namen bleiben die des Clients – ändern nur mit Client-Migration
+    // (`crates/kern/tests/eintrag_namen.rs`).
     assert_eq!(
         namen,
         vec![
-            "user",
+            "benutzer",
             "url",
-            "client",
-            "language",
-            "password",
-            "verify_certificate",
-            "ca_certificate",
-            "allow_insecure",
-            "write"
+            "mandant",
+            "sprache",
+            "passwort",
+            "zertifikat_pruefen",
+            "ca_zertifikat",
+            "unverschluesselt_erlauben",
+            "schreiben"
         ]
     );
     assert_eq!(felder[0]["quelle"], json!("client"));
@@ -471,13 +473,13 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         .unwrap()
         .contains("Zertifikatsspeicher"));
     // Härtung: eigenes CA-Zertifikat, http nur mit Schalter.
-    assert_eq!(felder[6]["name"], json!("ca_certificate"));
+    assert_eq!(felder[6]["name"], json!("ca_zertifikat"));
     assert_eq!(felder[6]["art"], json!("text"));
-    assert_eq!(felder[7]["name"], json!("allow_insecure"));
+    assert_eq!(felder[7]["name"], json!("unverschluesselt_erlauben"));
     assert_eq!(felder[7]["art"], json!("schalter"));
     assert_eq!(felder[7]["standard"], json!("aus"));
     // Der Schalter „schreiben“ steht am Ende und ist im Zweifel aus.
-    assert_eq!(felder[8]["name"], json!("write"));
+    assert_eq!(felder[8]["name"], json!("schreiben"));
     assert_eq!(felder[8]["art"], json!("schalter"));
     assert_eq!(felder[8]["standard"], json!("aus"));
     assert_eq!(felder[8]["pflicht"], json!(false));

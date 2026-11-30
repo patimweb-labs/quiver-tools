@@ -1,10 +1,29 @@
 # Environment variables and data files
 
-Everything a quiver tool reads from its environment or writes into its data
-folder is named in English. The German names from 0.4.0 and earlier still work:
-the new name wins, the old one is the fallback
+Everything a quiver tool **reads** is named in English, and so are the files in
+the data folder. The German names from 0.4.0 and earlier still work: the new
+name wins, the old one is the fallback
 (`quiver_tools_kern::umgebung::env_with_legacy`). Files with an old name are
 renamed on the next start (`quiver_tools_kern::umzug`).
+
+## What the client sets today – and what the tool also understands
+
+The **field names in the library entry** (`quiver-<tool> eintrag`) are an
+exception: they stay German. They belong to the client, not to the tool. quiver
+stores the values and secrets of the user under exactly that key (in the vault,
+for example `…/passwort`) and builds `<NAME>_<FELD>` from it. A new name in the
+entry would make every user lose their values and passwords and reset the
+“allow writing” switches to their default. Therefore:
+
+| | Names | Who sets them |
+| --- | --- | --- |
+| **In the entry, hence in the environment today** | old (German) names, e.g. `ordner`, `schreiben` → `DRAWIO_ORDNER`, `DRAWIO_SCHREIBEN` | quiver, from the entry |
+| **Additionally understood by the tool** | new English names, e.g. `folder`, `write` → `DRAWIO_FOLDER`, `DRAWIO_WRITE` | a later client (phase 2) |
+
+The tool reads the new name first and falls back to the old one. The entry
+names are frozen until a client can carry the stored values over:
+`crates/kern/tests/eintrag_namen.rs` holds the list for every program – **change
+only with a client migration**.
 
 Two names are part of the contract with the client and are **not** changed:
 
@@ -15,7 +34,10 @@ Two names are part of the contract with the client and are **not** changed:
 
 ## Own variables of the tools
 
-| New (English) | Old (German, still read) |
+These are the names the tool reads. Where the entry also sets the variable, it
+uses the old name (right column) – see the section above.
+
+| New (English, read first) | Old (German, still read) |
 | --- | --- |
 | `QUIVER_ACCESS` | `QUIVER_ZUGAENGE` |
 | `QUIVER_SSH_DATA` | `QUIVER_SSH_DATEN` |
@@ -43,16 +65,25 @@ Unchanged (already English): `M365_CLIENT_ID`, `M365_TENANT`, `M365_SCOPES`,
 ## Fields of an access (`<TOOL>_<FIELD>`)
 
 Every field of a library entry becomes `<TOOL>_<FIELD>` in upper case (for
-example `outline` + `url` → `OUTLINE_URL`). The field names are English now, so
-their variables are too. The old name is read as a fallback:
+example `outline` + `url` → `OUTLINE_URL`). Because the entry still names the
+fields in German, the client sets the **old** variable (`OUTLINE_ORDNER`). The
+tool reads the **new** one first (`OUTLINE_FOLDER`) and falls back to the old
+one:
 
-| New field | Old field | Example |
+| New field (read first) | Old field (in the entry, hence what the client sets) | Example |
 | --- | --- | --- |
 | `user` | `benutzer` | `ZEP_USER` / `ZEP_BENUTZER` |
 | `password` | `passwort` | `ZEP_PASSWORD` / `ZEP_PASSWORT` |
 | `client` | `mandant` | `ABAP_CLIENT` / `ABAP_MANDANT` |
 | `language` | `sprache` | `ABAP_LANGUAGE` / `ABAP_SPRACHE` |
 | `write` | `schreiben` | `OUTLINE_WRITE` / `OUTLINE_SCHREIBEN` |
+| `write_mail` | `schreiben_mail` | `M365_WRITE_MAIL` / `M365_SCHREIBEN_MAIL` |
+| `write_calendar` | `schreiben_kalender` | `M365_WRITE_CALENDAR` / `M365_SCHREIBEN_KALENDER` |
+| `write_files` | `schreiben_dateien` | `M365_WRITE_FILES` / `M365_SCHREIBEN_DATEIEN` |
+| `write_teams` | `schreiben_teams` | `M365_WRITE_TEAMS` / `M365_SCHREIBEN_TEAMS` |
+| `write_planner` | `schreiben_planner` | `M365_WRITE_PLANNER` / `M365_SCHREIBEN_PLANNER` |
+| `write_contacts` | `schreiben_kontakte` | `M365_WRITE_CONTACTS` / `M365_SCHREIBEN_KONTAKTE` |
+| `write_onenote` | `schreiben_onenote` | `M365_WRITE_ONENOTE` / `M365_SCHREIBEN_ONENOTE` |
 | `folder` | `ordner` | `DRAWIO_FOLDER` / `DRAWIO_ORDNER` |
 | `address` | `adresse` | `EMAIL_ADDRESS` / `EMAIL_ADRESSE` |
 | `imap_security` | `imap_sicherheit` | `EMAIL_IMAP_SECURITY` / `EMAIL_IMAP_SICHERHEIT` |
@@ -67,7 +98,8 @@ their variables are too. The old name is read as a fallback:
 | `url`, `host`, `port`, `pat`, `token`, `api_key`, `name`, `email` | – | unchanged |
 
 The single source of truth is `quiver_tools_kern::umgebung::ALT_NACH_NEU` and
-`FELD_ALT_NACH_NEU`.
+`FELD_ALT_NACH_NEU`. `umgebung::eintrag_name` turns a new field name back into
+the name that goes into the entry.
 
 ## Files in the data folder
 

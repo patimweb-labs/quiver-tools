@@ -299,15 +299,17 @@ fn eintrag_enthaelt_mehrfach_mit_sechs_feldern() {
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
         .collect();
+    // Die Namen bleiben die des Clients – ändern nur mit Client-Migration
+    // (`crates/kern/tests/eintrag_namen.rs`).
     assert_eq!(
         namen,
         vec![
-            "user",
+            "benutzer",
             "host",
             "port",
             "anmelde_passwort",
-            "write",
-            "exchange_folder"
+            "schreiben",
+            "austauschordner"
         ]
     );
     assert_eq!(felder[0]["quelle"], json!("client"));

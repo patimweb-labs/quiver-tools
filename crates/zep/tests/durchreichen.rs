@@ -411,23 +411,26 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
     assert_eq!(eintrag["laufzeit"]["befehl"], json!("/pfad/quiver-zep"));
     assert_eq!(eintrag["laufzeit"]["umgebung"]["ZEP_URL"], json!("${url}"));
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["ZEP_USER"],
-        json!("${user}")
+        eintrag["laufzeit"]["umgebung"]["ZEP_BENUTZER"],
+        json!("${benutzer}")
     );
     assert_eq!(
-        eintrag["laufzeit"]["umgebung"]["ZEP_PASSWORD"],
-        json!("${password}")
+        eintrag["laufzeit"]["umgebung"]["ZEP_PASSWORT"],
+        json!("${passwort}")
     );
     assert_eq!(eintrag["felder"].as_array().unwrap().len(), 5);
     assert_eq!(eintrag["felder"][0]["name"], json!("url"));
     assert_eq!(eintrag["felder"][0]["quelle"], json!("client"));
-    assert_eq!(eintrag["felder"][1]["name"], json!("user"));
+    assert_eq!(eintrag["felder"][1]["name"], json!("benutzer"));
     assert_eq!(eintrag["felder"][1]["quelle"], json!("client"));
-    assert_eq!(eintrag["felder"][2]["name"], json!("password"));
+    assert_eq!(eintrag["felder"][2]["name"], json!("passwort"));
     assert_eq!(eintrag["felder"][2]["quelle"], json!("geheim"));
-    assert_eq!(eintrag["felder"][3]["name"], json!("allow_insecure"));
+    assert_eq!(
+        eintrag["felder"][3]["name"],
+        json!("unverschluesselt_erlauben")
+    );
     assert_eq!(eintrag["felder"][3]["standard"], json!("aus"));
-    assert_eq!(eintrag["felder"][4]["name"], json!("write"));
+    assert_eq!(eintrag["felder"][4]["name"], json!("schreiben"));
     assert_eq!(eintrag["felder"][4]["standard"], json!("aus"));
     assert!(eintrag.get("einrichtung").is_none(), "{eintrag}");
 }

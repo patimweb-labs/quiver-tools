@@ -13,6 +13,11 @@
 //! gelten weiter: [`env_with_legacy`] liest den neuen Namen zuerst und fällt
 //! sonst auf den alten zurück. So laufen eine bestehende Installation und ein
 //! älterer quiver-Client ohne Zutun weiter.
+//!
+//! Im **Bibliothekseintrag** stehen dagegen weiter die alten Namen
+//! ([`eintrag_name`]): sie sind der Schlüssel, unter dem der Client die Werte
+//! und Geheimnisse des Users ablegt. Erst wenn der Client sie mitnimmt, dürfen
+//! sie sich ändern.
 
 use std::collections::BTreeMap;
 
@@ -114,10 +119,15 @@ pub fn alter_name(neu: &str) -> Option<&'static str> {
 
 /// Alte (deutsche) und neue (englische) Namen der **Felder** selbst.
 ///
-/// Die Felder eines Zugangs stehen bei Werkzeugen mit mehreren Zugängen
-/// (`Werkzeug::mehrfach`) als JSON-Schlüssel in [`crate::zugaenge::UMGEBUNG`].
-/// Ein älterer quiver-Client schreibt dort noch die deutschen Namen; sie gelten
-/// weiter, solange es den neuen Schlüssel nicht gibt.
+/// Die Tabelle hat zwei Aufgaben:
+///
+/// - **Lesen**: die Felder eines Zugangs stehen bei Werkzeugen mit mehreren
+///   Zugängen (`Werkzeug::mehrfach`) als JSON-Schlüssel in
+///   [`crate::zugaenge::UMGEBUNG`]. Ein älterer quiver-Client schreibt dort noch
+///   die deutschen Namen; sie gelten weiter, solange es den neuen Schlüssel
+///   nicht gibt.
+/// - **Bibliothekseintrag**: [`eintrag_name`] gibt den deutschen Namen zurück,
+///   damit `quiver-<tool> eintrag` die stabilen Feldnamen behält (siehe dort).
 pub const FELD_ALT_NACH_NEU: &[(&str, &str)] = &[
     ("adresse", "address"),
     ("austauschordner", "exchange_folder"),
@@ -131,6 +141,13 @@ pub const FELD_ALT_NACH_NEU: &[(&str, &str)] = &[
     ("passwort", "password"),
     ("projekt", "project"),
     ("schreiben", "write"),
+    ("schreiben_dateien", "write_files"),
+    ("schreiben_kalender", "write_calendar"),
+    ("schreiben_kontakte", "write_contacts"),
+    ("schreiben_mail", "write_mail"),
+    ("schreiben_onenote", "write_onenote"),
+    ("schreiben_planner", "write_planner"),
+    ("schreiben_teams", "write_teams"),
     ("smtp_sicherheit", "smtp_security"),
     ("sprache", "language"),
     ("unverschluesselt_erlauben", "allow_insecure"),
@@ -143,6 +160,20 @@ pub fn feld_alter_name(neu: &str) -> Option<&'static str> {
         .iter()
         .find(|(_, neu_name)| *neu_name == neu)
         .map(|(alt, _)| *alt)
+}
+
+/// Der Name, unter dem ein Feld **im Bibliothekseintrag** steht.
+///
+/// Dieser Name gehört dem Client, nicht dem Werkzeug: quiver legt die Werte und
+/// Geheimnisse des Users unter genau diesem Schlüssel ab (im Tresor z. B. unter
+/// `…/passwort`) und bildet daraus `<NAME>_<FELD>`. Ein neuer Name hier ließe
+/// alle eingetragenen Werte und Passwörter fallen und stellte die Schalter auf
+/// ihren Standard zurück. Darum gibt [`eintrag_name`] den Namen aus
+/// [`FELD_ALT_NACH_NEU`] zurück – **ändern nur mit Client-Migration**
+/// (`docs/environment.md`). Gelesen wird trotzdem beides: erst der neue Name,
+/// dann der alte ([`crate::env_with_legacy`]).
+pub fn eintrag_name(neu: &str) -> &str {
+    feld_alter_name(neu).unwrap_or(neu)
 }
 
 /// Ein Wert aus der Umgebung: der neue Name gewinnt, sonst der alte.
@@ -499,6 +530,24 @@ mod tests {
             assert!(alter_name(neu).is_some(), "{neu} fehlt in ALT_NACH_NEU");
         }
         assert_eq!(alter_name("OUTLINE_URL"), None, "war schon englisch");
+    }
+
+    /// Die Feldnamen im Bibliothekseintrag bleiben die alten: der Client
+    /// speichert Werte und Geheimnisse unter ihnen.
+    #[test]
+    fn der_eintrag_behaelt_den_alten_namen() {
+        assert_eq!(eintrag_name("password"), "passwort");
+        assert_eq!(eintrag_name("allow_insecure"), "unverschluesselt_erlauben");
+        assert_eq!(eintrag_name("exchange_folder"), "austauschordner");
+        assert_eq!(eintrag_name("write_calendar"), "schreiben_kalender");
+        // War schon englisch: bleibt, wie es ist.
+        assert_eq!(eintrag_name("url"), "url");
+        assert_eq!(eintrag_name("api_key"), "api_key");
+        // Zweimal anwenden ändert nichts (der Name ist stabil).
+        for (_, neu) in FELD_ALT_NACH_NEU {
+            let einmal = eintrag_name(neu);
+            assert_eq!(eintrag_name(einmal), einmal);
+        }
     }
 
     /// Ein Feld eines Zugangs: der neue Name entsteht aus Werkzeug und Feld,

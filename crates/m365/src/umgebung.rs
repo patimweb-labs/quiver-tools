@@ -151,8 +151,14 @@ pub fn eintrag(befehl: Option<&str>) -> serde_json::Value {
         }),
     ];
     for bereich in BEREICHE.iter().filter(|bereich| bereich.name != "general") {
-        let feld = format!("write_{}", bereich.name);
-        umgebung.insert(bereich.variabale.into(), format!("${{{feld}}}").into());
+        // Die Namen im Eintrag bleiben die des Clients (`schreiben_mail`,
+        // `M365_SCHREIBEN_MAIL`): unter ihnen liegen Werte und Geheimnisse.
+        // Gelesen wird zuerst der neue Name (`schalter_mit` → `wert_mit_alt`).
+        let neu = format!("write_{}", bereich.name);
+        let feld = quiver_tools_kern::umgebung::eintrag_name(&neu);
+        let variable =
+            quiver_tools_kern::umgebung::alter_name(bereich.variabale).unwrap_or(bereich.variabale);
+        umgebung.insert(variable.into(), format!("${{{feld}}}").into());
         felder.push(serde_json::json!({
             "name": feld,
             "titel": bereich.titel,

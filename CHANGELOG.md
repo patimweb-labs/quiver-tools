@@ -8,6 +8,22 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.5.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.5.0...v0.5.1) (2026-11-30)
+
+
+### Behoben
+
+* **diagramm:** englische Modell-Schlüssel wie im Schema, deutsche als Alias ([71a1881](https://github.com/patimweb-labs/quiver-tools/commit/71a188160e8a4d483e7fc0c23028473a42d02fb8))
+* **diagramm:** englische Modell-Schlüssel wie im Schema, deutsche als Alias ([4034287](https://github.com/patimweb-labs/quiver-tools/commit/40342879d54a6a5e12ec0e96ab148f87aecdaa0f))
+
+
+### Dokumentation
+
+* Diagramm-Modell mit englischen Schlüsseln ([521b5e3](https://github.com/patimweb-labs/quiver-tools/commit/521b5e31ddec7befe817990ecf5f4f0817902e2f))
+* eine Seite je Tool, Härtung und Entwicklung nach docs/ ([8ac281e](https://github.com/patimweb-labs/quiver-tools/commit/8ac281e407943648a5d90e32e46daff631b8d8bf))
+* README als Produktseite (Entwurf) ([aa47075](https://github.com/patimweb-labs/quiver-tools/commit/aa4707565f86cbe24afd010948573fccfc1cb0ad))
+* README als Produktseite, eine Seite je Tool ([5231522](https://github.com/patimweb-labs/quiver-tools/commit/5231522b5bc67466faaa949049510f34d699b6a2))
+
 ## [0.5.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 

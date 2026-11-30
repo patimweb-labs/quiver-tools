@@ -42,7 +42,7 @@ fn anlegen_lesen_und_liste() {
     assert_eq!(liste[0].pfad, "entwurf.excalidraw");
     assert_eq!(liste[0].groesse, 21);
     assert!(
-        ordner.path().join(".sperre").is_file(),
+        ordner.path().join(".lock").is_file(),
         "die Sperrdatei liegt im Arbeitsordner"
     );
     assert!(

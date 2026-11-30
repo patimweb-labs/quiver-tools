@@ -30,11 +30,27 @@ struct Zustand {
     zeit: u64,
 }
 
+/// Der Name der Sperrdatei im Zustandsordner.
+pub const DATEI: &str = "routine-locked.json";
+/// Der bisherige Name derselben Datei.
+pub const DATEI_ALT: &str = "routine-gesperrt.json";
+
 impl Sperre {
     /// Die Sperre im Zustandsordner des Werkzeugs.
+    ///
+    /// Liegt dort noch die Datei unter ihrem deutschen Namen, wird sie
+    /// umbenannt; ein Fehler dabei hält den Start nicht auf, weil
+    /// [`Sperre::grund`] beide Namen liest.
     pub fn im_ordner(ordner: impl AsRef<Path>) -> Sperre {
+        let ordner = ordner.as_ref();
+        if let Err(fehler) = quiver_tools_kern::umzug::datei(ordner, DATEI_ALT, DATEI) {
+            tracing::warn!(
+                "{} ließ sich nicht umbenennen: {fehler}",
+                ordner.join(DATEI_ALT).display()
+            );
+        }
         Sperre {
-            pfad: ordner.as_ref().join("routine-gesperrt.json"),
+            pfad: ordner.join(DATEI),
         }
     }
 
@@ -53,7 +69,7 @@ impl Sperre {
     /// Eine unlesbare Datei gilt als gesperrt: im Zweifel keinen weiteren
     /// Anmeldeversuch wagen.
     pub fn grund(&self) -> Option<String> {
-        let roh = std::fs::read_to_string(&self.pfad).ok()?;
+        let roh = self.lesen()?;
         if roh.trim().is_empty() {
             return None;
         }
@@ -61,6 +77,15 @@ impl Sperre {
             Ok(zustand) => Some(zustand.grund),
             Err(_) => Some("Die Routine ist gesperrt (Zustand unlesbar).".to_string()),
         }
+    }
+
+    /// Der Inhalt der Datei; `None`, wenn es sie nicht gibt. Liegt sie nur
+    /// unter dem deutschen Namen, wird auch der gelesen.
+    fn lesen(&self) -> Option<String> {
+        std::fs::read_to_string(&self.pfad).ok().or_else(|| {
+            let alt = self.pfad.with_file_name(DATEI_ALT);
+            std::fs::read_to_string(alt).ok()
+        })
     }
 
     /// Ist die Routine gesperrt?
@@ -146,7 +171,46 @@ mod tests {
         assert!(!inhalt.contains("passwort"));
         assert_eq!(
             sperre.pfad().file_name().unwrap().to_str().unwrap(),
-            "routine-gesperrt.json"
+            "routine-locked.json"
         );
+    }
+
+    /// Eine bestehende Installation hat die Datei noch unter dem deutschen
+    /// Namen: sie wird umbenannt und weiter gelesen.
+    #[test]
+    fn der_deutsche_name_wird_umbenannt_und_weiter_gelesen() {
+        let ordner = tempfile::tempdir().unwrap();
+        std::fs::write(
+            ordner.path().join("routine-gesperrt.json"),
+            b"{\"grund\":\"gesperrt\",\"zeit\":1}",
+        )
+        .unwrap();
+
+        let sperre = Sperre::im_ordner(ordner.path());
+        assert!(!ordner.path().join(DATEI_ALT).exists(), "umbenannt");
+        assert!(ordner.path().join(DATEI).exists());
+        assert_eq!(sperre.grund().as_deref(), Some("gesperrt"));
+    }
+
+    /// Liegen beide Namen vor, gewinnt der neue; das Alte bleibt liegen.
+    #[test]
+    fn bei_beiden_namen_gewinnt_der_neue() {
+        let ordner = tempfile::tempdir().unwrap();
+        std::fs::write(
+            ordner.path().join(DATEI_ALT),
+            b"{\"grund\":\"alt\",\"zeit\":1}",
+        )
+        .unwrap();
+        std::fs::write(ordner.path().join(DATEI), b"{\"grund\":\"neu\",\"zeit\":2}").unwrap();
+
+        let sperre = Sperre::im_ordner(ordner.path());
+        assert_eq!(sperre.grund().as_deref(), Some("neu"));
+        let beiseite: Vec<_> = std::fs::read_dir(ordner.path())
+            .unwrap()
+            .flatten()
+            .map(|eintrag| eintrag.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with("routine-gesperrt.json.old-"))
+            .collect();
+        assert_eq!(beiseite.len(), 1, "{beiseite:?}");
     }
 }

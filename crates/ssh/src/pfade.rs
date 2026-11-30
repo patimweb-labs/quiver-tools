@@ -9,11 +9,11 @@
 //! bleiben offen.
 //!
 //! Ohne Vertrag (Tool allein gestartet) bleibt es beim bisherigen Ort
-//! `<daten>/quiver-tools/ssh/`; `<daten>` ist [`DATEN`] (`QUIVER_SSH_DATEN`,
+//! `<daten>/quiver-tools/ssh/`; `<daten>` ist [`DATEN`] (`QUIVER_SSH_DATA`,
 //! Tests setzen das auf einen temp-Ordner) oder `dirs::data_dir()`.
 //!
 //! ```text
-//! <daten>/ssh/schluessel/web-01_ed25519.enc   (+ .pub)   0600   (mit Vertrag)
+//! <daten>/ssh/keys/web-01_ed25519.enc         (+ .pub)   0600   (mit Vertrag)
 //! <daten>/ssh/known_hosts                                0600
 //! <daten>/quiver-tools/ssh/…                             wie bisher (ohne Vertrag)
 //! ```
@@ -26,16 +26,21 @@ use quiver_tools_kern::schluessel::Vertrag;
 use crate::verschluesselt::Schutz;
 
 /// Umgebungsvariable für `<daten>` (Tests, Sonderfälle).
-pub const DATEN: &str = "QUIVER_SSH_DATEN";
+pub const DATEN: &str = "QUIVER_SSH_DATA";
+
+/// Der bisherige Name derselben Variablen; ein älterer Aufruf setzt ihn noch.
+pub const DATEN_ALT: &str = "QUIVER_SSH_DATEN";
 
 /// Ordner für Schlüssel innerhalb von `<daten>/quiver-tools/ssh`.
-const SCHLUESSEL: &str = "schluessel";
+const SCHLUESSEL: &str = "keys";
+/// Der bisherige Name desselben Ordners (bis 0.4.0).
+const SCHLUESSEL_ALT: &str = "schluessel";
 
 /// Was an den Pfaden fehlt.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PfadFehler {
     #[error(
-        "Der Datenordner ist nicht bekannt – bitte QUIVER_SSH_DATEN setzen oder ein Home-Verzeichnis anlegen."
+        "Der Datenordner ist nicht bekannt – bitte QUIVER_SSH_DATA setzen oder ein Home-Verzeichnis anlegen."
     )]
     KeinDatenordner,
     #[error("{0} lässt sich nicht anlegen: {1}")]
@@ -86,18 +91,29 @@ impl Pfade {
                         ),
                     }
                 }
+                // Eine Installation aus 0.4.0 hat den Ordner schon im
+                // Datenordner des Clients, aber noch unter dem deutschen Namen.
+                neu.namens_umzug();
                 neu
             }
-            Vertrag::Ungueltig { grund, .. } => Pfade {
-                basis: bisheriger_ort(),
-                heim: heim(),
-                schutz: Schutz::Unlesbar(grund.start_text()),
-            },
-            Vertrag::NichtGesetzt => Pfade {
-                basis: bisheriger_ort(),
-                heim: heim(),
-                schutz: Schutz::Offen,
-            },
+            Vertrag::Ungueltig { grund, .. } => {
+                let pfade = Pfade {
+                    basis: bisheriger_ort(),
+                    heim: heim(),
+                    schutz: Schutz::Unlesbar(grund.start_text()),
+                };
+                pfade.namens_umzug();
+                pfade
+            }
+            Vertrag::NichtGesetzt => {
+                let pfade = Pfade {
+                    basis: bisheriger_ort(),
+                    heim: heim(),
+                    schutz: Schutz::Offen,
+                };
+                pfade.namens_umzug();
+                pfade
+            }
         }
     }
 
@@ -179,7 +195,36 @@ impl Pfade {
         Ok(dateien)
     }
 
-    /// Legt `<basis>/schluessel` mit Rechten 0700 an.
+    /// Den Ordner der Schlüssel von `schluessel` auf `keys` umbenennen
+    /// (einmalig, direkt nach dem Start).
+    ///
+    /// Liegt schon etwas unter dem neuen Namen, gewinnt das Neue; der alte
+    /// Ordner bleibt als `schluessel.old-<zeit>` daneben liegen. Ein Fehler
+    /// hält den Start nicht auf – dann wird unter dem neuen Namen weiter
+    /// gearbeitet und der alte Ordner bleibt unangetastet.
+    pub fn namens_umzug(&self) {
+        let Ok(basis) = self.basis() else {
+            return;
+        };
+        match quiver_tools_kern::umzug::ordner(&basis.join(SCHLUESSEL_ALT), &basis.join(SCHLUESSEL))
+        {
+            Ok(quiver_tools_kern::umzug::Umzug::Nichts) => {}
+            Ok(quiver_tools_kern::umzug::Umzug::Umbenannt) => {
+                tracing::info!("{} heißt jetzt {}", SCHLUESSEL_ALT, SCHLUESSEL);
+            }
+            Ok(quiver_tools_kern::umzug::Umzug::Beiseite(pfad)) => tracing::info!(
+                "{} lag schon vor; {} liegt jetzt als {} daneben.",
+                SCHLUESSEL,
+                SCHLUESSEL_ALT,
+                pfad.display()
+            ),
+            Err(fehler) => {
+                tracing::warn!("Der Schlüsselordner ließ sich nicht umbenennen: {fehler}")
+            }
+        }
+    }
+
+    /// Legt `<basis>/keys` mit Rechten 0700 an.
     pub fn anlegen(&self) -> Result<(), PfadFehler> {
         let ordner = self.basis()?.join(SCHLUESSEL);
         ordner_anlegen(&ordner)
@@ -196,7 +241,12 @@ impl Pfade {
         if neu_basis == alt {
             return Ok(false);
         }
-        let alt_schluessel = alt.join(SCHLUESSEL);
+        // Am alten Ort kann der Ordner noch deutsch heißen.
+        let alt_schluessel = if alt.join(SCHLUESSEL).exists() {
+            alt.join(SCHLUESSEL)
+        } else {
+            alt.join(SCHLUESSEL_ALT)
+        };
         let alt_hosts = alt.join("known_hosts");
         if !alt_schluessel.exists() && !alt_hosts.exists() {
             return Ok(false);
@@ -321,15 +371,13 @@ fn kopieren(
     Ok(())
 }
 
-/// Der bisherige Ort: `<QUIVER_SSH_DATEN>/quiver-tools/ssh` oder
+/// Der bisherige Ort: `<QUIVER_SSH_DATA>/quiver-tools/ssh` oder
 /// `<daten>/quiver-tools/ssh`.
 #[cfg(not(test))]
 fn bisheriger_ort() -> Option<PathBuf> {
-    match std::env::var_os(DATEN) {
-        Some(wert) if !wert.is_empty() => {
-            Some(PathBuf::from(wert).join("quiver-tools").join("ssh"))
-        }
-        _ => dirs::data_dir().map(|ordner| ordner.join("quiver-tools").join("ssh")),
+    match quiver_tools_kern::umgebung::env_with_legacy(DATEN, DATEN_ALT) {
+        Some(wert) => Some(PathBuf::from(wert).join("quiver-tools").join("ssh")),
+        None => dirs::data_dir().map(|ordner| ordner.join("quiver-tools").join("ssh")),
     }
 }
 
@@ -395,15 +443,15 @@ mod tests {
         let pfade = Pfade::neu("/daten/quiver-tools/ssh", None);
         assert_eq!(
             pfade.schluessel("web-01").unwrap(),
-            PathBuf::from("/daten/quiver-tools/ssh/schluessel/web-01_ed25519")
+            PathBuf::from("/daten/quiver-tools/ssh/keys/web-01_ed25519")
         );
         assert_eq!(
             pfade.vorlaeufig("web-01").unwrap(),
-            PathBuf::from("/daten/quiver-tools/ssh/schluessel/web-01_ed25519.neu")
+            PathBuf::from("/daten/quiver-tools/ssh/keys/web-01_ed25519.neu")
         );
         assert_eq!(
             oeffentlich(&pfade.vorlaeufig("web-01").unwrap()),
-            PathBuf::from("/daten/quiver-tools/ssh/schluessel/web-01_ed25519.neu.pub")
+            PathBuf::from("/daten/quiver-tools/ssh/keys/web-01_ed25519.neu.pub")
         );
         assert_eq!(
             pfade.bekannte_hosts().unwrap(),
@@ -421,19 +469,19 @@ mod tests {
         let pfade = Pfade::mit_schutz("/daten/ssh", None, schutz);
         assert_eq!(
             pfade.schluessel("web-01").unwrap(),
-            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.enc")
+            PathBuf::from("/daten/ssh/keys/web-01_ed25519.enc")
         );
         assert_eq!(
             pfade.vorlaeufig("web-01").unwrap(),
-            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.neu.enc")
+            PathBuf::from("/daten/ssh/keys/web-01_ed25519.neu.enc")
         );
         assert_eq!(
             oeffentlich(&pfade.schluessel("web-01").unwrap()),
-            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.pub")
+            PathBuf::from("/daten/ssh/keys/web-01_ed25519.pub")
         );
         assert_eq!(
             oeffentlich(&pfade.vorlaeufig("web-01").unwrap()),
-            PathBuf::from("/daten/ssh/schluessel/web-01_ed25519.neu.pub")
+            PathBuf::from("/daten/ssh/keys/web-01_ed25519.neu.pub")
         );
     }
 

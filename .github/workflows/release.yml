@@ -239,6 +239,40 @@ jobs:
           fi
           ls -la release
 
+      # Eine Liste **aller** Programme aller Systeme mit Größe und SHA-256 –
+      # aus den `LISTE.json` der Archive. Clients prüfen ein Programm, das ihr
+      # Server ihnen gibt, gegen diese Liste (eine zweite Quelle neben dem
+      # Server). Sie liegt vor den Prüfsummen, `SHA256SUMS` deckt sie mit ab.
+      - name: Programmliste
+        working-directory: release
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import glob, json, re, tarfile
+          programme = []
+          version = None
+          for archiv in sorted(glob.glob("quiver-tools-*.tar.gz")):
+              with tarfile.open(archiv) as tar:
+                  liste = json.load(tar.extractfile("LISTE.json"))
+              version = version or liste["version"]
+              if liste["version"] != version:
+                  raise SystemExit(f"{archiv}: Version {liste['version']} statt {version}")
+              for p in liste["programme"]:
+                  if not re.fullmatch(r"[0-9a-f]{64}", p["sha256"]):
+                      raise SystemExit(f"{archiv}: Prüfsumme von {p['name']} ungültig")
+                  programme.append({
+                      "name": p["name"], "version": p["version"],
+                      "system": liste["system"], "arch": liste["arch"],
+                      "groesse": p["groesse"], "sha256": p["sha256"],
+                  })
+          if len(programme) == 0:
+              raise SystemExit("keine Programme in den Archiven")
+          programme.sort(key=lambda p: (p["system"], p["arch"], p["name"]))
+          with open("PROGRAMME.json", "w") as datei:
+              json.dump({"version": version, "programme": programme}, datei, indent=1)
+          print(f"{len(programme)} Programme in PROGRAMME.json")
+          PY
+
       - name: Prüfsummen
         working-directory: release
         run: |

@@ -48,24 +48,30 @@ impl Form {
         Form::Schwimmbahn,
     ];
 
-    /// Name im Werkzeugaufruf (`rechteck`, `raute`, …).
+    /// Name im Werkzeugaufruf (`rectangle`, `rhombus`, …).
     pub fn name(self) -> &'static str {
+        self.bezeichnungen()[0]
+    }
+
+    /// Name und alter deutscher Name (für [`Form::aus_name`]).
+    fn bezeichnungen(self) -> [&'static str; 2] {
         match self {
-            Form::Rechteck => "rechteck",
-            Form::Raute => "raute",
-            Form::Ellipse => "ellipse",
-            Form::Zylinder => "zylinder",
-            Form::Notiz => "notiz",
-            Form::Text => "text",
-            Form::Schwimmbahn => "schwimmbahn",
+            Form::Rechteck => ["rectangle", "rechteck"],
+            Form::Raute => ["rhombus", "raute"],
+            Form::Ellipse => ["ellipse", "ellipse"],
+            Form::Zylinder => ["cylinder", "zylinder"],
+            Form::Notiz => ["note", "notiz"],
+            Form::Text => ["text", "text"],
+            Form::Schwimmbahn => ["swimlane", "schwimmbahn"],
         }
     }
 
-    /// Umgekehrter Weg: Name aus dem Aufruf.
+    /// Umgekehrter Weg: Name aus dem Aufruf, deutsch weiter erlaubt.
     pub fn aus_name(name: &str) -> Option<Form> {
+        let gesucht = name.trim().to_ascii_lowercase();
         Form::ALLE
             .into_iter()
-            .find(|form| form.name() == name.trim().to_ascii_lowercase())
+            .find(|form| form.bezeichnungen().iter().any(|name| *name == gesucht))
     }
 
     /// Die Namen als Aufzählung für Fehlermeldungen.

@@ -326,7 +326,7 @@ fn geaendert_wird_nur_mit_dem_gelesenen_stand() {
     );
     assert!(lesen.contains(&stand_neu), "{lesen}");
     assert!(lesen.contains("Abgeschlossen"), "{lesen}");
-    assert!(lesen.contains("raute"), "{lesen}");
+    assert!(lesen.contains("rhombus"), "{lesen}");
 
     // Mit dem alten Stand wird nichts geschrieben.
     let alt = fehler(aufruf(
@@ -660,4 +660,224 @@ fn ein_zu_langer_link_nennt_den_pfad_statt_eines_fehlers() {
         umgebung.browser.adressen.lock().unwrap().is_empty(),
         "der Browser wurde trotzdem geöffnet"
     );
+}
+
+// ------------------------------------------------- Vertrag: Schema und Code
+
+/// Die Namen der Eigenschaften eines Objekt-Schemas, sortiert.
+fn eigenschaften(schema: &Value) -> Vec<String> {
+    let mut namen: Vec<String> = schema["properties"]
+        .as_object()
+        .expect("Schema ohne properties")
+        .keys()
+        .cloned()
+        .collect();
+    namen.sort();
+    namen
+}
+
+/// Die erlaubten Werte einer Aufzählung im Schema (`oneOf`/`const` oder `enum`).
+///
+/// Ein Wahlfeld (`Option`) steht als `anyOf` mit einer `null`-Variante daneben;
+/// hier zählt der Zweig, der die Werte nennt.
+fn werte(schema: &Value) -> Vec<String> {
+    if let Some(zweige) = schema["anyOf"].as_array() {
+        for zweig in zweige {
+            if zweig["type"] != json!("null") {
+                return werte(zweig);
+            }
+        }
+    }
+    if let Some(zweige) = schema["oneOf"].as_array() {
+        let mut werte: Vec<String> = zweige
+            .iter()
+            .filter_map(|zweig| zweig["const"].as_str().map(str::to_string))
+            .collect();
+        werte.sort();
+        return werte;
+    }
+    let mut werte: Vec<String> = schema["enum"]
+        .as_array()
+        .map(|werte| {
+            werte
+                .iter()
+                .filter_map(|wert| wert.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    werte.sort();
+    werte
+}
+
+/// Ein Beispiel, das **nur** Namen und Werte aus diesem Schema verwendet.
+///
+/// Pflichtfelder werden gefüllt, Wahlfelder weggelassen; Aufzählungen nehmen
+/// ihren ersten erlaubten Wert. So kann der Aufruf nur an einer Abweichung
+/// zwischen Schema und Code scheitern – nicht an einer fehlenden Angabe.
+fn beispiel(schema: &Value, zaehler: &mut usize) -> Value {
+    if let Some(zweige) = schema["anyOf"].as_array() {
+        let mut ohne_null: Vec<&Value> = zweige
+            .iter()
+            .filter(|zweig| zweig["type"] != json!("null"))
+            .collect();
+        ohne_null.sort_by_key(|zweig| zweig["type"] == json!("null"));
+        if let Some(zweig) = ohne_null.first() {
+            return beispiel(zweig, zaehler);
+        }
+    }
+    if let Some(constante) = schema.get("const") {
+        return constante.clone();
+    }
+    if let Some(zweige) = schema["oneOf"].as_array() {
+        return zweige
+            .first()
+            .map(|zweig| beispiel(zweig, zaehler))
+            .unwrap_or(Value::Null);
+    }
+    if let Some(werte) = schema["enum"].as_array() {
+        return werte.first().cloned().unwrap_or(Value::Null);
+    }
+    match schema["type"].as_str().unwrap_or_default() {
+        "object" => {
+            let mut objekt = serde_json::Map::new();
+            for pflicht in schema["required"].as_array().into_iter().flatten() {
+                let name = pflicht.as_str().expect("Pflichtfeld ist ein Name");
+                let feld = schema["properties"]
+                    .get(name)
+                    .expect("Pflichtfeld steht nicht in properties");
+                objekt.insert(name.to_string(), beispiel(feld, zaehler));
+            }
+            Value::Object(objekt)
+        }
+        "array" => Value::Array(vec![beispiel(&schema["items"], zaehler)]),
+        "integer" => json!(1),
+        "number" => json!(1.0),
+        "boolean" => json!(true),
+        _ => {
+            *zaehler += 1;
+            json!(format!("wert-{zaehler}"))
+        }
+    }
+}
+
+/// Das Modell-Schema eines Werkzeugs.
+fn modell_schema(umgebung: &Umgebung, name: &str) -> Value {
+    let werkzeuge = umgebung.server.werkzeuge();
+    let werkzeug = werkzeuge
+        .iter()
+        .find(|werkzeug| werkzeug.name == name)
+        .unwrap_or_else(|| panic!("{name} fehlt"));
+    werkzeug.input_schema["properties"]["model"].clone()
+}
+
+/// Das Schema nennt genau die Namen, die der Code annimmt – und ein Beispiel
+/// nur aus diesen Namen wird angenommen; die alten deutschen ebenso.
+#[test]
+fn das_modell_schema_passt_zum_code() {
+    let umgebung = umgebung(true);
+
+    for name in ["drawio_erstellen", "drawio_seite_hinzufuegen"] {
+        let schema = modell_schema(&umgebung, name);
+        assert_eq!(
+            eigenschaften(&schema),
+            ["direction", "edges", "groups", "nodes"],
+            "{name}: {schema}"
+        );
+        assert_eq!(schema["required"], json!(["nodes"]), "{name}");
+        assert_eq!(
+            eigenschaften(&schema["properties"]["nodes"]["items"]),
+            ["color", "group", "id", "shape", "text"],
+            "{name}"
+        );
+        assert_eq!(
+            eigenschaften(&schema["properties"]["edges"]["items"]),
+            ["from", "kind", "text", "to"],
+            "{name}"
+        );
+        assert_eq!(
+            eigenschaften(&schema["properties"]["groups"]["items"]),
+            ["id", "title"],
+            "{name}"
+        );
+        assert_eq!(
+            werte(&schema["properties"]["direction"]),
+            ["down", "right"],
+            "{name}"
+        );
+        assert_eq!(
+            werte(&schema["properties"]["nodes"]["items"]["properties"]["shape"]),
+            ["cylinder", "ellipse", "note", "rectangle", "rhombus"],
+            "{name}"
+        );
+        assert_eq!(
+            werte(&schema["properties"]["nodes"]["items"]["properties"]["color"]),
+            [
+                "blue",
+                "green",
+                "grey",
+                "orange",
+                "purple",
+                "red",
+                "turquoise",
+                "yellow"
+            ],
+            "{name}"
+        );
+        assert_eq!(
+            werte(&schema["properties"]["edges"]["items"]["properties"]["kind"]),
+            ["arrow", "dashed", "line"],
+            "{name}"
+        );
+    }
+
+    // Ein Beispiel nur mit den Namen aus dem Schema.
+    let schema = modell_schema(&umgebung, "drawio_erstellen");
+    let mut zaehler = 0;
+    let englisch = beispiel(&schema, &mut zaehler);
+    let erstellt = antwort(
+        &umgebung,
+        "drawio_erstellen",
+        json!({ "file": "schema.drawio", "model": englisch }),
+    );
+    assert!(erstellt.contains("„schema.drawio“ angelegt"), "{erstellt}");
+    let stand_schema = stand(&erstellt);
+
+    // Dasselbe Modell mit den alten deutschen Namen.
+    let deutsch = json!({
+        "richtung": "unten",
+        "knoten": [
+            { "id": "start", "text": "Antrag", "form": "ellipse", "farbe": "blau" },
+            { "id": "ende", "text": "Fertig" }
+        ],
+        "kanten": [ { "von": "start", "nach": "ende", "art": "gestrichelt" } ],
+        "gruppen": [ { "id": "vorgang", "titel": "Vorgang" } ]
+    });
+    let erstellt = antwort(
+        &umgebung,
+        "drawio_erstellen",
+        json!({ "file": "alt.drawio", "modell": deutsch }),
+    );
+    assert!(erstellt.contains("„alt.drawio“ angelegt"), "{erstellt}");
+
+    // Ein volles Modell mit den englischen Namen, auch als neue Seite.
+    let englisch = json!({
+        "direction": "right",
+        "nodes": [
+            { "id": "start", "text": "Antrag", "shape": "ellipse", "color": "blue" },
+            { "id": "ende", "text": "Fertig", "group": "vorgang" }
+        ],
+        "edges": [ { "from": "start", "to": "ende", "kind": "dashed", "text": "weiter" } ],
+        "groups": [ { "id": "vorgang", "title": "Vorgang" } ]
+    });
+    let angehaengt = antwort(
+        &umgebung,
+        "drawio_seite_hinzufuegen",
+        json!({
+            "file": "schema.drawio",
+            "revision": stand_schema,
+            "name": "Englisch",
+            "model": englisch
+        }),
+    );
+    assert!(angehaengt.contains("angehängt"), "{angehaengt}");
 }

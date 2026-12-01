@@ -1,0 +1,5 @@
+# Abhängigkeiten von `npm ci` — kommen aus package-lock.json, nie aus dem Repo.
+node_modules/
+
+# Der Bau legt das npm-Paket hier ab, damit Bun es einbettet; danach ist es weg.
+paket.tgz

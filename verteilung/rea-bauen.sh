@@ -91,9 +91,20 @@ echo "==> $ziel, quiver-rea $version"
 
 # --- 1. Node ---------------------------------------------------------------
 
-node_version=$(node -p "require('$sperre').version")
-node_datei=$(node -p "require('$sperre').dateien['$ziel'].name")
-node_summe=$(node -p "require('$sperre').dateien['$ziel'].sha256")
+# Node unter Windows versteht keine Git-Bash-Pfade (`/d/a/…`): den Pfad mit
+# `cygpath -m` umschreiben und als Argument übergeben, nicht in den Code einbauen.
+if command -v cygpath >/dev/null 2>&1; then
+    sperre_node=$(cygpath -m "$sperre")
+else
+    sperre_node=$sperre
+fi
+sperre_lesen() {
+    node -e 'const d = require(process.argv[1]); process.stdout.write(String(eval(process.argv[2])))' \
+        "$sperre_node" "$1"
+}
+node_version=$(sperre_lesen "d.version")
+node_datei=$(sperre_lesen "d.dateien['$ziel'].name")
+node_summe=$(sperre_lesen "d.dateien['$ziel'].sha256")
 
 mkdir -p "$abholung"
 gepackt="$abholung/$node_datei"

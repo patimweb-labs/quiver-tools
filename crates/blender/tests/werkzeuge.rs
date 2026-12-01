@@ -153,11 +153,19 @@ async fn jedes_werkzeug_hat_einen_rundlauf() {
     let ordner = tempfile::tempdir().unwrap();
     let blend = ordner.path().join("szene.blend");
     std::fs::write(&blend, b"BLENDER-v300").unwrap();
+    // Die `_for_cli`-Werkzeuge brauchen ein Fake-Blender als Shell-Skript;
+    // das gibt es nur unter Unix. Unter Windows laufen alle anderen Rundläufe.
+    #[cfg(unix)]
     let programm = fake_blender(ordner.path());
+    #[cfg(not(unix))]
+    let programm = ordner.path().join("kein-blender.exe");
     let server = BlenderServer::mit(zugang(attrappe.port, true), attrappe.ziel(), programm, true);
 
     for tool in server.werkzeuge() {
         if tool.name == "blender_profile" || tool.name == "blender_status" {
+            continue;
+        }
+        if cfg!(not(unix)) && tool.name.ends_with("_for_cli") {
             continue;
         }
         let argumente = beispiel_argumente(&tool, &blend);

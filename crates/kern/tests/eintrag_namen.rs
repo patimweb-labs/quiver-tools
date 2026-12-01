@@ -157,6 +157,12 @@ const PROGRAMME: &[Programm] = &[
         umgebung: Some(&[]),
     },
     Programm {
+        id: "skills",
+        name: "skills",
+        felder: &["install", "filter"],
+        umgebung: Some(&[]),
+    },
+    Programm {
         id: "ssh",
         name: "ssh",
         felder: &[
@@ -219,6 +225,7 @@ fn eintraege() -> Vec<(&'static str, Value)> {
             quiver_m365::umgebung::eintrag(Some("quiver-m365")),
         ),
         bau("outline", &quiver_outline::Outline),
+        bau("skills", &quiver_skills::Skills),
         bau("ssh", &quiver_ssh::Ssh),
         bau("zep", &quiver_zep::Zep),
         bau("zephyr", &quiver_zephyr::Zephyr),

@@ -152,23 +152,29 @@ fn daten_local(
 mod tests {
     use super::*;
 
+    /// Ein absoluter Datenordner auf jedem System (Windows braucht ein Laufwerk).
+    #[cfg(windows)]
+    const BASIS: &str = r"C:\daten\7";
+    #[cfg(not(windows))]
+    const BASIS: &str = "/daten/7";
+
     fn datenordner() -> Option<String> {
-        Some("/daten/7".to_string())
+        Some(BASIS.to_string())
     }
 
     #[test]
     fn quiver_tool_data_gewinnt() {
         let orte = Orte::aus_werten(datenordner(), Some("/home/p".into()), None, None).unwrap();
-        assert_eq!(orte.basis(), Path::new("/daten/7"));
-        assert_eq!(orte.runtime(), Path::new("/daten/7/runtime"));
+        assert_eq!(orte.basis(), Path::new(BASIS));
+        assert_eq!(orte.runtime(), Path::new(BASIS).join("runtime"));
         assert_eq!(
             orte.laufzeit("0.5.1-abc"),
-            Path::new("/daten/7/runtime/0.5.1-abc")
+            Path::new(BASIS).join("runtime").join("0.5.1-abc")
         );
-        assert_eq!(orte.rea_daten(), Path::new("/daten/7/rea"));
-        assert_eq!(orte.ghidra(), Path::new("/daten/7/ghidra"));
-        assert_eq!(orte.jdk(), Path::new("/daten/7/jdk"));
-        assert_eq!(orte.abholung(), Path::new("/daten/7/abholung"));
+        assert_eq!(orte.rea_daten(), Path::new(BASIS).join("rea"));
+        assert_eq!(orte.ghidra(), Path::new(BASIS).join("ghidra"));
+        assert_eq!(orte.jdk(), Path::new(BASIS).join("jdk"));
+        assert_eq!(orte.abholung(), Path::new(BASIS).join("abholung"));
     }
 
     #[test]
@@ -197,6 +203,25 @@ mod tests {
         assert_eq!(orte.runtime(), Path::new(erwartet).join("runtime"));
     }
 
+    /// Unter Windows gilt `LOCALAPPDATA`, nicht das umherziehende Profil.
+    #[cfg(windows)]
+    #[test]
+    fn unter_windows_gewinnt_localappdata() {
+        let orte = Orte::aus_werten(
+            None,
+            Some(r"C:\Users\p".into()),
+            Some(r"C:\Users\p\AppData\Local".into()),
+            Some(r"C:\xdg".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            orte.basis(),
+            Path::new(r"C:\Users\p\AppData\Local\quiver-tools\rea")
+        );
+    }
+
+    /// XDG gilt nur unter Linux und macOS; Windows nimmt `LOCALAPPDATA`.
+    #[cfg(not(windows))]
     #[test]
     fn ein_gesetztes_xdg_data_home_gewinnt() {
         let orte =

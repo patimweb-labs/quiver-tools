@@ -181,8 +181,25 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// Ein absoluter Datenordner auf jedem System (Windows braucht ein Laufwerk).
+    #[cfg(windows)]
+    const BASIS: &str = r"C:\daten\7";
+    #[cfg(not(windows))]
+    const BASIS: &str = "/daten/7";
+
+    /// `BASIS` plus Teilpfad, mit dem Trenner des Systems.
+    fn unter(teil: &str) -> PathBuf {
+        teil.split('/')
+            .fold(PathBuf::from(BASIS), |pfad, stueck| pfad.join(stueck))
+    }
+
+    /// Der Wert als Pfad – so vergleicht der Test unabhängig vom Trenner.
+    fn pfad(umgebung: &[(OsString, OsString)], name: &str) -> PathBuf {
+        PathBuf::from(wert(umgebung, name).unwrap())
+    }
+
     fn orte() -> Orte {
-        Orte::aus_werten(Some("/daten/7".into()), None, None, None).unwrap()
+        Orte::aus_werten(Some(BASIS.into()), None, None, None).unwrap()
     }
 
     fn wert(umgebung: &[(OsString, OsString)], name: &str) -> Option<String> {
@@ -198,16 +215,13 @@ mod tests {
             Vec::<(OsString, OsString)>::new(),
             &aenderungen(&orte(), None, None),
         );
-        assert_eq!(wert(&umgebung, "HOME").unwrap(), "/daten/7/rea/home");
-        assert_eq!(wert(&umgebung, "USERPROFILE").unwrap(), "/daten/7/rea/home");
+        assert_eq!(pfad(&umgebung, "HOME"), unter("rea/home"));
+        assert_eq!(pfad(&umgebung, "USERPROFILE"), unter("rea/home"));
+        assert_eq!(pfad(&umgebung, "XDG_CACHE_HOME"), unter("rea/cache"));
+        assert_eq!(pfad(&umgebung, "TMPDIR"), unter("rea/tmp"));
         assert_eq!(
-            wert(&umgebung, "XDG_CACHE_HOME").unwrap(),
-            "/daten/7/rea/cache"
-        );
-        assert_eq!(wert(&umgebung, "TMPDIR").unwrap(), "/daten/7/rea/tmp");
-        assert_eq!(
-            wert(&umgebung, "REA_KUNA_CACHE_DIR").unwrap(),
-            "/daten/7/rea/cache/rea/kuna"
+            pfad(&umgebung, "REA_KUNA_CACHE_DIR"),
+            unter("rea/cache/rea/kuna")
         );
     }
 
@@ -221,7 +235,7 @@ mod tests {
         let umgebung = bauen(geerbt, &aenderungen(&orte(), None, None));
         let homes: Vec<_> = umgebung.iter().filter(|(name, _)| name == "HOME").collect();
         assert_eq!(homes.len(), 1);
-        assert_eq!(homes[0].1, OsString::from("/daten/7/rea/home"));
+        assert_eq!(PathBuf::from(&homes[0].1), unter("rea/home"));
         assert_eq!(wert(&umgebung, "PATH").unwrap(), "/usr/bin");
         assert!(wert(&umgebung, "HOMEDRIVE").is_none());
     }
@@ -260,17 +274,14 @@ mod tests {
             Vec::<(OsString, OsString)>::new(),
             &aenderungen(
                 &orte(),
-                Some(&PathBuf::from("/daten/7/ghidra/12.2")),
-                Some(&PathBuf::from("/daten/7/jdk/21.0.13+9")),
+                Some(&unter("ghidra/12.1.4")),
+                Some(&unter("jdk/21.0.13+9")),
             ),
         );
         assert_eq!(
-            wert(&umgebung, "GHIDRA_INSTALL_DIR").unwrap(),
-            "/daten/7/ghidra/12.2"
+            pfad(&umgebung, "GHIDRA_INSTALL_DIR"),
+            unter("ghidra/12.1.4")
         );
-        assert_eq!(
-            wert(&umgebung, "JAVA_HOME").unwrap(),
-            "/daten/7/jdk/21.0.13+9"
-        );
+        assert_eq!(pfad(&umgebung, "JAVA_HOME"), unter("jdk/21.0.13+9"));
     }
 }

@@ -193,7 +193,7 @@ fn ein_abgebrochener_aufruf_wird_abgebrochen_gemeldet() {
     let sammler = Sammler::default();
     // Zuerst der Aufruf, dann der Abbruch — beides vor dem Ende des Eingangs.
     let anfrage = concat!(
-        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"ghidra_install","arguments":{"confirm":true}}}"#,
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"ghidra_install","arguments":{}}}"#,
         "\n",
         r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":7,"reason":"test"}}"#,
         "\n",
@@ -208,14 +208,20 @@ fn ein_abgebrochener_aufruf_wird_abgebrochen_gemeldet() {
     )
     .unwrap();
 
-    // Der Aufruf endet in jedem Fall mit einer Antwort (Ergebnis oder Fehler) —
-    // kein hängendes Werkzeug. Ob er vorher abgebrochen wurde, hängt am Timing;
-    // geprüft wird, dass die Antwort kommt.
+    // Ohne `confirm` gibt es nur den Plan – kein Netz im Test. Geprüft wird:
+    // Der Abbruch lässt nichts hängen (wir sind hier angekommen), es wurde
+    // nichts geladen, und kommt eine Antwort, ist sie die auf genau diesen
+    // Aufruf. Nach MCP darf eine abgebrochene Anfrage auch ohne Antwort bleiben.
     let ausgabe = sammler.text();
-    assert!(
-        ausgabe.contains("\"id\":7"),
-        "keine Antwort auf den abgebrochenen Aufruf: {ausgabe}"
-    );
+    for zeile in ausgabe.lines().filter(|zeile| !zeile.trim().is_empty()) {
+        let wert: serde_json::Value = serde_json::from_str(zeile).unwrap();
+        assert_eq!(wert["id"], 7, "fremde Antwort: {zeile}");
+    }
+    let abholung = ziel.path().join("abholung");
+    let geladen = std::fs::read_dir(&abholung)
+        .map(|eintraege| eintraege.count())
+        .unwrap_or(0);
+    assert_eq!(geladen, 0, "ohne confirm darf nichts geladen werden");
 }
 
 #[test]

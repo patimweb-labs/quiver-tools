@@ -141,7 +141,7 @@ ein kleines Rust-Programm (`crates/rea`, MIT) mit einem eingebetteten Archiv aus
 
 | System | Architektur | Programm | entpackt |
 | --- | --- | --- | --- |
-| macOS | `aarch64` | **49 MB** (48.712.472 Bytes, davon 43 MB Archiv) | 308 MB |
+| macOS | `aarch64` | **49 MB** (48.712.472 Bytes, davon 43 MB Archiv) | 308 MB (10.868 Dateien) |
 | macOS | `x86_64` | offen | offen |
 | Linux | `x86_64`, `aarch64` | offen | offen |
 | Windows | `x86_64` | offen | offen |

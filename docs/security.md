@@ -100,6 +100,27 @@ a secret.
   they get a DACL that names only the current user and switches inheritance off
   (`windows-sys`, `SetNamedSecurityInfoW`).
 
+## Blender: no sign-in, therefore loopback only
+
+`quiver-blender` talks to an add-on **inside Blender**, and that add-on has no
+authentication: whoever reaches its TCP port runs arbitrary Python in Blender.
+The program therefore connects to the configured `mcp_host` and to nothing else —
+no list, no discovery, no redirect. `blender_status` warns as soon as that host
+is not this machine (`localhost`, `127.0.0.0/8`, `::1`, `*.localhost`).
+
+`BLENDER_EXECUTE_CODE` (`execute_code`, **on** by default) removes
+`execute_blender_code` and `execute_blender_code_for_cli` from the tool list and
+answers a call on them with a hint — without sending a request. Because the
+original has no `write` switch, the four `jump_*` tools and
+`render_thumbnail_to_path` are **not** behind one either; they carry
+`destructiveHint` exactly as the original does. That deviation from the write
+switch of this repository is recorded in [ADR 0015](adr/0015-blender.md).
+Limits: 64 MiB per answer, 300 s to the add-on (2 s for `blender_status`),
+120 s for `blender --background`.
+
+The add-on is not ours and not distributed here; the user installs the official
+extension from Blender Lab.
+
 ## Tests
 
 - A fuzz test (fixed seed, 20 000 generated inputs) feeds every reader: draw.io

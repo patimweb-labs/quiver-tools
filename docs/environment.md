@@ -96,6 +96,7 @@ one:
 | `base_url` | `basis_url` | `ZEPHYR_BASE_URL` / `ZEPHYR_BASIS_URL` |
 | `exchange_folder` | `austauschordner` | (SSH, inside `QUIVER_ACCESS`) |
 | `url`, `host`, `port`, `pat`, `token`, `api_key`, `name`, `email` | – | unchanged |
+| `mcp_host`, `mcp_port`, `path`, `execute_code` | – | `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT`, `BLENDER_PATH`, `BLENDER_EXECUTE_CODE` (new in 0.6.0, no old names) |
 
 The single source of truth is `quiver_tools_kern::umgebung::ALT_NACH_NEU` and
 `FELD_ALT_NACH_NEU`. `umgebung::eintrag_name` turns a new field name back into

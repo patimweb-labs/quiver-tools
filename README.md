@@ -1,7 +1,7 @@
 <h1 align="center">quiver-tools</h1>
 
 <p align="center">
-  <strong>Twelve MCP tools for real work — mail, calendar, wiki, tickets, servers, SAP, diagrams.</strong><br>
+  <strong>Thirteen MCP tools for real work — mail, calendar, wiki, tickets, servers, SAP, diagrams, 3D.</strong><br>
   Pure Rust, one small program each, distributed and configured by
   <a href="https://github.com/patimweb-labs/mcp-quiver">mcp-quiver</a>.
 </p>
@@ -27,6 +27,14 @@
 | [**ABAP**](docs/tools/abap.md) | read, search and check ABAP code over SAP ADT, across several systems |
 | [**draw.io**](docs/tools/drawio.md) | read, change and draw `.drawio` diagrams, open them in the browser |
 | [**Excalidraw**](docs/tools/excalidraw.md) | create, read and change Excalidraw files, export them as images |
+| [**Blender**](docs/tools/blender.md) | read a scene, screenshot it, switch workspaces, render, run Python — plus full-text search over the bundled API and manual (port of the official Blender Lab server) |
+
+Everything here is MIT — except **Blender**. That program is a port of GPL code
+from Blender Lab and therefore stands under `GPL-3.0-or-later`
+([ADR 0015](docs/adr/0015-blender.md)). It depends only on MIT and Apache
+crates, and no other program of this repository depends on it. Prebuilt Blender
+is only the server: the Blender add-on comes from Blender Lab, and Blender 5.1
+or newer is required.
 
 ## Why these tools
 

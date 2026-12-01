@@ -1,0 +1,32 @@
+{
+  "hinweis": "Erzeugt von rea/node-anheben.sh. Die SHA-256 stammen aus SHASUMS256.txt von nodejs.org/dist, deren Signatur (SHASUMS256.txt.asc) beim Anheben geprueft wird.",
+  "version": "22.23.5",
+  "freigabe": "2026-11-11",
+  "engines": "^22.23.4 || ^24.22.1 || >=26.12.1",
+  "lizenz": {
+    "url": "https://raw.githubusercontent.com/nodejs/node/v22.23.5/LICENSE",
+    "sha256": "c738ae413cf561f174e34f6961f8ca458aae2369a73640dda6234c629b98bcc4"
+  },
+  "dateien": {
+    "darwin-aarch64": {
+      "name": "node-v22.23.5-darwin-arm64.tar.gz",
+      "sha256": "e7131995759b61a0170b646010d2ad35a5d37b4cb0d471f3e8317eac6f742f3d"
+    },
+    "darwin-x86_64": {
+      "name": "node-v22.23.5-darwin-x64.tar.gz",
+      "sha256": "c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422"
+    },
+    "linux-x86_64": {
+      "name": "node-v22.23.5-linux-x64.tar.gz",
+      "sha256": "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1"
+    },
+    "linux-aarch64": {
+      "name": "node-v22.23.5-linux-arm64.tar.gz",
+      "sha256": "8bd3dc69eee8f3f226315a80d7d1d4faccf217a4c8fae500168ac2e38f3bdba3"
+    },
+    "windows-x86_64": {
+      "name": "node-v22.23.5-win-x64.zip",
+      "sha256": "4a191082e9706866830379d577d2cc8a50c776fcd9436a8d061b063ed0d9a0e3"
+    }
+  }
+}

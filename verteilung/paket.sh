@@ -4,8 +4,9 @@
 #   verteilung/paket.sh
 #
 # Baut alle `quiver-*`-Programme aus dem Arbeitsbereich, strippt sie, signiert
-# sie unter macOS ad hoc — dazu `quiver-rea`, das nicht aus Rust kommt, sondern
-# aus `rea/` gebaut wird (siehe `verteilung/rea-bauen.sh`) — und legt daraus
+# sie unter macOS ad hoc — dazu `quiver-rea`, das Node und rea einbettet und
+# deshalb ein eigenes Bauverfahren hat (siehe `verteilung/rea-bauen.sh`) — und
+# legt daraus
 #
 #   dist/quiver-tools-<version>-<system>-<arch>.tar.gz
 #
@@ -133,9 +134,9 @@ else
     exit 1
 fi
 
-# quiver-rea: kein Rust-Programm, sondern rea als eigenständiges Binary
-# (`docs/tools/rea.md`, `docs/adr/0016-rea.md`). Es kommt **nach** dem Strippen
-# dazu — ein `strip` würde an einem Bun-Binary das eingebettete Archiv anfassen.
+# quiver-rea: rea mit eingebettetem Node 22 LTS (`docs/tools/rea.md`,
+# `docs/adr/0016-rea.md`). Es kommt **nach** dem Strippen dazu: `cargo build`
+# erzeugt es selbst, ein zweiter Lauf über `strip` brächte nichts.
 echo "==> quiver-rea (rea, eingebettet)"
 verteilung/rea-bauen.sh "$zwischen/quiver-rea$exe"
 

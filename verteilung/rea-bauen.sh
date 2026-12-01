@@ -3,31 +3,35 @@
 #
 #   verteilung/rea-bauen.sh <ausgabedatei>
 #
-# Ergebnis ist **ein** Programm: die Bun-Laufzeit plus das npm-Paket
-# `rea-agents` als eingebettetes Archiv. Am Gerät braucht es weder Node noch npm
-# noch einen Download. Was das Programm tut, steht in `rea/einstieg.mjs`; warum
-# es ein Archiv entpackt statt reas JS zu bündeln, in `docs/adr/0016-rea.md`.
+# Ergebnis ist **ein** Programm je Ziel: ein kleines Rust-Programm
+# (`crates/rea`) mit einem eingebetteten Archiv aus
+#
+#   - **Node 22 LTS** (offiziell, unverändert, Fassung und SHA-256 in
+#     `rea/node.lock.json`),
+#   - **`node_modules` von rea** aus `rea/package-lock.json` (`npm ci`, für genau
+#     dieses Ziel gekürzt),
+#   - den Lizenzdateien (`NODE-LICENSE`, `THIRD_PARTY_LICENSES.md`).
+#
+# Am Gerät braucht es weder Node noch npm noch einen Download. Was das Programm
+# tut, steht in `crates/rea/src/`; warum Node und nicht Bun in
+# `docs/adr/0016-rea.md`.
 #
 # Die Schritte:
 #
-#   1. `npm ci` in `rea/` — genau der Stand aus `rea/package-lock.json`
-#      (Integrität je Paket). Die Version steht allein in `rea/package.json`.
-#   2. Den Baum auf **dieses** Ziel kürzen: fremde Plattform-Binaries und das
-#      optionale, 94 MB große `frida` fliegen raus (siehe unten).
-#   3. Den Baum als `rea/paket.tgz` neben den Einstieg legen, damit Bun ihn
-#      einbettet.
-#   4. `bun build --compile --target=bun-<system>-<arch>`; danach ist
-#      `rea/paket.tgz` wieder weg.
+#   1. Node für dieses Ziel laden (`nodejs.org/dist`), gegen die SHA-256 aus
+#      `rea/node.lock.json` prüfen — kein Download ohne Prüfsumme.
+#   2. `npm ci` in `rea/`: genau der Stand aus `rea/package-lock.json`.
+#   3. Den Baum auf **dieses** Ziel kürzen: fremde Plattform-Binaries und das
+#      optionale, 94 MB große `frida` fliegen raus.
+#   4. Die Nutzlast nach `rea/nutzlast/` legen und stempeln; `crates/rea` packt
+#      und komprimiert sie beim Bauen (`build.rs`).
+#   5. `cargo build --release --locked -p quiver-rea`.
 #
 # Gebaut wird **nativ** auf dem jeweiligen Läufer, wie die Rust-Programme: die
 # nativen Teile (`@lydell/node-pty-*`) müssen zu System und CPU passen.
 #
-# Bun wird nicht global installiert. Entweder liegt `bun` im PATH, oder `$BUN`
-# nennt den Aufruf, etwa:
-#
-#   BUN="npx --yes bun@1.4.5" verteilung/rea-bauen.sh dist/quiver-rea
-#
-# Die feste Bun-Version steht in `rea/bun-version`; der Workflow setzt dieselbe.
+# Anheben: `rea/node-anheben.sh <version>` (Version, Lockfile, Prüfsumme) und
+# `rea/anheben.sh <version>` (rea selbst).
 set -euo pipefail
 
 wurzel=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -37,38 +41,14 @@ ausgabe=${1:?Zieldatei fehlt (z. B. dist/quiver-rea)}
 version=$(verteilung/version.sh)
 
 quellig="$wurzel/rea"
-archiv="$quellig/paket.tgz"
-
-# --- Bun ------------------------------------------------------------------
-
-soll_bun=$(cat "$quellig/bun-version")
-
-# `$BUN` darf ein ganzer Aufruf sein (`npx --yes bun@1.4.5`); Worttrennung ist
-# hier Absicht.
-bun_aufruf=()
-if [ -n "${BUN:-}" ]; then
-    read -r -a bun_aufruf <<<"$BUN"
-elif command -v bun >/dev/null 2>&1; then
-    bun_aufruf=(bun)
-else
-    echo "FEHLER: kein bun gefunden." >&2
-    echo "        Bun liegt nicht global, sondern z. B. hinter npx:" >&2
-    echo "        BUN=\"npx --yes bun@$soll_bun\" $0 $ausgabe" >&2
-    exit 1
-fi
-
-ist_bun=$("${bun_aufruf[@]}" --version)
-if [ "$ist_bun" != "$soll_bun" ]; then
-    echo "FEHLER: bun $ist_bun statt $soll_bun (rea/bun-version)." >&2
-    echo "        Dieselbe Version bauen, sonst weicht das Programm vom Release ab." >&2
-    exit 1
-fi
-echo "==> bun $ist_bun"
+nutzlast="$quellig/nutzlast"
+sperre="$quellig/node.lock.json"
+abholung="$wurzel/target/rea-abholung"
 
 # --- System und Architektur ------------------------------------------------
 
 case "$(uname -s)" in
-    Darwin) system=macos ;;
+    Darwin) system=darwin ;;
     Linux) system=linux ;;
     MINGW* | MSYS* | CYGWIN*) system=windows ;;
     *)
@@ -86,26 +66,79 @@ case "$(uname -m)" in
         ;;
 esac
 
-# Buns Namen für die Ziele; die Plattform-Kürzel der npm-Pakete heißen anders
-# (`darwin`/`linux`/`win32`).
-case "$system-$arch" in
-    macos-aarch64) bun_ziel=bun-darwin-arm64; npm_os=darwin; npm_arch=arm64 ;;
-    macos-x86_64) bun_ziel=bun-darwin-x64; npm_os=darwin; npm_arch=x64 ;;
-    linux-aarch64) bun_ziel=bun-linux-arm64; npm_os=linux; npm_arch=arm64 ;;
-    linux-x86_64) bun_ziel=bun-linux-x64; npm_os=linux; npm_arch=x64 ;;
-    windows-x86_64) bun_ziel=bun-windows-x64; npm_os=win32; npm_arch=x64 ;;
+ziel="$system-$arch"
+
+# npm kennt für dieselben Ziele andere Namen (`darwin-arm64`, `win32-x64`);
+# `uname` und Rust schreiben `aarch64`/`x86_64`.
+case "$arch" in
+    aarch64) npm_arch=arm64 ;;
+    x86_64) npm_arch=x64 ;;
     *)
-        echo "FEHLER: kein Bun-Ziel für $system-$arch." >&2
+        echo "FEHLER: keine npm-Architektur für $arch." >&2
+        exit 1
+        ;;
+esac
+case "$system" in
+    darwin | linux) npm_os=$system ;;
+    windows) npm_os=win32 ;;
+    *)
+        echo "FEHLER: kein Ziel für $ziel (crates/rea kennt es nicht)." >&2
         exit 1
         ;;
 esac
 
-exe=
-[ "$system" = windows ] && exe=.exe
+echo "==> $ziel, quiver-rea $version"
 
-echo "==> $system-$arch ($bun_ziel), quiver-rea $version"
+# --- 1. Node ---------------------------------------------------------------
 
-# --- 1. Abhängigkeiten ----------------------------------------------------
+node_version=$(node -p "require('$sperre').version")
+node_datei=$(node -p "require('$sperre').dateien['$ziel'].name")
+node_summe=$(node -p "require('$sperre').dateien['$ziel'].sha256")
+
+mkdir -p "$abholung"
+gepackt="$abholung/$node_datei"
+
+if [ ! -f "$gepackt" ]; then
+    echo "==> lade $node_datei"
+    curl -sSfL --retry 3 --retry-delay 2 \
+        -o "$gepackt.teil" "https://nodejs.org/dist/v$node_version/$node_datei"
+    mv "$gepackt.teil" "$gepackt"
+fi
+
+ist_summe=$(verteilung/summe.sh "$gepackt")
+if [ "$ist_summe" != "$node_summe" ]; then
+    echo "FEHLER: $node_datei hat eine andere Prüfsumme als rea/node.lock.json." >&2
+    echo "        erwartet $node_summe" >&2
+    echo "        erhalten $ist_summe" >&2
+    rm -f "$gepackt"
+    exit 1
+fi
+echo "==> Node $node_version, Prüfsumme stimmt"
+
+woerz=$(basename "$node_datei" .tar.gz)
+woerz=${woerz%.zip}
+
+roh="$abholung/entpackt"
+rm -rf "$roh"
+mkdir -p "$roh"
+case "$node_datei" in
+    *.tar.gz)
+        tar -xzf "$gepackt" -C "$roh" "$woerz/bin/node" "$woerz/LICENSE"
+        ;;
+    *.zip)
+        # Windows-Läufer haben bsdtar (`tar.exe`), das ZIP kann; `unzip` ist der
+        # Rückfall für alle anderen.
+        if ! tar -xf "$gepackt" -C "$roh" "$woerz/node.exe" "$woerz/LICENSE" 2>/dev/null; then
+            unzip -q -o "$gepackt" "$woerz/node.exe" "$woerz/LICENSE" -d "$roh"
+        fi
+        ;;
+    *)
+        echo "FEHLER: unbekanntes Archivformat: $node_datei" >&2
+        exit 1
+        ;;
+esac
+
+# --- 2. Abhängigkeiten ----------------------------------------------------
 
 echo "==> npm ci (rea/package-lock.json)"
 (
@@ -113,11 +146,11 @@ echo "==> npm ci (rea/package-lock.json)"
     npm ci --no-audit --no-fund --loglevel=error
 )
 
-# --- 2. Kürzen ------------------------------------------------------------
+# --- 3. Kürzen ------------------------------------------------------------
 
 # `@lydell/node-pty` bringt seine Binaries für **alle** Systeme mit und
-# deklariert kein `os`/`cpu`, npm installiert also auch die fremden (zusammen
-# rund 40 MB). Gebraucht wird genau eines.
+# deklariert kein `os`/`cpu`, npm installiert also auch die fremden. Gebraucht
+# wird genau eines.
 for paket in "$quellig"/node_modules/rea-agents/node_modules/@lydell/node-pty-*; do
     [ -d "$paket" ] || continue
     name=$(basename "$paket")
@@ -131,9 +164,8 @@ for paket in "$quellig"/node_modules/rea-agents/node_modules/@lydell/node-pty-*;
 done
 
 # `frida` ist eine **optionale** Abhängigkeit (dynamische Instrumentierung von
-# Mobil-Apps) und liegt als 94 MB großes `.node` bei — mehr als ein Drittel des
-# ganzen Archivs. quiver-rea liefert sie nicht mit; rea kommt ohne sie aus, weil
-# sie optional ist. Was das kostet, steht in docs/tools/rea.md.
+# Mobil-Apps) und liegt als 94 MB großes `.node` bei. quiver-rea liefert sie
+# nicht mit; rea kommt ohne sie aus, weil sie optional ist.
 if [ -d "$quellig/node_modules/rea-agents/node_modules/frida" ]; then
     rm -rf "$quellig/node_modules/rea-agents/node_modules/frida"
     echo "    weggelassen: frida (optional, 94 MB)"
@@ -144,33 +176,47 @@ fi
 # eigener Ärger.
 rm -rf "$quellig/node_modules/.bin" "$quellig/node_modules/rea-agents/node_modules/.bin"
 
-# --- 3. Archiv ------------------------------------------------------------
+# --- 4. Nutzlast ----------------------------------------------------------
 
-echo "==> rea/paket.tgz"
-rm -f "$archiv"
-(
-    cd "$quellig"
-    tar -czf "$archiv" node_modules
-)
-echo "    $(du -h "$archiv" | cut -f1)"
+echo "==> Nutzlast (rea/nutzlast/)"
+rm -rf "$nutzlast"
+mkdir -p "$nutzlast/rea"
 
-# --- 4. Kompilieren -------------------------------------------------------
+if [ "$system" = windows ]; then
+    cp "$roh/$woerz/node.exe" "$nutzlast/node.exe"
+else
+    cp "$roh/$woerz/bin/node" "$nutzlast/node"
+    chmod +x "$nutzlast/node"
+fi
+cp "$roh/$woerz/LICENSE" "$nutzlast/NODE-LICENSE"
+cp "$quellig/THIRD_PARTY_LICENSES.md" "$nutzlast/THIRD_PARTY_LICENSES.md"
+cp "$quellig/package.json" "$nutzlast/rea/package.json"
+cp -R "$quellig/node_modules" "$nutzlast/rea/node_modules"
+
+# Die Lizenzliste muss die eingebettete Node-Fassung nennen — sonst ist sie
+# nicht nachgezogen.
+if ! grep -q "Node.js $node_version" "$nutzlast/THIRD_PARTY_LICENSES.md"; then
+    echo "FEHLER: rea/THIRD_PARTY_LICENSES.md nennt Node.js $node_version nicht." >&2
+    echo "        Nachziehen: (cd rea && node lizenzen.mjs)" >&2
+    exit 1
+fi
+
+# Der Stempel sagt `build.rs`, dass die Nutzlast neu ist.
+date >"$nutzlast/.stempel"
+
+du -sh "$nutzlast" | sed 's/^/    /'
+
+# --- 5. Bauen -------------------------------------------------------------
+
+echo "==> cargo build --release --locked -p quiver-rea"
+cargo build --release --locked -p quiver-rea
 
 mkdir -p "$(dirname "$ausgabe")"
-echo "==> bun build --compile ($bun_ziel)"
-"${bun_aufruf[@]}" build --compile \
-    --target="$bun_ziel" \
-    --outfile "$ausgabe" \
-    --define "process.env.QUIVER_TOOLS_VERSION=\"$version\"" \
-    "$quellig/einstieg.mjs"
+cp "$wurzel/target/release/quiver-rea$([ "$system" = windows ] && echo .exe)" "$ausgabe"
 
-rm -f "$archiv"
-
-# `ausgabe` ist ein Pfad, den `paket.sh` gleich in das Archiv legt. Zur Sicherheit
-# prüfen, dass wirklich ein Programm entstanden ist.
 if [ ! -s "$ausgabe" ]; then
     echo "FEHLER: $ausgabe wurde nicht gebaut." >&2
     exit 1
 fi
 
-echo "==> $ausgabe ($(du -h "$ausgabe" | cut -f1))"
+echo "==> $ausgabe ($(du -h "$ausgabe" | cut -f1 | tr -d ' '))"

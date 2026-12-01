@@ -93,6 +93,6 @@ node -e '
 
 echo
 echo "Nächste Schritte:"
-echo "  BUN=\"npx --yes bun@$(cat "$quellig/bun-version")\" verteilung/rea-bauen.sh dist/quiver-rea"
+echo "  verteilung/rea-bauen.sh dist/quiver-rea"
 echo "  verteilung/rea-rauchtest.sh dist/quiver-rea"
 echo "  docs/tools/rea.md und docs/adr/0016-rea.md nachziehen"

@@ -26,17 +26,18 @@
 #                                (macOS), als
 #                                `dist/quiver-tools-<version>-<system>-<arch>.tar.gz`
 #                                mit `LISTE.json` ablegen — dazu `quiver-rea`
-#                                aus `rea/` (Bun, feste Version)
+#                                aus `crates/rea` (Node 22 LTS und rea aus `rea/`)
 #   verteilung/pruefen.sh        das Archiv entpacken, Summen prüfen und jedes
 #                                Programm kurz starten (`--version`, `eintrag`,
 #                                MCP `initialize`/`tools/list`)
-#   verteilung/rea-rauchtest.sh  quiver-rea mit einem temporären Zuhause starten
+#   verteilung/rea-rauchtest.sh  quiver-rea mit einem temporären Datenordner starten
 #                                (der erste Start entpackt sein npm-Paket)
 #   verteilung/release-ziel.sh   was dieser Lauf mit Tag und Release tut
 #
-# `quiver-rea` braucht **Node/npm** (aus `rea/package-lock.json`, `npm ci`) und
-# **Bun** (feste Version aus `rea/bun-version`, hier über die Setup-Action) —
-# beides nur zum Bauen. Am Gerät läuft allein das fertige Programm.
+# `quiver-rea` braucht zum Bauen **npm** (`npm ci` aus `rea/package-lock.json`)
+# und lädt die eingebettete Node-Laufzeit selbst (Fassung und SHA-256 in
+# `rea/node.lock.json`). Auf dem Läufer ist Node/npm vorinstalliert; am Gerät
+# läuft allein das fertige Programm.
 #
 # Der Tag muss die Version aus `[workspace.package]` tragen — sonst hieße das
 # Release anders als die Programme in ihrer eigenen Antwort.
@@ -189,19 +190,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # `quiver-rea` wird mit Bun gebaut (siehe `verteilung/rea-bauen.sh`). Die
-      # Version steht in `rea/bun-version` — hier gelesen, damit sie nur an einer
-      # Stelle steht; die Action selbst hängt an einem Commit, nicht an einem
-      # beweglichen Tag. Node und npm, die `npm ci` braucht, sind auf jedem
-      # Läufer vorinstalliert.
-      - name: Bun-Version
-        id: bun
+      # `quiver-rea` braucht nur npm: `npm ci` liefert reas Baum, die
+      # eingebettete Node-Laufzeit lädt `verteilung/rea-bauen.sh` selbst und
+      # prüft sie gegen `rea/node.lock.json`. Node und npm sind auf jedem Läufer
+      # vorinstalliert.
+      - name: Node und npm
         shell: bash
-        run: echo "version=$(cat rea/bun-version)" >> "$GITHUB_OUTPUT"
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ steps.bun.outputs.version }}
+        run: |
+          node --version
+          npm --version
 
       - name: Bauen, strippen, paketieren
         shell: bash
@@ -345,12 +342,14 @@ jobs:
           `tools/list`).
 
           `quiver-rea` ist [rea](https://github.com/morluto/rea) (rea-agents,
-          MIT) als eigenes Programm: keine Node-Installation, kein Download zur
-          Laufzeit. Beim ersten Start entpackt es sein npm-Paket einmal in den
-          Zwischenspeicher des Users (rund 190 MB, je nach System) und startet
-          danach von dort. Lizenzen: `rea/THIRD_PARTY_LICENSES.md` im
-          Quelltext. Für die Analyse nativer Programme müssen Hopper, Ghidra,
-          IDA oder Kuna auf dem Gerät installiert sein.
+          MIT) als eigenes Programm, mit **Node 22 LTS** (MIT) darin: keine
+          Node-Installation, kein npm, kein Download zur Laufzeit. Beim ersten
+          Start entpackt es Node und rea einmal in den Datenordner des Eintrags
+          (rund 300 MB, je nach System) und startet danach von dort. Lizenzen:
+          `rea/THIRD_PARTY_LICENSES.md` im Quelltext. Für die Analyse nativer
+          Programme können Hopper, IDA oder Kuna auf dem Gerät liegen — **Ghidra
+          und ein JDK holt `ghidra_install` auf Abruf** (geprüft, an denselben
+          Ort); sonst meldet rea die betroffenen Werkzeuge als nicht verfügbar.
 
           macOS ist **ad hoc signiert**: Gatekeeper fragt beim ersten Start nach
           einer Bestätigung — Rechtsklick → *Öffnen* oder *Systemeinstellungen →

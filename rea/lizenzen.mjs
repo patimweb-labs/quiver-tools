@@ -14,6 +14,11 @@
 // Was nicht mitgeliefert wird (`frida`, siehe `verteilung/rea-bauen.sh`), steht
 // nicht in der Liste. Lizenzen außerhalb von MIT, Apache-2.0, BSD und ISC
 // meldet das Skript am Ende und im Bericht.
+//
+// Dazu kommt **Node** (`rea/node.lock.json`): MIT, aber mit vielen
+// eingebündelten Bestandteilen (OpenSSL, V8, ICU, npm …). Deren Lizenzen stehen
+// alle in der LICENSE-Datei der Node-Ausgabe; sie wird gegen die SHA-256 aus der
+// Lock-Datei geprüft und hier abgedruckt.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -31,6 +36,38 @@ const NICHT_MITGELIEFERT = new Set(["frida"]);
 const UNVERFAENGLICH = /^(MIT|Apache-2\.0|ISC|BSD-[23]-Clause|0BSD|BlueOak-1\.0\.0|CC0-1\.0|Unlicense|Python-2\.0|WTFPL)/;
 
 const sperre = JSON.parse(readFileSync(sperrdatei, "utf8"));
+
+/** Node: Fassung und die LICENSE-Datei der Ausgabe. */
+const nodeSperre = JSON.parse(readFileSync(join(hier, "node.lock.json"), "utf8"));
+const nodeVersion = nodeSperre.version;
+
+/**
+ * Die LICENSE-Datei der Node-Ausgabe — aus `rea/nutzlast/` (gerade gebaut),
+ * sonst aus `target/rea-abholung/` (schon geladen), sonst aus dem Netz. Geprüft
+ * wird in jedem Fall gegen die SHA-256 aus `rea/node.lock.json`.
+ */
+async function nodeLizenz() {
+	const pruefe = (text, wo) => {
+		const summe = createHash("sha256").update(text).digest("hex");
+		if (summe !== nodeSperre.lizenz.sha256) {
+			throw new Error(
+				`${wo}: SHA-256 der Node-LICENSE stimmt nicht (${summe} statt ${nodeSperre.lizenz.sha256}).`,
+			);
+		}
+		return text.replace(/\r\n/g, "\n").trim();
+	};
+
+	const orte = [join(hier, "nutzlast/NODE-LICENSE")];
+	for (const ort of orte) {
+		if (existsSync(ort)) return pruefe(readFileSync(ort, "utf8"), ort);
+	}
+
+	const antwort = await fetch(nodeSperre.lizenz.url);
+	if (!antwort.ok) {
+		throw new Error(`${nodeSperre.lizenz.url}: HTTP ${antwort.status}`);
+	}
+	return pruefe(await antwort.text(), nodeSperre.lizenz.url);
+}
 
 /** Die Lizenzangabe aus einem `package.json`, so gut sie dort steht. */
 function lizenzAus(paket) {
@@ -93,6 +130,8 @@ for (const [schluessel, eintrag] of Object.entries(sperre.packages)) {
 
 pakete.sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 
+const nodeLizenzText = await nodeLizenz();
+
 const zeilen = [
 	"# Lizenzen der Bestandteile von `quiver-rea`",
 	"",
@@ -104,6 +143,22 @@ const zeilen = [
 	"jedes Paket, das im Programm steckt, mit Lizenz und Quelle.",
 	"",
 	`Pakete: ${pakete.length}; verschiedene Lizenztexte: ${texte.size}.`,
+	"",
+	`## Node.js ${nodeVersion} (MIT)`,
+	"",
+	"Die Laufzeit, unter der rea läuft: eine unveränderte offizielle Node-Ausgabe",
+	"von nodejs.org (`rea/node.lock.json` nennt Fassung und SHA-256 je Ziel). Node",
+	"ist MIT-lizenziert und bringt viele Bestandteile mit — OpenSSL, V8, ICU, npm,",
+	"zlib, c-ares und weitere. Deren Lizenzen stehen vollständig in der",
+	"LICENSE-Datei der Node-Ausgabe, die hier abgedruckt ist:",
+	"",
+	"<details><summary>LICENSE der Node-Ausgabe anzeigen</summary>",
+	"",
+	"```",
+	nodeLizenzText,
+	"```",
+	"",
+	"</details>",
 	"",
 	"## Pakete",
 	"",

@@ -11,7 +11,9 @@
 
 mod attrappe;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use quiver_blender::addon::Ziel;
 use quiver_blender::finden::Fund;

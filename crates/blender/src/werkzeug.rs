@@ -130,8 +130,10 @@ impl Werkzeug for Blender {
                 art: FeldArt::Text,
                 pflicht: false,
                 standard: None,
-                hilfe: "Nur für die _for_cli-Werkzeuge: Pfad zum Blender-Programm. Ohne Angabe \
-                        wird Blender im Suchpfad und an den üblichen Orten gesucht.",
+                hilfe: "Nur für die _for_cli-Werkzeuge: Pfad zum Blender-Programm. Ohne Angabe wird \
+                        gesucht: beim laufenden Blender, im Suchpfad und an den üblichen Orten \
+                        (Installer, Microsoft Store, Steam, Homebrew, Flatpak, Snap). Eine portable \
+                        Installation trägt hier ihren Pfad ein.",
                 link: None,
             },
             Feld {

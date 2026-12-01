@@ -49,8 +49,7 @@ Limits: 300 s to the add-on (2 s for `blender_status`), 64 MiB per answer,
 does.
 
 The `_for_cli` tools need no running Blender: they open the `.blend` file in a
-second process (`BLENDER_PATH`, else `blender` from the `PATH`, else the usual
-install locations) and read a marked line from its output:
+second process and read a marked line from its output:
 
 ```text
 __BLMCP_RESULT__{"…": …}
@@ -91,6 +90,36 @@ additions.
 `execute_blender_code_for_cli` from the tool list; a call answers with a hint
 and sends nothing. The other tools stay: reading, screenshots and rendering are
 not arbitrary code.
+
+## Finding Blender
+
+The `_for_cli` tools start `blender --background`; they need the program, not
+the add-on. Four ways, in this order:
+
+| Way | What |
+| --- | --- |
+| `path` field | `BLENDER_PATH`, if that file exists – also the way for a portable Zip |
+| running Blender | `bpy.app.binary_path`, asked once with a 2 s limit if the add-on answers |
+| `PATH` | `blender`, under Windows with the extensions from `PATHEXT` (default `.EXE`) |
+| usual places | see below |
+
+Asking the running Blender is a fixed, harmless snippet: it reads a path and
+changes nothing. It is **not** `execute_blender_code` and does not need the
+`execute_code` switch. The answer is remembered for the lifetime of the process.
+
+The usual places are checked as data, not by asking the operating system, so the
+same list works everywhere:
+
+| System | Where |
+| --- | --- |
+| macOS | `/Applications/Blender.app/…`, `~/Applications/Blender.app/…`, `/opt/homebrew/bin/blender`, `/usr/local/bin/blender` |
+| Windows | `…\Blender Foundation\Blender <version>\blender.exe` (newest first, by version number), `%LOCALAPPDATA%\Microsoft\WindowsApps\blender.exe` (Microsoft Store) |
+| Linux | `/usr/bin/blender`, `/snap/bin/blender`, the Flatpak exports in `/var/lib/flatpak` and `~/.local/share/flatpak` |
+| Steam, all systems | `steamapps/common/Blender/{blender,blender.exe,Blender.app/Contents/MacOS/Blender}` in the main library and in every library listed in `libraryfolders.vdf` |
+
+`blender_status` names the way that worked and the path. When nothing is found
+it lists the ways it tried and points at the `path` field; the error of a
+`_for_cli` tool says the same in one sentence.
 
 ## Security
 

@@ -14,12 +14,13 @@
 //! |---|---|
 //! | `execute_code` (Standard **an**) | ist er aus, fehlen `execute_blender_code` und `execute_blender_code_for_cli` in der Liste und antworten mit einem Hinweis – **ohne** Anfrage |
 //! | nur der eingestellte Host | verbunden wird ausschließlich dorthin; ist er nicht der eigene Rechner, warnt `blender_status` |
-//! | Größen- und Zeitgrenzen | 64 MiB je Antwort, 300 s zum Add-on, 120 s für `blender --background` |
+//! | Größen- und Zeitgrenzen | 64 MiB je Antwort, 300 s zum Add-on, 120 s für `blender --background`, 2 s für die Frage nach dem Programm |
 //!
 //! Die Netz- und Prozessarbeit läuft über `spawn_blocking`: ein Aufruf darf den
 //! Antwortweg von MCP nicht anhalten, und ein Screenshot kann Sekunden dauern.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use quiver_tools_kern::mcp::{profile_antwort, profile_tool};
@@ -36,6 +37,7 @@ use crate::addon::{self, Antwort, Ziel, KURZE_FRIST};
 use crate::cli;
 use crate::doku;
 use crate::fehler::{AddonFehler, Fehler};
+use crate::finden::{self, Fund};
 use crate::toolcode;
 use crate::werkzeug::{self, AUSFUEHREN, TITEL};
 use crate::werkzeuge::{self, Aufruf, Definition};
@@ -50,8 +52,13 @@ pub struct BlenderServer {
     zugang: Zugang,
     /// Wohin gesprochen wird; im Test ein Mock-Add-on.
     ziel: Ziel,
-    /// Das Blender-Programm für die `_for_cli`-Werkzeuge; im Test ein Skript.
-    programm: PathBuf,
+    /// Das Feld `path` (`BLENDER_PATH`), wenn gesetzt.
+    einstellung: Option<String>,
+    /// Ein fest vorgegebenes Programm (Tests und Sonderfälle).
+    fest: Option<Fund>,
+    /// Das einmal gefundene Programm: das laufende Blender wird je Prozess nur
+    /// einmal gefragt.
+    gefunden: OnceLock<Option<Fund>>,
     /// Ist Python-Code freigegeben (`BLENDER_EXECUTE_CODE`)?
     ausfuehren: bool,
 }
@@ -62,18 +69,22 @@ impl BlenderServer {
         let profil = zugang.profil().unwrap_or_else(|_| Profil::leer());
         BlenderServer {
             ziel: Ziel::aus_profil(&profil),
-            programm: cli::blender_pfad(werkzeug::blender_pfad(&profil)),
+            einstellung: werkzeug::blender_pfad(&profil).map(str::to_string),
+            fest: None,
+            gefunden: OnceLock::new(),
             ausfuehren: werkzeug::ausfuehren_erlaubt(&profil),
             zugang,
         }
     }
 
     /// Feste Teile (Tests und Sonderfälle), ohne Prozessumgebung.
-    pub fn mit(zugang: Zugang, ziel: Ziel, programm: PathBuf, ausfuehren: bool) -> Self {
+    pub fn mit(zugang: Zugang, ziel: Ziel, programm: Fund, ausfuehren: bool) -> Self {
         BlenderServer {
             zugang,
             ziel,
-            programm,
+            einstellung: None,
+            fest: Some(programm),
+            gefunden: OnceLock::new(),
             ausfuehren,
         }
     }
@@ -182,15 +193,17 @@ impl BlenderServer {
             Err(fehler) => text.push_str(&format!("Not connected. {fehler}\n")),
         }
 
-        match self.blender_programm() {
-            Some(pfad) => text.push_str(&format!(
-                "Blender program for _for_cli: {}\n",
-                pfad.display()
+        match self.programm() {
+            Some(fund) if fund.pfad.is_file() => text.push_str(&format!(
+                "Blender program for _for_cli: {} (found via {})\n",
+                fund.pfad.display(),
+                fund.weg.als_text()
             )),
-            None => text.push_str(
-                "Blender program for _for_cli: not found – set the `path` field (BLENDER_PATH) to \
-                 the Blender executable.\n",
-            ),
+            _ => text.push_str(&format!(
+                "Blender program for _for_cli: not found. Looked at {}. Set the `path` field \
+                 (BLENDER_PATH) to the Blender executable.\n",
+                finden::WEGE
+            )),
         }
         if !self.ausfuehren {
             text.push_str(&format!(
@@ -209,13 +222,30 @@ impl BlenderServer {
         text
     }
 
-    /// Das Blender-Programm, falls es das gibt.
-    fn blender_programm(&self) -> Option<&Path> {
-        if self.programm.is_file() {
-            Some(self.programm.as_path())
-        } else {
-            None
+    /// Das Blender-Programm: das Feld `path`, das laufende Blender, der
+    /// Suchpfad, die üblichen Orte – in dieser Reihenfolge.
+    ///
+    /// Gefragt wird einmal je Prozess: die Antwort gilt bis zum Ende.
+    fn programm(&self) -> Option<&Fund> {
+        if let Some(fest) = &self.fest {
+            return Some(fest);
         }
+        self.gefunden
+            .get_or_init(|| {
+                let umgebung = finden::Umgebung::aus_prozess();
+                finden::finden(&umgebung, self.einstellung.as_deref(), || {
+                    finden::laufendes_blender(&self.ziel)
+                })
+            })
+            .as_ref()
+    }
+
+    /// Der Pfad, mit dem die `_for_cli`-Werkzeuge arbeiten; ohne Fund der
+    /// blosse Name, damit die Meldung ihn nennen kann.
+    fn programm_pfad(&self) -> PathBuf {
+        self.programm()
+            .map(|fund| fund.pfad.clone())
+            .unwrap_or_else(|| PathBuf::from(finden::NAME))
     }
 
     /// `execute_blender_code`: beliebiger Python-Code im verbundenen Blender.
@@ -233,7 +263,7 @@ impl BlenderServer {
     async fn execute_cli(&self, aufruf: &Aufruf) -> Ergebnis {
         let blend_file = aufruf.text("blend_file")?;
         let code = aufruf.text("code")?;
-        let programm = self.programm.clone();
+        let programm = self.programm_pfad();
         self.mit_blend(&blend_file, move |pfad| {
             Ok(cli::ausfuehren(&programm, pfad, &code, frist_cli())?)
         })
@@ -258,7 +288,7 @@ impl BlenderServer {
         let blend_file = aufruf.text("blend_file")?;
         let werte = aufruf.werte_fuer(definition)?;
         let skript = skript(definition, Some(&werte))?;
-        let programm = self.programm.clone();
+        let programm = self.programm_pfad();
         self.mit_blend(&blend_file, move |pfad| {
             Ok(cli::ausfuehren(&programm, pfad, &skript, frist_cli())?)
         })

@@ -14,6 +14,23 @@ same commit.
 `CARGO_TARGET_DIR` is honoured (some tasks build into another folder); `dist/` is
 in `.gitignore`.
 
+## The one program that is not Rust
+
+`quiver-rea` is [rea](https://github.com/morluto/rea) (npm `rea-agents`, MIT),
+built with Bun into a single program (`rea/`, [ADR 0016](adr/0016-rea.md)). It is
+not part of the cargo workspace, so `cargo test` says nothing about it — its
+test is a smoke test that starts the built program:
+
+```bash
+BUN="npx --yes bun@$(cat rea/bun-version)" verteilung/rea-bauen.sh dist/quiver-rea
+verteilung/rea-rauchtest.sh dist/quiver-rea
+```
+
+The version of rea lives in `rea/package.json` alone; raising it is
+`rea/anheben.sh <version>` (lockfile and licence list follow). Bun is never
+installed globally — `npx` fetches exactly the version from `rea/bun-version`.
+How it is shipped: [tools/rea.md](tools/rea.md), [release.md](release.md).
+
 ## The demo tool
 
 `crates/kern/examples/demo.rs` is the smallest complete tool: four fields, one

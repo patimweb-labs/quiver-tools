@@ -32,8 +32,17 @@ Der Name ist `quiver-tools-<version>-<system>-<arch>.tar.gz`, also etwa
 `quiver-tools-0.1.0-macos-aarch64.tar.gz` (die Aufgabe sagt „arm64/x64“; im Namen
 steht die Rust-Schreibweise `aarch64`/`x86_64`, damit er zur Zielplattform passt).
 
-Im Archiv liegen die Programme **flach** nebeneinander, dazu `LISTE.json`. Der quiver-Server
-übernimmt die Archive und liefert jedem Gerät die zugewiesenen Programme:
+`quiver-rea` ist das einzige Programm, das nicht aus Rust kommt: `rea/` baut es
+mit **Bun** aus dem npm-Paket `rea-agents` (`verteilung/rea-bauen.sh`,
+[ADR 0016](adr/0016-rea.md)). Der Bau braucht deshalb **Node/npm** (aus
+`rea/package-lock.json`, `npm ci`) und **Bun** in der Version aus
+`rea/bun-version` — nur zum Bauen; ins Archiv geht das fertige Programm. Beim
+ersten Start entpackt es sein npm-Paket in den Zwischenspeicher des Users
+(rund 190 MB) und startet von dort.
+
+In jedem Archiv liegen die Programme **flach** nebeneinander und `LISTE.json` mit
+Name, Version, Größe und SHA-256 je Programm. Der quiver-Server übernimmt die
+Archive und liefert jedem Gerät die zugewiesenen Programme:
 
 ```json
 {
@@ -145,6 +154,12 @@ wird, was ausgeliefert wird:
    und ohne Zugang; fehlt der Zugang, antworten die Werkzeuge mit dem Hinweis statt
    mit einem Fehler.
 
+`quiver-rea` wird an dieser Stelle **übersprungen**: sein erster Start schreibt
+rund 190 MB in den Zwischenspeicher, und kein Test darf an das echte Zuhause des
+Users kommen. Stattdessen prüft `verteilung/rea-rauchtest.sh` dasselbe (dazu
+`eintrag`) mit einem temporären `HOME`/`USERPROFILE`; `verteilung/paket.sh` ruft
+es direkt nach dem Signieren auf — also auf den Bytes, die ausgeliefert werden.
+
 Ein Wächter bricht nach 30 s ab: ein Programm, das auf ein offenes stdin wartet,
 darf den Lauf nicht festhalten (`timeout` gibt es nicht auf jedem System).
 
@@ -166,6 +181,17 @@ verteilung/release-ziel.sh             # was dieser Lauf täte (braucht EREIGNIS
 verteilung/paket.sh                    # bauen, strippen, signieren, dist/*.tar.gz
 verteilung/pruefen.sh dist/quiver-tools-*.tar.gz
 ```
+
+`quiver-rea` allein, ohne das ganze Archiv:
+
+```bash
+BUN="npx --yes bun@$(cat rea/bun-version)" verteilung/rea-bauen.sh dist/quiver-rea
+verteilung/rea-rauchtest.sh dist/quiver-rea
+```
+
+Bun wird nicht global installiert; `npx` holt genau die Version aus
+`rea/bun-version` in seinen eigenen Zwischenspeicher. Im CI setzt die
+Setup-Action dieselbe Version (Commit-SHA in `.github/workflows/release.yml`).
 
 Die Ereignisregeln lassen sich ohne CI prüfen: `release-ziel.sh` liest
 `EREIGNIS`, `REF`, `RP_RELEASED`, `RP_TAG` und `REPOSITORY` aus der Umgebung und

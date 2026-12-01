@@ -18,6 +18,7 @@ allows writing, and what is special about that tool.
 | ABAP | `quiver-abap` | [abap.md](abap.md) — source, tables, tests, ATC, transports over SAP ADT |
 | draw.io | `quiver-drawio` | [drawio.md](drawio.md) — `.drawio` files in a working folder |
 | Excalidraw | `quiver-excalidraw` | [excalidraw.md](excalidraw.md) — `.excalidraw` files in a working folder |
+| rea | `quiver-rea` | [rea.md](rea.md) — reverse engineering: native binaries, bundles, JavaScript, Android packages, disk images, all local |
 
 Background: [access and environment](../environment.md) (all variables, migration
 between old and new names), [security](../security.md) (write switches, network,

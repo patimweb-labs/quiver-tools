@@ -49,6 +49,7 @@ test talks to a real service, needs a vault file or reads the real `~/.ssh`
 | `jira`, `confluence`, `zephyr` | mocks in the shape of the official OpenAPI files |
 | `ssh` | a real `russh` server inside the test process |
 | `drawio`, `excalidraw` | temporary working folders |
+| `blender` | a TCP mock of the add-on inside the test process (JSON with a null byte), plus a shell script as `BLENDER_PATH` |
 
 The end-to-end tests start `quiver-outline`, `quiver-email`, `quiver-zep` and
 `quiver-ssh` as a child process — once with environment, once without, so the hint
@@ -59,6 +60,12 @@ Two kinds of test keep the contracts honest:
 
 - **Fuzz tests** (fixed seed, 20 000 generated inputs) feed every reader: draw.io
   XML, compressed pages, styles, colours, Excalidraw JSON. No input may panic.
+- **A port contract** (`crates/blender/tests/vertrag.rs`) compares the Blender tools
+  name by name, description by description and parameter by parameter with the
+  snapshot `crates/blender/tests/original_werkzeuge.json`, taken from
+  `EXPECTED_TOOLS` of the reference implementation. `crates/blender/tests/lizenz.rs`
+  keeps the one GPL crate honest: no MIT crate of this repository may depend on
+  it.
 - **A contract test** over all programs (`crates/kern/tests/alle_programme.rs`)
   checks that every tool is either annotated read-only or belongs to a program with
   a write switch, that the tools known to be read-only stay read-only, and that

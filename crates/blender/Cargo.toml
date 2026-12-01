@@ -1,0 +1,34 @@
+[package]
+name = "quiver-blender"
+description = "Blender als MCP-Tool: Szenen lesen, Screenshots holen, Python-Code ausführen und die mitgelieferte API- und Handbuchsuche."
+version.workspace = true
+edition.workspace = true
+# Portierung von Blender Lab `blender_mcp` (Blender Authors). Der übrige
+# Arbeitsbereich bleibt MIT; siehe LICENSE und docs/adr/0015-blender.md.
+license = "GPL-3.0-or-later"
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-blender"
+path = "src/main.rs"
+
+[dependencies]
+quiver-tools-kern = { path = "../kern" }
+anyhow = "1"
+# Die eingebettete Doku liegt gzip-gepackt im Programm (ADR 0015).
+flate2 = "1"
+# Die Doku-Suche arbeitet mit regulären Ausdrücken wie die Vorlage.
+regex = "1"
+rmcp = { version = "3.11", features = ["server", "transport-io", "macros", "schemars"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tracing = "0.1"
+
+[build-dependencies]
+flate2 = "1"
+
+[dev-dependencies]
+tempfile = "3"

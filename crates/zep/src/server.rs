@@ -30,13 +30,27 @@ use rmcp::model::{
 use rmcp::service::{NotificationContext, Peer, RequestContext};
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 
-use crate::anmeldung::{Anmeldung, HINWEIS_ANMELDUNG};
+use crate::anmeldung::{AnmeldeFehler, Anmeldung, HINWEIS_ANMELDUNG};
 use crate::browser::{Browser, KeinBrowser};
 use crate::tresor::Tresor;
-use crate::vermittler::Vermittler;
+use crate::vermittler::{Vermittler, VermittlerFehler};
 
 /// Was ein Werkzeug zurückgibt.
 type Ergebnis = Result<CallToolResult, McpError>;
+
+/// Der Text, den ein Werkzeug sagt, wenn die Anmeldung fehlt.
+///
+/// Beim Browser-Weg nennt er den Grund genauer („bitte im quiver-Fenster neu
+/// anmelden“), weil es dort keinen stillen Ersatz mit Benutzer und Passwort
+/// gibt. Alles andere antwortet mit dem einen Satz aus SPEC §2.
+fn anmeldehinweis(fehler: &VermittlerFehler) -> String {
+    match fehler {
+        VermittlerFehler::Anmeldung(AnmeldeFehler::NeuAnmelden) => {
+            AnmeldeFehler::NeuAnmelden.to_string()
+        }
+        _ => HINWEIS_ANMELDUNG.to_string(),
+    }
+}
 
 /// Der ZEP-Server: Zugang, Anmeldung, Vermittler und die gemerkte Werkzeugliste.
 pub struct ZepServer {
@@ -182,7 +196,7 @@ impl ZepServer {
             .with_arguments(argumente.unwrap_or_default());
         match vermittler.aufrufen(params, lesend).await {
             Ok(ergebnis) => Ok(ergebnis),
-            Err(fehler) if fehler.braucht_anmeldung() => Ok(antwort(HINWEIS_ANMELDUNG)),
+            Err(fehler) if fehler.braucht_anmeldung() => Ok(antwort(anmeldehinweis(&fehler))),
             Err(fehler) => Err(McpError::internal_error(fehler.to_string(), None)),
         }
     }
@@ -203,6 +217,10 @@ impl ZepServer {
     /// sich das Werkzeug **sofort** an – nicht erst beim ersten Werkzeugaufruf.
     /// Danach liegt das Refresh-Token im Tresor, und `status` in einem zweiten
     /// Prozess sagt „Angemeldet“.
+    ///
+    /// Beim Anmeldeweg `browser` gibt es diesen stillen Versuch nicht:
+    /// [`Anmeldung::access_token`] meldet dann, dass der User im quiver-Fenster
+    /// anmelden muss (Aufgabe 21).
     ///
     /// Läuft im Hintergrund, damit der Handshake nicht wartet. Ein zweiter Weg
     /// (die Werkzeugliste) hängt an derselben Sperre und meldet sich nicht
@@ -290,9 +308,9 @@ impl ServerHandler for ZepServer {
         .with_instructions(
             "ZEP über den offiziellen ZEP-MCP: Projekte, Zeiten und Berichte. Die Werkzeuge \
              sind die des ZEP-MCP, unverändert durchgereicht. Die Anmeldung hält das Werkzeug \
-             selbst: Benutzer und Passwort stehen im quiver-Fenster unter Tools → ZEP. Ist \
-             keine Anmeldung möglich, sagt das jedes Werkzeug als Text; dann im quiver-Fenster \
-             auf „Anmelden“ klicken."
+             selbst – entweder mit Benutzer und Passwort oder im Browser (z. B. mit Microsoft), \
+             beides steht im quiver-Fenster unter Tools → ZEP. Ist keine Anmeldung möglich, sagt \
+             das jedes Werkzeug als Text; dann im quiver-Fenster auf „Anmelden“ klicken."
                 .to_string(),
         )
     }

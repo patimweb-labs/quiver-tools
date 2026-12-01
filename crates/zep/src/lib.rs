@@ -23,12 +23,14 @@
 //! | [`sperre`] | der Sperrzustand in einer Datei |
 //! | [`vermittler`] | der rmcp-Client zum ZEP-MCP |
 //! | [`server`] | der MCP-Server über stdio |
-//! | [`befehle`] | `anmelden`, `status`, `abmelden`, `routine-pruefen` |
+//! | [`befehle`] | `eintrag`, `anmelden`, `status`, `abmelden`, `routine-pruefen` |
 //!
-//! Der User trägt Adresse, Benutzer und Passwort im quiver-Fenster ein (SPEC §2);
-//! der Kern liest sie aus der Umgebung (`ZEP_URL`, `ZEP_BENUTZER`,
-//! `ZEP_PASSWORT`). Kein Passwort und kein Token verlässt dieses Programm in
-//! einer Antwort, einem Log oder einer Datei.
+//! Der User trägt Adresse und Anmeldeweg im quiver-Fenster ein (SPEC §2);
+//! der Kern liest sie aus der Umgebung (`ZEP_URL`, `ZEP_LOGIN_METHOD`,
+//! `ZEP_USER`, `ZEP_PASSWORD`). Benutzer und Passwort sind nur beim Anmeldeweg
+//! `password` nötig; bei `browser` meldet sich der User selbst an (z. B. mit
+//! Microsoft). Kein Passwort und kein Token verlässt dieses Programm in einer
+//! Antwort, einem Log oder einer Datei.
 
 pub mod anmeldung;
 pub mod befehle;
@@ -53,7 +55,10 @@ pub use browser::{Browser, KeinBrowser, OeffneBrowser};
 pub use server::ZepServer;
 pub use tresor::{DateiTresor, SpeicherTresor, Tresor};
 pub use vermittler::Vermittler;
-pub use werkzeug::{Zep, ZepKonfig, ADRESSE, BENUTZER, NAME, PASSWORT, TITEL};
+pub use werkzeug::{
+    eintrag, Anmeldeweg, Zep, ZepKonfig, ADRESSE, ANMELDEWEG, BENUTZER, NAME, PASSWORT, TITEL,
+    WEG_BROWSER, WEG_PASSWORT,
+};
 
 pub use quiver_tools_kern::schluessel::{vertrag_pruefen, Fehler as SchluesselFehler};
 pub use quiver_tools_kern::{starten, Profil, Werkzeug, Zugang};

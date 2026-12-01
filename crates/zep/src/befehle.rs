@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Die Befehle neben MCP (Aufgabe 06): `anmelden`, `status`, `abmelden` und
-//! `routine-pruefen`.
+//! Die Befehle neben MCP (Aufgabe 06, 21): `eintrag`, `anmelden`,
+//! `anmelden --browser`, `status`, `abmelden` und `routine-pruefen`.
 //!
-//! Den Normalfall (`eintrag`, `testen`, `--version`, `--help`, MCP über stdio)
-//! bedient der Kern; hier stehen nur die Wege, die es nur bei diesem Werkzeug
-//! gibt. Ausgaben gehen nach stdout, Fehler nach stderr, der Exit-Code sagt
+//! `anmelden` folgt dem Anmeldeweg des Zugangs: bei `password` die Routine ohne
+//! Browser, bei `browser` die Anmeldeseite im Browser (dort wählt der User,
+//! z. B. „Mit Microsoft anmelden“). `anmelden --browser` erzwingt den
+//! Browser-Weg – der Notfall, auch beim Weg `password`.
+//!
+//! Den Normalfall (`testen`, `--version`, `--help`, MCP über stdio) bedient der
+//! Kern; hier stehen nur die Wege, die es nur bei diesem Werkzeug gibt.
+//! Ausgaben gehen nach stdout, Fehler nach stderr, der Exit-Code sagt
 //! 0 oder 1 – nie ein Wert aus dem Zugang.
 
 use std::process::ExitCode;
@@ -15,13 +20,15 @@ use std::sync::Arc;
 use quiver_tools_kern::{hinweis_zugang, Werkzeug, Zugang};
 
 use crate::anmeldung::{Anmeldung, RoutineLauf};
-use crate::browser::OeffneBrowser;
+use crate::browser::{Browser, KeinBrowser, OeffneBrowser};
 use crate::werkzeug::Zep;
 
 /// Ein Befehl, den nur dieses Werkzeug kennt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Befehl {
-    /// `anmelden` – die Routine mit Benutzer und Passwort, einmal.
+    /// `eintrag` – der Bibliothekseintrag mit Feldern und `anmeldung`.
+    Eintrag { befehl: Option<String> },
+    /// `anmelden` – der Weg des Zugangs: Routine oder Browser.
     Anmelden,
     /// `anmelden --browser` – der Notfall über den Browser.
     AnmeldenBrowser,
@@ -40,6 +47,11 @@ pub fn aus_args(args: impl IntoIterator<Item = String>) -> Option<Befehl> {
     let mut args = args.into_iter();
     let erster = args.next()?;
     match erster.as_str() {
+        // Der Eintrag trägt `anmeldung` (Anmeldevertrag mit dem Client); darum
+        // druckt ihn dieses Programm und nicht der Kern.
+        "eintrag" => Some(Befehl::Eintrag {
+            befehl: befehl_aus_args(&mut args),
+        }),
         "anmelden" | "anmelden:" => {
             let mut mit_browser = false;
             for weiteres in args {
@@ -64,8 +76,37 @@ pub fn aus_args(args: impl IntoIterator<Item = String>) -> Option<Befehl> {
     }
 }
 
+/// `--befehl <pfad>` oder `--befehl=<pfad>` nach `eintrag` (wie im Kern).
+fn befehl_aus_args(args: &mut impl Iterator<Item = String>) -> Option<String> {
+    let mut befehl = None;
+    while let Some(argument) = args.next() {
+        if let Some(wert) = argument.strip_prefix("--befehl=") {
+            befehl = Some(wert.to_string());
+        } else if argument == "--befehl" {
+            befehl = args.next();
+        }
+    }
+    befehl
+}
+
 /// Den Befehl ausführen. Liest den Zugang aus der Umgebung (SPEC §2).
 pub async fn ausfuehren(befehl: Befehl) -> ExitCode {
+    // Der Eintrag beschreibt das Werkzeug, nicht den Zugang: er geht auch ohne
+    // gesetzte Umgebung.
+    if let Befehl::Eintrag { befehl } = befehl {
+        let json = crate::werkzeug::eintrag(befehl.as_deref());
+        return match serde_json::to_string_pretty(&json) {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(fehler) => {
+                eprintln!("Der Eintrag lässt sich nicht schreiben: {fehler}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     let zugang = Zugang::neu(&Zep);
     let Ok(profil) = zugang.profil() else {
         eprintln!("{}", hinweis_zugang(Zep.titel()));
@@ -84,14 +125,24 @@ pub async fn ausfuehren(befehl: Befehl) -> ExitCode {
     };
 
     match befehl {
+        Befehl::Eintrag { .. } => unreachable!("oben behandelt"),
         Befehl::Anmelden => {
-            // Der Knopf: kein Browser, nur die Routine.
-            let anmeldung = Anmeldung::neu(
-                konfig,
-                crate::tresor::aus_umgebung(),
-                Arc::new(crate::browser::KeinBrowser::neu()),
-            );
-            berichten(&anmeldung.routine_lauf().await, false)
+            // Der Knopf im quiver-Fenster folgt dem Anmeldeweg. Bei `password`
+            // bleibt es bei der Routine ohne Browser; bei `browser` öffnet sich
+            // die ZEP-Anmeldeseite und der User wählt dort (z. B. Microsoft).
+            let (browser, mit_browser): (Arc<dyn Browser>, bool) =
+                if konfig.anmeldeweg.ist_browser() {
+                    (Arc::new(OeffneBrowser::neu()), true)
+                } else {
+                    (Arc::new(KeinBrowser::neu()), false)
+                };
+            let anmeldung = Anmeldung::neu(konfig, crate::tresor::aus_umgebung(), browser);
+            let lauf = if mit_browser {
+                anmeldung.browser_lauf().await
+            } else {
+                anmeldung.routine_lauf().await
+            };
+            berichten(&lauf, mit_browser)
         }
         Befehl::AnmeldenBrowser => {
             let anmeldung = Anmeldung::neu(
@@ -129,7 +180,7 @@ pub async fn ausfuehren(befehl: Befehl) -> ExitCode {
             let anmeldung = Anmeldung::neu(
                 konfig,
                 crate::tresor::aus_umgebung(),
-                Arc::new(crate::browser::KeinBrowser::neu()),
+                Arc::new(KeinBrowser::neu()),
             );
             berichten(&anmeldung.routine_lauf().await, false)
         }
@@ -166,6 +217,19 @@ mod tests {
 
     #[test]
     fn die_eigenen_befehle_werden_erkannt() {
+        assert_eq!(befehl(&["eintrag"]), Some(Befehl::Eintrag { befehl: None }));
+        assert_eq!(
+            befehl(&["eintrag", "--befehl", "/pfad/quiver-zep"]),
+            Some(Befehl::Eintrag {
+                befehl: Some("/pfad/quiver-zep".to_string())
+            })
+        );
+        assert_eq!(
+            befehl(&["eintrag", "--befehl=/pfad/quiver-zep"]),
+            Some(Befehl::Eintrag {
+                befehl: Some("/pfad/quiver-zep".to_string())
+            })
+        );
         assert_eq!(befehl(&["anmelden"]), Some(Befehl::Anmelden));
         assert_eq!(
             befehl(&["anmelden", "--browser"]),
@@ -179,7 +243,6 @@ mod tests {
     #[test]
     fn alles_andere_gehoert_dem_kern() {
         assert_eq!(befehl(&[]), None);
-        assert_eq!(befehl(&["eintrag"]), None);
         assert_eq!(befehl(&["testen"]), None);
         assert_eq!(befehl(&["--version"]), None);
         assert_eq!(befehl(&["quatsch"]), None);

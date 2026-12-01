@@ -62,7 +62,7 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value == 'quiver-tools-kern' || @.name.value == 'quiver-diagramm' || @.name.value == 'quiver-excalidraw' || @.name.value == 'quiver-drawio' || @.name.value == 'quiver-blender' || @.name.value == 'quiver-skills' || @.name.value == 'quiver-outline' || @.name.value == 'quiver-email' || @.name.value == 'quiver-zep' || @.name.value == 'quiver-ssh' || @.name.value == 'quiver-abap' || @.name.value == 'quiver-devops' || @.name.value == 'quiver-jira' || @.name.value == 'quiver-confluence' || @.name.value == 'quiver-zephyr' || @.name.value == 'm365-anmeldung' || @.name.value == 'm365-graph' || @.name.value == 'quiver-m365')].version"
+          "jsonpath": "$.package[?(@.name.value == 'quiver-tools-kern' || @.name.value == 'quiver-diagramm' || @.name.value == 'quiver-excalidraw' || @.name.value == 'quiver-drawio' || @.name.value == 'quiver-blender' || @.name.value == 'quiver-skills' || @.name.value == 'quiver-rea' || @.name.value == 'quiver-outline' || @.name.value == 'quiver-email' || @.name.value == 'quiver-zep' || @.name.value == 'quiver-ssh' || @.name.value == 'quiver-abap' || @.name.value == 'quiver-devops' || @.name.value == 'quiver-jira' || @.name.value == 'quiver-confluence' || @.name.value == 'quiver-zephyr' || @.name.value == 'm365-anmeldung' || @.name.value == 'm365-graph' || @.name.value == 'quiver-m365')].version"
         }
       ]
     }

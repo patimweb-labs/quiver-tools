@@ -4,7 +4,9 @@
 #   verteilung/paket.sh
 #
 # Baut alle `quiver-*`-Programme aus dem Arbeitsbereich, strippt sie, signiert
-# sie unter macOS ad hoc und legt daraus
+# sie unter macOS ad hoc — dazu `quiver-rea`, das Node und rea einbettet und
+# deshalb ein eigenes Bauverfahren hat (siehe `verteilung/rea-bauen.sh`) — und
+# legt daraus
 #
 #   dist/quiver-tools-<version>-<system>-<arch>.tar.gz
 #
@@ -132,11 +134,22 @@ else
     exit 1
 fi
 
+# quiver-rea: rea mit eingebettetem Node 22 LTS (`docs/tools/rea.md`,
+# `docs/adr/0016-rea.md`). Es kommt **nach** dem Strippen dazu: `cargo build`
+# erzeugt es selbst, ein zweiter Lauf über `strip` brächte nichts.
+echo "==> quiver-rea (rea, eingebettet)"
+verteilung/rea-bauen.sh "$zwischen/quiver-rea$exe"
+
 # macOS: ad hoc signieren, sonst verweigert Gatekeeper den Start. Nach dem
-# Strippen, weil eine Signatur über den Bytes liegt.
+# Strippen, weil eine Signatur über den Bytes liegt — und nach quiver-rea, weil
+# auch das Programm eine Signatur braucht.
 if [ "$system" = macos ]; then
     verteilung/macos-signieren.sh "$zwischen"
 fi
+
+# Der Startbeweis für quiver-rea, auf den Bytes, die ausgeliefert werden — also
+# nach dem Signieren. Die übrigen Programme prüft `pruefen.sh` am Archiv.
+verteilung/rea-rauchtest.sh "$zwischen/quiver-rea$exe"
 
 # `LISTE.json`: je Programm eine Zeile, damit sich eine Summe mit `grep`
 # zuordnen lässt (`pruefen.sh`); oben Version, System und Architektur.

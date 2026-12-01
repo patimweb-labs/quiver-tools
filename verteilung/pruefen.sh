@@ -93,6 +93,15 @@ for programm in "$pruefort"/quiver-*; do
     fi
 
     name=$(basename "$programm" .exe)
+    # quiver-rea startet nicht wie die Rust-Programme: es entpackt beim ersten
+    # Start rund 190 MB in den Zwischenspeicher des Users. Den darf kein Test
+    # anfassen, deshalb prüft `rea-rauchtest.sh` dieses eine Programm mit einem
+    # temporären Zuhause (`paket.sh` ruft beides nacheinander auf).
+    if [ "$name" = quiver-rea ]; then
+        echo "==> $name: Startprüfung in verteilung/rea-rauchtest.sh"
+        continue
+    fi
+
     anzahl=$((anzahl + 1))
 
     # 1. Version. Das Programm meldet sich mit seinem Werkzeugnamen — beim einen

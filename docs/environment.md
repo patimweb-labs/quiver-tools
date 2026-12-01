@@ -95,6 +95,7 @@ one:
 | `only` | `nur` | `JIRA_ONLY` / `JIRA_NUR` |
 | `base_url` | `basis_url` | `ZEPHYR_BASE_URL` / `ZEPHYR_BASIS_URL` |
 | `exchange_folder` | `austauschordner` | (SSH, inside `QUIVER_ACCESS`) |
+| `mcp_tool_families` | – | `REA_MCP_TOOL_FAMILIES` (rea's own name, unchanged) |
 | `login_method` | – | `ZEP_LOGIN_METHOD` (new, no old name) |
 | `url`, `host`, `port`, `pat`, `token`, `api_key`, `name`, `email` | – | unchanged |
 | `mcp_host`, `mcp_port`, `path`, `execute_code` | – | `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT`, `BLENDER_PATH`, `BLENDER_EXECUTE_CODE` (new in 0.6.0, no old names) |
@@ -121,6 +122,37 @@ English:
 
 Inside `vault.json` the ciphertext lives under `data` (previously `daten`); both
 are read.
+
+### rea's own folder: `runtime/`, `rea/`, `ghidra/`, `jdk/`
+
+`quiver-rea` embeds Node and rea, and starts rea as a **child process**. So that
+the child writes nothing outside `QUIVER_TOOL_DATA`, the program sets its
+environment before the start:
+
+| Variable | Value inside the child |
+| --- | --- |
+| `HOME`, `USERPROFILE` | `<data>/rea/home` |
+| `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` | `<data>/rea/{cache,config,data,state}` |
+| `TMPDIR`, `TMP`, `TEMP` | `<data>/rea/tmp` |
+| `APPDATA`, `LOCALAPPDATA` | `<data>/rea/{appdata,localappdata}` |
+| `REA_KUNA_CACHE_DIR` | `<data>/rea/cache/rea/kuna` |
+| `GHIDRA_INSTALL_DIR`, `JAVA_HOME` | only when both are completely installed (see below) |
+
+`HOMEDRIVE`/`HOMEPATH` are removed (rea reads them after `USERPROFILE`), and
+`REA_MCP_TOOL_FAMILIES` is dropped when the entry's field is empty — rea insists
+on a non-empty list, and empty means “all”. Besides those, everything rea itself
+reads (`REA_ANALYSIS_PROVIDER`, `REA_LOG_LEVEL`, …) is passed through
+untouched.
+
+| Path | Content |
+| --- | --- |
+| `runtime/<version>-<sum>` | the extracted tree: Node, rea, licences |
+| `rea/…` | rea's home, caches, settings, temp files |
+| `ghidra/<version>` | Ghidra, fetched on demand (the child's `GHIDRA_INSTALL_DIR`) |
+| `jdk/<version>` | Eclipse Temurin 21, fetched on demand (the child's `JAVA_HOME`) |
+| `abholung/` | scratch folder for the downloads |
+
+Without `QUIVER_TOOL_DATA`, `<data>` is `<data_local>/quiver-tools/rea`.
 
 The private SSH keys stay encrypted the same way (`*.enc`, XChaCha20-Poly1305
 with the client key); the public parts stay `*.pub` and open.

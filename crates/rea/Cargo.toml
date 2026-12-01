@@ -1,0 +1,40 @@
+[package]
+name = "quiver-rea"
+description = "rea (reverse engineering) als MCP-Tool: eingebettetes Node 22 LTS, rea auf Abruf mit Ghidra und JDK"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-rea"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+flate2 = "1.1.11"
+futures-util = "0.3.34"
+lzma-rust2 = { version = "0.26.0", features = ["xz"] }
+quiver-tools-kern = { path = "../kern" }
+reqwest = { workspace = true, features = ["stream"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.11.0"
+tar = "0.4.46"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "fs"] }
+zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+axum = "0.8.9"
+tempfile = "3.27.0"
+
+[build-dependencies]
+lzma-rust2 = { version = "0.26.0", features = ["xz"] }
+serde_json.workspace = true
+sha2 = "0.11.0"
+tar = "0.4.46"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.191"

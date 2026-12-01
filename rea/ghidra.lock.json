@@ -1,0 +1,57 @@
+{
+  "hinweis": "Erzeugt von rea/ghidra-anheben.sh. ghidra_install prueft jeden Download gegen diese Werte; keine Pruefsumme kommt vom Server. SHA-256 von Ghidra: digest des GitHub-Release-Assets; SHA-256 des JDK: package.checksum der Adoptium-API.",
+  "ghidra": {
+    "version": "12.1.4",
+    "tag": "Ghidra_12.1.4_build",
+    "freigabe": "2026-09-21",
+    "datei": {
+      "name": "ghidra_12.1.4_PUBLIC_20260921.zip",
+      "url": "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1.4_build/ghidra_12.1.4_PUBLIC_20260921.zip",
+      "bytes": 569649598,
+      "sha256": "ddac49f903da9d5bac833e5cc79395098b9c33cfd3279be5f31bd00387d2d4db"
+    }
+  },
+  "jdk": {
+    "major": 21,
+    "fassungen": [
+      "21.0.13+9"
+    ],
+    "dateien": {
+      "darwin-aarch64": {
+        "version": "21.0.13+9",
+        "name": "OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13_9.tar.gz",
+        "bytes": 199754598,
+        "sha256": "bf036b35b071bfb2f54f2c0af8ee8d88afa95ee6eb3dce02c0f94cfc2524d04a"
+      },
+      "darwin-x86_64": {
+        "version": "21.0.13+9",
+        "name": "OpenJDK21U-jdk_x64_mac_hotspot_21.0.13_9.tar.gz",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_mac_hotspot_21.0.13_9.tar.gz",
+        "bytes": 193957782,
+        "sha256": "9aa1d1c17ae5467a022679e7e0af5c00797d94ac462ed1a46f4db07a8a34a6dd"
+      },
+      "linux-x86_64": {
+        "version": "21.0.13+9",
+        "name": "OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13_9.tar.gz",
+        "bytes": 207858352,
+        "sha256": "d7f5d5cf865a2902b70ff549b97586a7d3f234e016f041ab447ea740c7d66d1c"
+      },
+      "linux-aarch64": {
+        "version": "21.0.13+9",
+        "name": "OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13_9.tar.gz",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13_9.tar.gz",
+        "bytes": 205995218,
+        "sha256": "e3522e707fc7dbe2a72c30746b1e7068301a0213ecd213d4491f35a14eb55578"
+      },
+      "windows-x86_64": {
+        "version": "21.0.13+9",
+        "name": "OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip",
+        "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip",
+        "bytes": 205421281,
+        "sha256": "a4dbaa05fca4bd89d84584e58c459bd732efebb1722af80ab13c6516832004f9"
+      }
+    }
+  }
+}

@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
   "crates/kern",
+  "crates/rea",
   "crates/diagramm",
   "crates/excalidraw",
   "crates/drawio",

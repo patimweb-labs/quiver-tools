@@ -3,3 +3,7 @@ target-pi/
 .env
 .DS_Store
 dist/
+
+# Die Nutzlast für quiver-rea: Node, rea und Lizenzen, gepackt beim Bau
+# (`verteilung/rea-bauen.sh`); bis zu 300 MB, nie im Repo.
+rea/nutzlast/

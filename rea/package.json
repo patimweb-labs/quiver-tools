@@ -1,0 +1,9 @@
+{
+  "name": "quiver-rea-quelle",
+  "private": true,
+  "description": "Quelle fuer das eingebaute Programm quiver-rea (rea-agents, MIT). Die Version steht genau hier.",
+  "license": "MIT",
+  "dependencies": {
+    "rea-agents": "6.9.0"
+  }
+}

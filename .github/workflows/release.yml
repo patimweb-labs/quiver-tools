@@ -25,11 +25,19 @@
 #   verteilung/paket.sh          alle Programme bauen, strippen, signieren
 #                                (macOS), als
 #                                `dist/quiver-tools-<version>-<system>-<arch>.tar.gz`
-#                                mit `LISTE.json` ablegen
+#                                mit `LISTE.json` ablegen — dazu `quiver-rea`
+#                                aus `crates/rea` (Node 22 LTS und rea aus `rea/`)
 #   verteilung/pruefen.sh        das Archiv entpacken, Summen prüfen und jedes
 #                                Programm kurz starten (`--version`, `eintrag`,
 #                                MCP `initialize`/`tools/list`)
+#   verteilung/rea-rauchtest.sh  quiver-rea mit einem temporären Datenordner starten
+#                                (der erste Start entpackt sein npm-Paket)
 #   verteilung/release-ziel.sh   was dieser Lauf mit Tag und Release tut
+#
+# `quiver-rea` braucht zum Bauen **npm** (`npm ci` aus `rea/package-lock.json`)
+# und lädt die eingebettete Node-Laufzeit selbst (Fassung und SHA-256 in
+# `rea/node.lock.json`). Auf dem Läufer ist Node/npm vorinstalliert; am Gerät
+# läuft allein das fertige Programm.
 #
 # Der Tag muss die Version aus `[workspace.package]` tragen — sonst hieße das
 # Release anders als die Programme in ihrer eigenen Antwort.
@@ -68,6 +76,7 @@ on:
       - "release-please-config.json"
       - ".release-please-manifest.json"
       - "verteilung/**"
+      - "rea/**"
   workflow_dispatch:
 
 # Zwei Läufe am selben Tag würden sich die Dateien am Release streitig machen.
@@ -180,6 +189,16 @@ jobs:
           persist-credentials: false
 
       - uses: Swatinem/rust-cache@v2
+
+      # `quiver-rea` braucht nur npm: `npm ci` liefert reas Baum, die
+      # eingebettete Node-Laufzeit lädt `verteilung/rea-bauen.sh` selbst und
+      # prüft sie gegen `rea/node.lock.json`. Node und npm sind auf jedem Läufer
+      # vorinstalliert.
+      - name: Node und npm
+        shell: bash
+        run: |
+          node --version
+          npm --version
 
       - name: Bauen, strippen, paketieren
         shell: bash
@@ -321,6 +340,16 @@ jobs:
           Jedes Programm wurde auf seinem System gestartet: `--version`,
           `eintrag` und ein MCP-Handschlag über Pipes (`initialize`,
           `tools/list`).
+
+          `quiver-rea` ist [rea](https://github.com/morluto/rea) (rea-agents,
+          MIT) als eigenes Programm, mit **Node 22 LTS** (MIT) darin: keine
+          Node-Installation, kein npm, kein Download zur Laufzeit. Beim ersten
+          Start entpackt es Node und rea einmal in den Datenordner des Eintrags
+          (rund 300 MB, je nach System) und startet danach von dort. Lizenzen:
+          `rea/THIRD_PARTY_LICENSES.md` im Quelltext. Für die Analyse nativer
+          Programme können Hopper, IDA oder Kuna auf dem Gerät liegen — **Ghidra
+          und ein JDK holt `ghidra_install` auf Abruf** (geprüft, an denselben
+          Ort); sonst meldet rea die betroffenen Werkzeuge als nicht verfügbar.
 
           macOS ist **ad hoc signiert**: Gatekeeper fragt beim ersten Start nach
           einer Bestätigung — Rechtsklick → *Öffnen* oder *Systemeinstellungen →

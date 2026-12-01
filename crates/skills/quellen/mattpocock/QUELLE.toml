@@ -1,0 +1,10 @@
+# Herkunft einer eingebetteten Skill-Quelle (ADR 0017).
+#
+# Der Build liest diese Datei und legt URL, Commit, Datum und Lizenz in das
+# Programm. `anheben.sh <quelle> <commit>` schreibt Commit und Datum neu.
+url = "https://github.com/mattpocock/skills"
+commit = "5863806dd4e15c63174bee4e7515a4256792ecfa"
+datum = "2026-11-12"
+lizenz = "MIT"
+urheber = "Copyright (c) 2026 Matt Pocock"
+lizenz_datei = "LICENSE"

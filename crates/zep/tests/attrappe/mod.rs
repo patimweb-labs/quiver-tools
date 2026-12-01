@@ -29,7 +29,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use quiver_zep::html::Seite;
-use quiver_zep::{Browser, ZepKonfig};
+use quiver_zep::{Anmeldeweg, Browser, ZepKonfig};
 use rmcp::handler::server::tool::schema_for_type;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -284,12 +284,34 @@ impl Attrappe {
     pub fn konfig(&self, zustand: std::path::PathBuf, takt: std::time::Duration) -> ZepKonfig {
         ZepKonfig {
             url: self.mcp_adresse(),
+            anmeldeweg: Anmeldeweg::Passwort,
             benutzer: BENUTZER.to_string(),
             passwort: PASSWORT.to_string(),
             zustand,
             takt,
             wartezeit: std::time::Duration::from_secs(10),
             // Kurz: der Test soll den zweiten Versuch nicht 60 s abwarten.
+            pause: std::time::Duration::from_millis(50),
+        }
+    }
+
+    /// Wie [`Attrappe::konfig`], aber mit dem Anmeldeweg „Im Browser“ – und
+    /// **ohne** Benutzer und Passwort, genau wie bei einem ZEP-Konto, das sich
+    /// über Microsoft anmeldet. Der Test-Browser füllt das Formular der
+    /// Attrappe selbst aus.
+    pub fn konfig_browser(
+        &self,
+        zustand: std::path::PathBuf,
+        takt: std::time::Duration,
+    ) -> ZepKonfig {
+        ZepKonfig {
+            url: self.mcp_adresse(),
+            anmeldeweg: Anmeldeweg::Browser,
+            benutzer: String::new(),
+            passwort: String::new(),
+            zustand,
+            takt,
+            wartezeit: std::time::Duration::from_secs(10),
             pause: std::time::Duration::from_millis(50),
         }
     }

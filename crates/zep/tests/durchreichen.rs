@@ -418,21 +418,51 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
         eintrag["laufzeit"]["umgebung"]["ZEP_PASSWORT"],
         json!("${passwort}")
     );
-    assert_eq!(eintrag["felder"].as_array().unwrap().len(), 5);
+    assert_eq!(eintrag["felder"].as_array().unwrap().len(), 6);
     assert_eq!(eintrag["felder"][0]["name"], json!("url"));
     assert_eq!(eintrag["felder"][0]["quelle"], json!("client"));
     assert_eq!(eintrag["felder"][1]["name"], json!("benutzer"));
     assert_eq!(eintrag["felder"][1]["quelle"], json!("client"));
+    // Benutzer und Passwort sind nur beim Anmeldeweg „password“ nötig: der
+    // Client kennt keine bedingten Pflichtfelder (Aufgabe 21).
+    assert_eq!(eintrag["felder"][1]["pflicht"], json!(false));
     assert_eq!(eintrag["felder"][2]["name"], json!("passwort"));
     assert_eq!(eintrag["felder"][2]["quelle"], json!("geheim"));
+    assert_eq!(eintrag["felder"][2]["pflicht"], json!(false));
+    assert_eq!(eintrag["felder"][3]["name"], json!("login_method"));
     assert_eq!(
-        eintrag["felder"][3]["name"],
+        eintrag["laufzeit"]["umgebung"]["ZEP_LOGIN_METHOD"],
+        json!("${login_method}")
+    );
+    assert_eq!(
+        eintrag["felder"][3]["art"],
+        json!({
+            "auswahl": {
+                "optionen": [
+                    { "wert": "password", "anzeige": "Benutzer und Passwort" },
+                    { "wert": "browser", "anzeige": "Im Browser (z. B. mit Microsoft)" }
+                ]
+            }
+        })
+    );
+    assert_eq!(eintrag["felder"][3]["standard"], json!("password"));
+    assert_eq!(
+        eintrag["felder"][4]["name"],
         json!("unverschluesselt_erlauben")
     );
-    assert_eq!(eintrag["felder"][3]["standard"], json!("aus"));
-    assert_eq!(eintrag["felder"][4]["name"], json!("schreiben"));
     assert_eq!(eintrag["felder"][4]["standard"], json!("aus"));
+    assert_eq!(eintrag["felder"][5]["name"], json!("schreiben"));
+    assert_eq!(eintrag["felder"][5]["standard"], json!("aus"));
     assert!(eintrag.get("einrichtung").is_none(), "{eintrag}");
+    // Der Anmeldevertrag mit dem quiver-Client (Knopf „Anmelden“).
+    assert_eq!(
+        eintrag["anmeldung"],
+        json!({
+            "anmelden": ["anmelden"],
+            "status": ["status"],
+            "abmelden": ["abmelden"],
+        })
+    );
 }
 
 #[test]
@@ -442,13 +472,86 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
         .env_remove("ZEP_URL")
         .env_remove("ZEP_USER")
         .env_remove("ZEP_PASSWORD")
+        .env_remove("ZEP_LOGIN_METHOD")
+        .env_remove("ZEP_BENUTZER")
+        .env_remove("ZEP_PASSWORT")
         .output()
         .expect("quiver-zep testen startet nicht");
     assert_eq!(ausgabe.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&ausgabe.stderr);
     assert!(stderr.contains("Zugang fehlt"), "{stderr}");
     assert!(stderr.contains("ZEP_URL"), "{stderr}");
-    assert!(stderr.contains("ZEP_PASSWORD"), "{stderr}");
+    // Benutzer und Passwort sind nur beim Anmeldeweg „password“ Pflicht: fehlt
+    // die Adresse, nennt der Fehler sie nicht.
+    assert!(!stderr.contains("ZEP_PASSWORT"), "{stderr}");
+}
+
+/// Beim Anmeldeweg „password“ nennt der Fehler das fehlende Feld beim Namen
+/// (der Client kann keine bedingten Pflichtfelder, Aufgabe 21).
+#[test]
+fn testen_nennt_beim_passwort_weg_das_fehlende_feld() {
+    let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-zep"))
+        .arg("testen")
+        .env("ZEP_URL", "https://zep.example.test/firma/next/mcp")
+        .env_remove("ZEP_USER")
+        .env_remove("ZEP_PASSWORD")
+        .env_remove("ZEP_LOGIN_METHOD")
+        .env_remove("ZEP_BENUTZER")
+        .env_remove("ZEP_PASSWORT")
+        .output()
+        .expect("quiver-zep testen startet nicht");
+    assert_eq!(ausgabe.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+    assert!(stderr.contains("Benutzername"), "{stderr}");
+    assert!(stderr.contains("Zugang fehlt"), "{stderr}");
+}
+
+/// Der Browser-Weg braucht Benutzer und Passwort nicht. `status` sagt vor der
+/// Anmeldung Exit 1, `testen` sagt klar, dass im Fenster angemeldet werden muss
+/// – und öffnet dabei keinen Browser (Aufgabe 21).
+#[test]
+fn browser_weg_ohne_benutzer_und_passwort_an_der_kommandozeile() {
+    let ordner = tempfile::tempdir().unwrap();
+    let umgebung = [
+        (
+            "ZEP_URL",
+            "https://zep.example.test/firma/next/mcp".to_string(),
+        ),
+        ("ZEP_LOGIN_METHOD", "browser".to_string()),
+        ("ZEP_VAULT", "memory".to_string()),
+        ("ZEP_STATE", ordner.path().display().to_string()),
+    ];
+
+    let status = Command::new(env!("CARGO_BIN_EXE_quiver-zep"))
+        .arg("status")
+        .envs(umgebung.clone())
+        .env_remove("ZEP_USER")
+        .env_remove("ZEP_PASSWORD")
+        .env_remove("ZEP_BENUTZER")
+        .env_remove("ZEP_PASSWORT")
+        .output()
+        .expect("quiver-zep status startet nicht");
+    assert_eq!(status.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&status.stderr);
+    assert!(stderr.contains("ZEP-Anmeldung nötig"), "{stderr}");
+
+    // `testen` kommt ohne Netz aus: der Weg ist „im Fenster anmelden“.
+    let testen = Command::new(env!("CARGO_BIN_EXE_quiver-zep"))
+        .arg("testen")
+        .envs(umgebung)
+        .env_remove("ZEP_USER")
+        .env_remove("ZEP_PASSWORD")
+        .env_remove("ZEP_BENUTZER")
+        .env_remove("ZEP_PASSWORT")
+        .output()
+        .expect("quiver-zep testen startet nicht");
+    assert_eq!(testen.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&testen.stderr);
+    assert!(stderr.contains("Browser-Anmeldung"), "{stderr}");
+    assert!(stderr.contains("quiver-Fenster"), "{stderr}");
+    // Kein Passwort-Feld verlangt: der Zugang ist vollständig.
+    assert!(!stderr.contains("ZEP_PASSWORT"), "{stderr}");
+    assert!(!stderr.contains("Benutzername"), "{stderr}");
 }
 
 #[test]

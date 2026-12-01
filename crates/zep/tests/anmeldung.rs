@@ -15,7 +15,7 @@ use std::time::Duration;
 use quiver_zep::anmeldung::{Anmeldung, Status};
 use quiver_zep::tresor::{schluessel_refresh, SpeicherTresor, Tresor};
 use quiver_zep::vermittler::Vermittler;
-use quiver_zep::ZepKonfig;
+use quiver_zep::{Anmeldeweg, ZepKonfig};
 use rmcp::model::CallToolRequestParams;
 
 use attrappe::{Attrappe, AttrappenBrowser, BENUTZER, GEHEIM_MARKE, PASSWORT};
@@ -38,6 +38,21 @@ fn baue(
     )
 }
 
+/// Wie [`baue`], aber mit dem Anmeldeweg „Im Browser“ und ohne Benutzer und
+/// Passwort im Zugang (Aufgabe 21).
+fn baue_browser(
+    attrappe: &Attrappe,
+    ordner: &tempfile::TempDir,
+    tresor: Arc<SpeicherTresor>,
+    browser: Arc<AttrappenBrowser>,
+) -> Anmeldung {
+    Anmeldung::neu(
+        attrappe.konfig_browser(ordner.path().to_path_buf(), TAKT),
+        tresor,
+        browser,
+    )
+}
+
 fn speicher() -> Arc<SpeicherTresor> {
     Arc::new(SpeicherTresor::neu())
 }
@@ -51,6 +66,7 @@ fn browser() -> Arc<AttrappenBrowser> {
 fn tote_konfig(zustand: std::path::PathBuf) -> ZepKonfig {
     ZepKonfig {
         url: "http://127.0.0.1:9/firma/next/mcp".to_string(),
+        anmeldeweg: Anmeldeweg::Passwort,
         benutzer: BENUTZER.to_string(),
         passwort: PASSWORT.to_string(),
         zustand,
@@ -340,6 +356,147 @@ async fn invalid_grant_fuehrt_zur_routine_und_die_werkzeuge_gehen_weiter() {
         .map(|text| text.text.clone())
         .unwrap_or_default();
     assert!(text.contains("Projekte der Attrappe"), "{text}");
+}
+
+#[tokio::test]
+async fn browser_weg_ohne_benutzer_und_passwort() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = tempfile::tempdir().unwrap();
+    let tresor = speicher();
+    let browser = browser();
+    let anmeldung = baue_browser(
+        &attrappe,
+        &ordner,
+        Arc::clone(&tresor),
+        Arc::clone(&browser),
+    );
+
+    // Vor der Anmeldung: nicht angemeldet, und niemand hat etwas versucht.
+    assert_eq!(anmeldung.status(), Status::NichtAngemeldet);
+    assert_eq!(anmeldung.anmeldeweg(), Anmeldeweg::Browser);
+    assert_eq!(attrappe.login_posts(), 0);
+
+    // Der Weg des Knopfes im quiver-Fenster: Browser öffnen und warten.
+    let lauf = anmeldung.browser_lauf().await;
+    assert!(lauf.gelungen(), "{lauf:?}");
+    assert!(browser.aufrufe() >= 1, "der Browser wurde nicht geöffnet");
+    assert_eq!(attrappe.login_posts(), 1, "der User meldet sich an");
+
+    // Angemeldet: das Refresh-Token liegt im Tresor, das Access-Token wirkt.
+    assert!(matches!(anmeldung.status(), Status::Angemeldet { .. }));
+    assert!(anmeldung.status().text().contains("Angemeldet"));
+    let refresh = tresor
+        .lesen(&schluessel_refresh(&attrappe.mcp_adresse()))
+        .unwrap();
+    assert!(refresh.is_some_and(|wert| wert.starts_with("rt-")));
+    assert!(anmeldung.sperrgrund().is_none());
+
+    // Der Werkzeugaufruf geht durch: die Liste kommt, der Aufruf auch.
+    let vermittler = Vermittler::neu(Arc::new(anmeldung.clone()));
+    let werkzeuge = vermittler.werkzeuge().await.expect("Werkzeugliste");
+    assert!(werkzeuge
+        .iter()
+        .any(|werkzeug| werkzeug.name == "get_project_info"));
+    let ergebnis = vermittler
+        .aufrufen(
+            CallToolRequestParams::new("get_project_info".to_string()),
+            true,
+        )
+        .await
+        .expect("Werkzeugaufruf");
+    let text = ergebnis
+        .content
+        .first()
+        .and_then(|block| block.as_text())
+        .map(|text| text.text.clone())
+        .unwrap_or_default();
+    assert!(text.contains("Projekte der Attrappe"), "{text}");
+    // Genau eine Anmeldung: die Erneuerung läuft über das Refresh-Token.
+    assert_eq!(attrappe.login_posts(), 1);
+}
+
+/// Beim Anmeldeweg `browser` gibt es **keinen** stillen Versuch mit Benutzer
+/// und Passwort: der User muss im Fenster neu anmelden (Aufgabe 21).
+#[tokio::test]
+async fn abgelehntes_refresh_token_bei_browser_meldet_klar_und_ohne_routine() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = tempfile::tempdir().unwrap();
+    let tresor = speicher();
+    let anmeldung = baue_browser(&attrappe, &ordner, Arc::clone(&tresor), browser());
+    anmeldung.browser_lauf().await;
+    assert!(matches!(anmeldung.status(), Status::Angemeldet { .. }));
+    assert_eq!(attrappe.login_posts(), 1);
+
+    // ZEP lehnt das Refresh-Token ab und das Access-Token ist verworfen.
+    let refresh = tresor
+        .lesen(&schluessel_refresh(&attrappe.mcp_adresse()))
+        .unwrap()
+        .expect("kein Refresh-Token");
+    attrappe.widerrufen(&refresh);
+    anmeldung.verwerfen();
+
+    let fehler = anmeldung.access_token().await.unwrap_err();
+    assert!(fehler.ist_neu_anmelden(), "{fehler}");
+    let text = fehler.to_string();
+    assert!(text.contains("quiver-Fenster"), "{text}");
+    assert!(text.contains("Anmelden"), "{text}");
+    // Kein stiller Passwort-Versuch: kein zweiter Login-POST, keine Sperre,
+    // und das abgelehnte Refresh-Token ist weg.
+    assert_eq!(attrappe.login_posts(), 1, "kein stiller Routine-Versuch");
+    assert!(anmeldung.sperrgrund().is_none());
+    assert!(!sperrdatei(&ordner).exists());
+    assert!(tresor
+        .lesen(&schluessel_refresh(&attrappe.mcp_adresse()))
+        .unwrap()
+        .is_none());
+    assert_eq!(anmeldung.status(), Status::NichtAngemeldet);
+
+    // Der Weg über den Knopf funktioniert weiterhin.
+    let lauf = anmeldung.browser_lauf().await;
+    assert!(lauf.gelungen(), "{lauf:?}");
+    assert!(matches!(anmeldung.status(), Status::Angemeldet { .. }));
+    assert_eq!(attrappe.login_posts(), 2);
+}
+
+/// `password` bleibt, wie es war: die Routine ohne Browser, mit Sperrschutz.
+#[tokio::test]
+async fn der_passwort_weg_ist_unveraendert() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = tempfile::tempdir().unwrap();
+    let tresor = speicher();
+    let browser = browser();
+    let anmeldung = baue(
+        &attrappe,
+        &ordner,
+        Arc::clone(&tresor),
+        Arc::clone(&browser),
+    );
+    assert_eq!(anmeldung.anmeldeweg(), Anmeldeweg::Passwort);
+
+    anmeldung.access_token().await.expect("Anmeldung");
+    assert_eq!(attrappe.login_posts(), 1);
+    assert_eq!(browser.aufrufe(), 0, "der Browser bleibt zu");
+    assert_eq!(
+        anmeldung.status(),
+        Status::Angemeldet {
+            benutzer: BENUTZER.to_string()
+        }
+    );
+
+    // Und genau wie bisher: ein abgelehntes Refresh-Token führt zur Routine.
+    let refresh = tresor
+        .lesen(&schluessel_refresh(&attrappe.mcp_adresse()))
+        .unwrap()
+        .expect("kein Refresh-Token");
+    attrappe.widerrufen(&refresh);
+    anmeldung.verwerfen();
+    anmeldung
+        .access_token()
+        .await
+        .expect("Routine nach invalid_grant");
+    assert_eq!(attrappe.login_posts(), 2, "die Routine meldet sich neu an");
+    assert_eq!(browser.aufrufe(), 0, "kein Browser im Passwort-Weg");
+    assert!(anmeldung.sperrgrund().is_none());
 }
 
 #[tokio::test]

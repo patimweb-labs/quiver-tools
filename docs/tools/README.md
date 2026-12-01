@@ -19,10 +19,17 @@ allows writing, and what is special about that tool.
 | draw.io | `quiver-drawio` | [drawio.md](drawio.md) — `.drawio` files in a working folder |
 | Excalidraw | `quiver-excalidraw` | [excalidraw.md](excalidraw.md) — `.excalidraw` files in a working folder |
 | rea | `quiver-rea` | [rea.md](rea.md) — reverse engineering: native binaries, bundles, JavaScript, Android packages, disk images, all local |
+| Blender | `quiver-blender` | [blender.md](blender.md) — scene, screenshots, Python and the bundled API and manual; port of the official Blender Lab server |
+| Skills | `quiver-skills` | [skills.md](skills.md) — agent skills from embedded sources, read and installed on request |
 
 Background: [access and environment](../environment.md) (all variables, migration
 between old and new names), [security](../security.md) (write switches, network,
 files and vault), [architecture](../architektur.md).
+
+`quiver-blender` is the one program that is **not** MIT: it is a port of the
+official Blender Lab MCP server and therefore stands under `GPL-3.0-or-later`
+([ADR 0015](../adr/0015-blender.md)). No other crate of this repository depends
+on it.
 
 Every program can be started on its own:
 

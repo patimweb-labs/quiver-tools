@@ -8,6 +8,27 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.6.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.5.1...v0.6.0) (2026-12-01)
+
+
+### Neu
+
+* **blender:** Blender-API und Handbuch eingebettet und durchsuchbar ([de35b13](https://github.com/patimweb-labs/quiver-tools/commit/de35b1374772d26a8cf9e98493707f62e8aaec99))
+* **blender:** quiver-blender – Portierung des offiziellen Blender-Lab-MCP ([74706f7](https://github.com/patimweb-labs/quiver-tools/commit/74706f7c1ff5e62b6cd33a033c2b3e38f34e34de))
+* **blender:** Werkzeuge, Protokoll und eingebettetes Python des Originals ([d78e1e9](https://github.com/patimweb-labs/quiver-tools/commit/d78e1e929f38f40aff1163b4ed80573ce67a6e17))
+* **kern:** mcp_host, mcp_port, path und execute_code im Profil zeigen ([713b61e](https://github.com/patimweb-labs/quiver-tools/commit/713b61ebfa0b7777798e5367bb6181eb8f9b0020))
+
+
+### Dokumentation
+
+* **blender:** Lizenzen der eingebetteten Blender-Doku nennen ([b4d950f](https://github.com/patimweb-labs/quiver-tools/commit/b4d950f55bbb585c8d152cdb10b0d56b973d7c74))
+* **blender:** Werkzeugseite, ADR 0015 und Aufgabe 19 ([606a37f](https://github.com/patimweb-labs/quiver-tools/commit/606a37f6c206bf3f6396d6d56f5f02492fef719a))
+
+
+### Bau und Pakete
+
+* **blender:** Kiste quiver-blender unter GPL-3.0-or-later in den Arbeitsbereich ([e81edc7](https://github.com/patimweb-labs/quiver-tools/commit/e81edc7f37331dc9587379a1f5c6d7666f6bf4ed))
+
 ## [0.5.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.5.0...v0.5.1) (2026-11-30)
 
 

@@ -4,10 +4,21 @@
 //! Das Werkzeug „ZEP“ (Aufgabe 06).
 //!
 //! `quiver-zep` baut den offiziellen ZEP-MCP **nicht** nach: es reicht dessen
-//! Werkzeuge durch und hält die Anmeldung am Leben. Der User trägt Adresse,
-//! Benutzer und Passwort im quiver-Fenster ein; quiver setzt sie als Umgebung
-//! (`ZEP_URL`, `ZEP_USER`, `ZEP_PASSWORD`; früher `ZEP_BENUTZER` und
-//! `ZEP_PASSWORT`, die weiterhin gelesen werden).
+//! Werkzeuge durch und hält die Anmeldung am Leben. Der User trägt Adresse und
+//! den Anmeldeweg im quiver-Fenster ein; quiver setzt sie als Umgebung
+//! (`ZEP_URL`, `ZEP_LOGIN_METHOD`, `ZEP_USER`, `ZEP_PASSWORD`; früher
+//! `ZEP_BENUTZER` und `ZEP_PASSWORT`, die weiterhin gelesen werden).
+//!
+//! Zwei **gleichwertige** Wege (Aufgabe 21):
+//!
+//! - [`Anmeldeweg::Passwort`] – Routine ohne Browser mit Benutzer und Passwort.
+//!   Nur hier sind Benutzer und Passwort Pflicht.
+//! - [`Anmeldeweg::Browser`] – die Anmeldeseite öffnet sich im Browser, dort
+//!   wählt der User „Mit Microsoft anmelden“ (Entra-SSO). Benutzer und Passwort
+//!   braucht es dann nicht; das Werkzeug erneuert nur noch das Refresh-Token.
+//!
+//! Die Pflichtfelder prüft das Werkzeug selbst: der quiver-Client kann nur
+//! „Pflicht“ oder „nicht Pflicht“, keine Bedingung (siehe [`Zep::felder`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -32,6 +43,46 @@ pub const PASSWORT: &str = "password";
 pub const SCHREIBEN: &str = quiver_tools_kern::FELD_SCHREIBEN;
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
+/// Feldname des Anmeldewegs (`ZEP_LOGIN_METHOD`, Standard `password`).
+pub const ANMELDEWEG: &str = "login_method";
+
+/// Wert des Anmeldewegs „Benutzer und Passwort“ (Standard).
+pub const WEG_PASSWORT: &str = "password";
+/// Wert des Anmeldewegs „Im Browser (z. B. mit Microsoft)“.
+pub const WEG_BROWSER: &str = "browser";
+
+/// Wie sich das Werkzeug bei ZEP anmeldet – zwei gleichwertige Wege.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Anmeldeweg {
+    /// Routine ohne Browser: Benutzer und Passwort (der bisherige Weg).
+    #[default]
+    Passwort,
+    /// Die Anmeldeseite im Browser; dort wählt der User, z. B. Microsoft.
+    Browser,
+}
+
+impl Anmeldeweg {
+    /// Der Weg aus dem Feldwert. Alles Unbekannte bleibt der Standardweg.
+    pub fn aus_wert(wert: Option<&str>) -> Anmeldeweg {
+        match wert.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+            Some(WEG_BROWSER) => Anmeldeweg::Browser,
+            _ => Anmeldeweg::Passwort,
+        }
+    }
+
+    /// Der gespeicherte Wert des Feldes.
+    pub fn wert(self) -> &'static str {
+        match self {
+            Anmeldeweg::Passwort => WEG_PASSWORT,
+            Anmeldeweg::Browser => WEG_BROWSER,
+        }
+    }
+
+    /// Ist es der Weg über den Browser?
+    pub fn ist_browser(self) -> bool {
+        self == Anmeldeweg::Browser
+    }
+}
 
 /// Werkzeuge des ZEP-MCP, die **nur lesen** – fest im Programm.
 ///
@@ -107,22 +158,41 @@ impl Werkzeug for Zep {
                 hilfe: "Die MCP-Adresse eurer ZEP-Umgebung, z. B. https://www.zep-online.de/<firma>/next/mcp",
                 link: None,
             },
+            // Benutzer und Passwort sind nur beim Weg „Benutzer und Passwort“
+            // nötig. Der Client kennt keine bedingten Pflichtfelder, darum sind
+            // beide optional und das Werkzeug prüft selbst (ZepKonfig).
             Feld {
                 name: BENUTZER,
                 titel: "Benutzername",
                 art: FeldArt::Text,
-                pflicht: true,
+                pflicht: false,
                 standard: None,
-                hilfe: "Dein ZEP-Benutzername",
+                hilfe: "Dein ZEP-Benutzername. Nur beim Anmeldeweg „Benutzer und Passwort“ nötig.",
                 link: None,
             },
             Feld {
                 name: PASSWORT,
                 titel: "Passwort",
                 art: FeldArt::Passwort,
-                pflicht: true,
+                pflicht: false,
                 standard: None,
-                hilfe: "Dein ZEP-Passwort. Es bleibt verschlüsselt auf diesem Gerät und geht nie an einen Agenten.",
+                hilfe: "Dein ZEP-Passwort. Nur beim Anmeldeweg „Benutzer und Passwort“ nötig; bei \
+                        „Im Browser“ kann es leer bleiben. Es bleibt verschlüsselt auf diesem Gerät \
+                        und geht nie an einen Agenten.",
+                link: None,
+            },
+            Feld {
+                name: ANMELDEWEG,
+                titel: "Anmeldeweg",
+                art: FeldArt::Auswahl(vec![
+                    (WEG_PASSWORT.to_string(), "Benutzer und Passwort".to_string()),
+                    (WEG_BROWSER.to_string(), "Im Browser (z. B. mit Microsoft)".to_string()),
+                ]),
+                pflicht: false,
+                standard: Some(WEG_PASSWORT),
+                hilfe: "„Benutzer und Passwort“ meldet sich ohne Browser an. „Im Browser“ öffnet die \
+                        ZEP-Anmeldeseite; dort wählst du „Mit Microsoft anmelden“ (Entra-SSO). \
+                        Danach hält das Werkzeug die Anmeldung im Hintergrund frisch.",
                 link: None,
             },
             Feld {
@@ -161,11 +231,35 @@ impl Werkzeug for Zep {
             .werkzeuge()
             .await
             .map_err(|fehler| anyhow::anyhow!(fehler.to_string()))?;
+        let wer = if benutzer.is_empty() {
+            "Angemeldet".to_string()
+        } else {
+            format!("Angemeldet als {benutzer}")
+        };
         Ok(format!(
-            "Angemeldet als {benutzer} – der ZEP-MCP meldet {} Werkzeug(e).",
+            "{wer} – der ZEP-MCP meldet {} Werkzeug(e).",
             werkzeuge.len()
         ))
     }
+}
+
+/// Der Bibliothekseintrag: die Felder des Werkzeugs, dazu der Knopf „Anmelden“
+/// im quiver-Fenster.
+///
+/// Die Anmeldung läuft über **dieses** Programm (dieselbe Umgebung wie die
+/// Laufzeit), wie bei `quiver-m365`: `anmelden` öffnet den Browser und wartet
+/// (Exit 0 = angemeldet), `status` sagt Exit 0/1 und nennt in der ersten Zeile
+/// das Konto, `abmelden` löscht das Refresh-Token.
+pub fn eintrag(befehl: Option<&str>) -> serde_json::Value {
+    let mut json =
+        serde_json::to_value(quiver_tools_kern::eintrag(&Zep, befehl.map(str::to_string)))
+            .expect("Eintrag als JSON");
+    json["anmeldung"] = serde_json::json!({
+        "anmelden": ["anmelden"],
+        "status": ["status"],
+        "abmelden": ["abmelden"],
+    });
+    json
 }
 
 /// Alles, was das Werkzeug über seinen Zugang wissen muss.
@@ -177,6 +271,8 @@ pub struct ZepKonfig {
     pub benutzer: String,
     /// ZEP-Passwort. `Debug` zeigt es nie.
     pub passwort: String,
+    /// Wie sich das Werkzeug anmeldet (Feld `login_method`).
+    pub anmeldeweg: Anmeldeweg,
     /// Ordner für den Sperrzustand der Routine.
     pub zustand: PathBuf,
     /// Takt der Hintergrund-Erneuerung.
@@ -192,6 +288,7 @@ impl std::fmt::Debug for ZepKonfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ZepKonfig")
             .field("url", &self.url)
+            .field("anmeldeweg", &self.anmeldeweg)
             .field("user", &self.benutzer)
             .field("password", &"<geheim>")
             .field("zustand", &self.zustand)
@@ -217,7 +314,14 @@ impl ZepKonfig {
         wartezeit: Duration,
     ) -> anyhow::Result<ZepKonfig> {
         let url = pflichtwert(profil, ADRESSE, "MCP-Adresse")?;
-        let benutzer = pflichtwert(profil, BENUTZER, "Benutzername")?;
+        let anmeldeweg = Anmeldeweg::aus_wert(profil.werte.get(ANMELDEWEG).map(String::as_str));
+        let benutzer = profil
+            .werte
+            .get(BENUTZER)
+            .map(String::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         let passwort = profil
             .geheim
             .get(PASSWORT)
@@ -225,8 +329,17 @@ impl ZepKonfig {
             .unwrap_or("")
             .trim()
             .to_string();
-        if passwort.is_empty() {
-            anyhow::bail!("Im Zugang fehlt das ZEP-Passwort.");
+        // Nur der Weg „Benutzer und Passwort“ braucht beides. Beim Browser-Weg
+        // meldet sich der User selbst an (z. B. mit Microsoft), und ein leeres
+        // Feld ist kein Fehler. Was fehlt, sagt der Fehler beim Namen – nie
+        // einen Wert.
+        if !anmeldeweg.ist_browser() {
+            if benutzer.is_empty() {
+                anyhow::bail!("Im Zugang fehlt „Benutzername“.");
+            }
+            if passwort.is_empty() {
+                anyhow::bail!("Im Zugang fehlt das ZEP-Passwort.");
+            }
         }
         // Eine Regel für alle Tools (kern::net): https immer, http nur auf dem
         // Loopback oder mit eingeschaltetem Feld „Unverschlüsselt erlauben“.
@@ -238,6 +351,7 @@ impl ZepKonfig {
 
         Ok(ZepKonfig {
             url,
+            anmeldeweg,
             benutzer,
             passwort,
             zustand,
@@ -429,26 +543,133 @@ mod tests {
     }
 
     #[test]
-    fn das_werkzeug_nennt_fuenf_felder_und_ein_geheimes() {
+    fn das_werkzeug_nennt_sechs_felder_und_ein_geheimes() {
         let werkzeug = Zep;
         assert_eq!(werkzeug.name(), "zep");
         assert_eq!(werkzeug.titel(), "ZEP");
         assert!(werkzeug.beschreibung().contains("ZEP"));
         let felder = werkzeug.felder();
-        assert_eq!(felder.len(), 5);
-        assert_eq!(felder[3].name, UNVERSCHLUESSELT);
-        assert_eq!(felder[3].standard, Some("aus"));
-        assert_eq!(felder[4].name, SCHREIBEN);
+        assert_eq!(felder.len(), 6);
+        assert_eq!(felder[4].name, UNVERSCHLUESSELT);
         assert_eq!(felder[4].standard, Some("aus"));
+        assert_eq!(felder[5].name, SCHREIBEN);
+        assert_eq!(felder[5].standard, Some("aus"));
         assert_eq!(felder[0].name, "url");
         assert_eq!(felder[0].art, FeldArt::Url);
         assert!(felder[0].pflicht);
+        // Benutzer und Passwort sind nur beim Weg „Benutzer und Passwort“
+        // nötig: der Client kennt keine bedingten Pflichtfelder.
         assert_eq!(felder[1].name, "user");
         assert_eq!(felder[1].art, FeldArt::Text);
-        assert!(felder[1].pflicht);
+        assert!(!felder[1].pflicht);
         assert_eq!(felder[2].name, "password");
         assert_eq!(felder[2].art, FeldArt::Passwort);
-        assert!(felder[2].pflicht);
+        assert!(!felder[2].pflicht);
+        assert_eq!(felder[3].name, ANMELDEWEG);
+        assert_eq!(
+            felder[3].art,
+            FeldArt::Auswahl(vec![
+                (
+                    WEG_PASSWORT.to_string(),
+                    "Benutzer und Passwort".to_string()
+                ),
+                (
+                    WEG_BROWSER.to_string(),
+                    "Im Browser (z. B. mit Microsoft)".to_string()
+                ),
+            ])
+        );
+        assert!(!felder[3].pflicht);
+        assert_eq!(felder[3].standard, Some(WEG_PASSWORT));
+        // Die Hilfe erklärt beide Wege und nennt keine Firma.
+        assert!(felder[3].hilfe.contains("Microsoft"), "{}", felder[3].hilfe);
+    }
+
+    /// Was der Client an bedingten Pflichtfeldern kann: **nichts**. `pflicht`
+    /// ist ein einfaches Ja/Nein, eine Bedingung („nur bei Anmeldeweg X“) gibt
+    /// es nicht. Darum sind Benutzer und Passwort optional und das Werkzeug
+    /// prüft selbst.
+    #[test]
+    fn benutzer_und_passwort_sind_nur_beim_passwort_weg_pflicht() {
+        let ohne_beides = |weg: &str| {
+            let mut profil = Profil::leer();
+            profil.werte.insert(
+                ADRESSE.to_string(),
+                "https://zep.example.test/firma/next/mcp".to_string(),
+            );
+            profil.werte.insert(ANMELDEWEG.to_string(), weg.to_string());
+            profil
+        };
+
+        // Browser: beides fehlt und darf fehlen.
+        let konfig =
+            ZepKonfig::aus_profil(&ohne_beides(WEG_BROWSER)).expect("Browser-Weg ohne Werte");
+        assert_eq!(konfig.anmeldeweg, Anmeldeweg::Browser);
+        assert!(konfig.benutzer.is_empty());
+        assert!(konfig.passwort.is_empty());
+
+        // Passwort: der Fehler nennt das Feld, aber keinen Wert.
+        let fehler = ZepKonfig::aus_profil(&ohne_beides(WEG_PASSWORT))
+            .unwrap_err()
+            .to_string();
+        assert!(fehler.contains("Benutzername"), "{fehler}");
+
+        let mut mit_benutzer = ohne_beides(WEG_PASSWORT);
+        mit_benutzer
+            .werte
+            .insert(BENUTZER.to_string(), "ada".to_string());
+        let fehler = ZepKonfig::aus_profil(&mit_benutzer)
+            .unwrap_err()
+            .to_string();
+        assert!(fehler.contains("Passwort"), "{fehler}");
+
+        // Ein unbekannter Wert bleibt der Standardweg.
+        let fehler = ZepKonfig::aus_profil(&ohne_beides("quatsch"))
+            .unwrap_err()
+            .to_string();
+        assert!(fehler.contains("Benutzername"), "{fehler}");
+        assert_eq!(Anmeldeweg::aus_wert(None), Anmeldeweg::Passwort);
+        assert_eq!(Anmeldeweg::aus_wert(Some(" BROWSER ")), Anmeldeweg::Browser);
+        assert_eq!(Anmeldeweg::Browser.wert(), "browser");
+        assert!(Anmeldeweg::Browser.ist_browser());
+        assert!(!Anmeldeweg::Passwort.ist_browser());
+    }
+
+    /// Der Eintrag trägt den Anmeldevertrag (Knopf im quiver-Fenster).
+    #[test]
+    fn der_eintrag_nennt_die_drei_anmeldebefehle() {
+        let json = eintrag(Some("quiver-zep"));
+        assert_eq!(json["id"], "zep");
+        assert_eq!(json["laufzeit"]["befehl"], "quiver-zep");
+        assert_eq!(
+            json["anmeldung"],
+            serde_json::json!({
+                "anmelden": ["anmelden"],
+                "status": ["status"],
+                "abmelden": ["abmelden"],
+            })
+        );
+        let felder = json["felder"].as_array().unwrap();
+        let namen: Vec<&str> = felder
+            .iter()
+            .map(|feld| feld["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            namen,
+            vec![
+                "url",
+                "benutzer",
+                "passwort",
+                ANMELDEWEG,
+                "unverschluesselt_erlauben",
+                "schreiben"
+            ]
+        );
+        assert_eq!(
+            json["laufzeit"]["umgebung"]["ZEP_LOGIN_METHOD"],
+            "${login_method}"
+        );
+        assert!(json.get("einrichtung").is_none(), "{json}");
     }
 
     #[test]

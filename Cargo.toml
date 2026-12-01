@@ -18,10 +18,12 @@ members = [
   "crates/m365-anmeldung",
   "crates/m365-graph",
   "crates/m365",
+  "crates/blender",
+  "crates/skills",
 ]
 
 [workspace.package]
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 license = "MIT"
 authors = ["Patrick Weppelmann"]

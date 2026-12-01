@@ -1,7 +1,7 @@
 <h1 align="center">quiver-tools</h1>
 
 <p align="center">
-  <strong>Thirteen MCP tools for real work — mail, calendar, wiki, tickets, servers, SAP, diagrams, reverse engineering.</strong><br>
+  <strong>Fifteen MCP tools for real work — mail, calendar, wiki, tickets, servers, SAP, diagrams, 3D, reverse engineering.</strong><br>
   Pure Rust, one small program each, distributed and configured by
   <a href="https://github.com/patimweb-labs/mcp-quiver">mcp-quiver</a>.
 </p>
@@ -28,6 +28,15 @@
 | [**draw.io**](docs/tools/drawio.md) | read, change and draw `.drawio` diagrams, open them in the browser |
 | [**Excalidraw**](docs/tools/excalidraw.md) | create, read and change Excalidraw files, export them as images |
 | [**rea**](docs/tools/rea.md) | reverse engineering: disassemble and decompile native binaries, unpick Electron and web bundles, JavaScript, Android packages and disk images — all on your own machine |
+| [**Blender**](docs/tools/blender.md) | read a scene, screenshot it, switch workspaces, render, run Python — plus full-text search over the bundled API and manual (port of the official Blender Lab server) |
+| [**Skills**](docs/tools/skills.md) | hand tested working methods (TDD, code review, bug diagnosis …) to any agent: list, read, and install into an agent's skill folder on request |
+
+Everything here is MIT — except **Blender**. That program is a port of GPL code
+from Blender Lab and therefore stands under `GPL-3.0-or-later`
+([ADR 0015](docs/adr/0015-blender.md)). It depends only on MIT and Apache
+crates, and no other program of this repository depends on it. Prebuilt Blender
+is only the server: the Blender add-on comes from Blender Lab, and Blender 5.1
+or newer is required.
 
 ## Why these tools
 

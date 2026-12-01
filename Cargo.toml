@@ -17,6 +17,7 @@ members = [
   "crates/m365-anmeldung",
   "crates/m365-graph",
   "crates/m365",
+  "crates/blender",
 ]
 
 [workspace.package]

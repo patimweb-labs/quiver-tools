@@ -250,6 +250,13 @@ selbst ist MIT, `openpgp@6.3.2` (transitive Abhängigkeit) steht unter
 
 ## Grenzen
 
+- **Hopper im eigenen Benutzerordner wird nicht mehr gefunden.** rea sucht den
+  Hopper-Starter unter `$HOME/Applications/…` und in den Systempfaden
+  (`dist/application/HopperLauncherDiscovery.js`); `HOME` zeigt hier aber auf
+  den Datenordner. Eine Installation in `/Applications` funktioniert, und wer
+  Hopper unter seinem echten Zuhause liegen hat, setzt
+  `HOPPER_LAUNCHER_PATH` auf den Starter. Alles andere, was rea über `HOME`,
+  `XDG_*` und `TMPDIR` findet, liegt ohnehin an derselben Stelle.
 - **`frida` fehlt** (siehe oben).
 - **Ghidra und das JDK brauchen Netz** beim Installieren — einmalig, mit
   `confirm: true`, danach nie wieder.

@@ -2811,6 +2811,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "quiver-skills"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "quiver-tools-kern",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "quiver-ssh"
 version = "0.6.0"
 dependencies = [
@@ -2847,6 +2864,7 @@ dependencies = [
  "quiver-jira",
  "quiver-m365",
  "quiver-outline",
+ "quiver-skills",
  "quiver-ssh",
  "quiver-zep",
  "quiver-zephyr",

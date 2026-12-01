@@ -19,6 +19,7 @@ allows writing, and what is special about that tool.
 | draw.io | `quiver-drawio` | [drawio.md](drawio.md) — `.drawio` files in a working folder |
 | Excalidraw | `quiver-excalidraw` | [excalidraw.md](excalidraw.md) — `.excalidraw` files in a working folder |
 | Blender | `quiver-blender` | [blender.md](blender.md) — scene, screenshots, Python and the bundled API and manual; port of the official Blender Lab server |
+| Skills | `quiver-skills` | [skills.md](skills.md) — agent skills from embedded sources, read and installed on request |
 
 Background: [access and environment](../environment.md) (all variables, migration
 between old and new names), [security](../security.md) (write switches, network,

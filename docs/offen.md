@@ -79,3 +79,5 @@
 - [ ] Release/Windows: **keine Signatur.** SmartScreen fragt beim ersten Start nach; ein Zertifikat ist nicht vorhanden.
 - [ ] Release: `LISTE.json` wird in `verteilung/paket.sh` von Hand geschrieben (kein JSON-Werkzeug auf allen Läufern). Ein Tippfehler fällt erst beim Lesen auf; `verteilung/pruefen.sh` hält nur Namen und Summen dagegen.
 - [ ] Release: **kein Herkunftsnachweis** (`attest-build-provenance`). Geprüft wird über `SHA256SUMS`; wer mehr will, braucht `id-token`/`attestations` im Release-Job.
+- [ ] Skills: SEP-2640 (`io.modelcontextprotocol/skills`, `skills/list`, `skill://`-Resources) fehlt; der quiver-Client reicht noch keine Resources und Erweiterungen durch (ADR 0017).
+- [ ] Skills: `codex` ist kein Installationsziel, weil sein Skill-Ordner nicht geprüft ist. Sobald geprüft, in `Agent` aufnehmen.

@@ -49,6 +49,7 @@ test talks to a real service, needs a vault file or reads the real `~/.ssh`
 | `jira`, `confluence`, `zephyr` | mocks in the shape of the official OpenAPI files |
 | `ssh` | a real `russh` server inside the test process |
 | `drawio`, `excalidraw` | temporary working folders |
+| `skills` | a temporary home directory passed to the server; the real `~/.claude` and `~/.pi` are never touched |
 | `blender` | a TCP mock of the add-on inside the test process (JSON with a null byte), plus a shell script as `BLENDER_PATH` |
 
 The end-to-end tests start `quiver-outline`, `quiver-email`, `quiver-zep` and

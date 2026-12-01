@@ -254,30 +254,37 @@ Aufgabe: angemeldet bleiben.
 
 | Modul | Aufgabe | Zustand |
 |---|---|---|
-| `werkzeug` | `Zep` (Name, Titel, Felder, `testen`), `ZepKonfig` (Adresse, Benutzer, Passwort, Zustandsordner, Takt) | keiner |
+| `werkzeug` | `Zep` (Name, Titel, Felder, `testen`), `ZepKonfig` (Adresse, Anmeldeweg, Benutzer, Passwort, Zustandsordner, Takt), `eintrag` (mit `anmeldung`) | keiner |
 | `metadaten` | `/.well-known/oauth-protected-resource…` und `…/oauth-authorization-server…` (RFC 9728/8414) | einmal je Lauf |
 | `oauth` | Registrierung (DCR), Authorize-Adresse, Code-Tausch, Erneuerung | keiner |
 | `pkce` | Verifier, Challenge (S256), `state` | keiner |
 | `html` | Formularleser: Formulare, Felder, Auswahllisten, Knöpfe | keiner |
 | `cookies` | Cookie-Speicher des Ablaufs (Host, Pfad, `Secure`) | je Ablauf |
 | `routine` | der Ablauf ohne Browser: Formular, Zustimmung, Rückleitung abfangen, Code tauschen | je Ablauf |
-| `browser` | `Browser`-Naht: `OeffneBrowser` (Notfall), `KeinBrowser` | keiner |
+| `browser` | `Browser`-Naht: `OeffneBrowser` (Anmeldeweg `browser`, Notfall), `KeinBrowser` | keiner |
 | `anmeldung` | Token, Tresor, Sperrschutz (nur nach echtem Fehlversuch), Hintergrund-Erneuerung, `status` | ein Token im Speicher, Refresh im Tresor |
 | `tresor` | `Tresor`-Naht: `DateiTresor` (`vault/` im Zustandsordner), `SpeicherTresor` | Refresh-Token, `client_id` |
 | `sperre` | Sperrzustand als Datei (`routine-gesperrt.json`) | eine Datei |
 | `vermittler` | rmcp-Client zum ZEP-MCP, 401 → erneuern → einmal wiederholen | eine Verbindung |
 | `server` | der MCP-Server über stdio, Anmeldung und Liste beim Start, `list_changed` weitergeben | Werkzeugliste |
-| `befehle` | `anmelden`, `anmelden --browser`, `status`, `abmelden`, `routine-pruefen` | keiner |
+| `befehle` | `eintrag`, `anmelden`, `anmelden --browser`, `status`, `abmelden`, `routine-pruefen` | keiner |
+
+Zwei gleichwertige Anmeldewege, gewählt im Feld `login_method` (Aufgabe 21):
+`password` ist die Routine ohne Browser (Benutzer und Passwort sind nur hier
+Pflicht), `browser` öffnet die ZEP-Anmeldeseite und überlässt die Wahl der
+Anmeldeart (z. B. „Mit Microsoft anmelden“, Entra-SSO) dem User. Der
+quiver-Client kennt keine bedingten Pflichtfelder; darum sind Benutzer und
+Passwort optional und `ZepKonfig` prüft je Weg.
 
 Datenfluss eines Aufrufs:
 
 ```
 MCP tools/call                 quiver-zep anmelden
   → server::aufrufen             → befehle::ausfuehren
-  → mcp::zugang (Umgebung)        → anmeldung::routine_lauf
-  → vermittler::aufrufen          → routine::ausfuehren (HTML, Cookies, PKCE)
+  → mcp::zugang (Umgebung)        → anmeldung::routine_lauf  (password)
+  → vermittler::aufrufen          → anmeldung::browser_lauf  (browser)
     → anmeldung::access_token     → oauth::code_tauschen
-      (Speicher → Refresh → Routine)
+      (Speicher → Refresh → Routine; bei browser: keine Routine)
     → rmcp-Client (Bearer) → ZEP-MCP
   → CallToolResult (1:1)
 ## Ein Tool: `crates/ssh`
@@ -324,14 +331,17 @@ Regeln, die dort gelten:
   werden gemeldet, und der nächste Bedarf versucht es erneut – höchstens alle 60 s
   (Merker im Speicher, nicht in der Datei). Dafür gibt `routine::Routine` zurück, ob
   die Zugangsdaten gesendet wurden (`zugangsdaten_gesendet`).
-- **Anmelden beim Start.** Ohne gültiges Token, ohne Sperre und mit Benutzer und
-  Passwort meldet sich `quiver-zep` beim Start des MCP-Prozesses sofort im Hintergrund
-  an (`server::starte_anmeldung`) – nicht erst beim ersten Werkzeugaufruf. Danach liegt
-  das Refresh-Token im Tresor und `status` sagt „Angemeldet“.
+- **Anmelden beim Start.** Beim Anmeldeweg `password` und ohne gültiges Token,
+  ohne Sperre, mit Benutzer und Passwort meldet sich `quiver-zep` beim Start des
+  MCP-Prozesses sofort im Hintergrund an (`server::starte_anmeldung`) – nicht erst
+  beim ersten Werkzeugaufruf. Bei `browser` gibt es keinen stillen Versuch: der
+  User meldet sich im quiver-Fenster an.
 - **Nur eine Erneuerung gleichzeitig.** Refresh und Routine liegen unter einer Sperre;
   sonst nähmen sich zwei Erneuerungen das rotierte Refresh-Token weg.
-- **Der Browser ist Notfall.** `KeinBrowser` ist der Normalfall; nur `anmelden --browser`
-  öffnet den Standardbrowser und lauscht auf `127.0.0.1`.
+- **Der Browser ist ein Weg, kein Sonderfall.** Bei `login_method = browser` öffnet
+  `anmelden` den Standardbrowser und lauscht auf `127.0.0.1`; im MCP-Betrieb bleibt
+  `KeinBrowser` der Normalfall. `anmelden --browser` erzwingt den Browser-Weg auch
+  beim Anmeldeweg `password`.
 - **Werkzeuge unverändert.** Namen, Schemas und Annotationen kommen von ZEP; nur
   `zep_profile` ergänzt der Kern.
 

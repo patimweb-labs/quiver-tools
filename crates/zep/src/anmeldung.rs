@@ -13,8 +13,13 @@
 //! - **Hintergrund-Erneuerung**: solange der Prozess läuft, wird das
 //!   Access-Token bei 80 % seiner Laufzeit erneuert – damit das Refresh-Token
 //!   nicht aus Untätigkeit verfällt.
-//! - **Routine** mit Benutzer und Passwort (kein Browser) als erster Weg;
-//!   **Browser** nur als Notfall (`anmelden --browser`).
+//! - **Routine** mit Benutzer und Passwort (kein Browser) – der Standardweg
+//!   beim Anmeldeweg `password`; **Browser** als gleichwertiger Weg bei
+//!   `browser` (dort wählt der User, z. B. Microsoft) und als Notfall
+//!   (`anmelden --browser`).
+//! - **Kein stiller Passwort-Versuch beim Browser-Weg:** läuft das
+//!   Refresh-Token ab oder wird es abgelehnt, sagt das Werkzeug, dass der User
+//!   im quiver-Fenster neu anmelden muss.
 //! - **Sperrschutz**: nur ein Fehlschlag, den ZEP selbst gesehen hat (Benutzer
 //!   und Passwort wurden abgeschickt), sperrt die Routine – in einer Datei,
 //!   also auch über Neustarts. Frei wird sie erst durch eine erfolgreiche
@@ -40,7 +45,7 @@ use crate::pkce::{self, Pkce};
 use crate::routine::{Routine, RoutineFehler};
 use crate::sperre::Sperre;
 use crate::tresor::{schluessel_client, schluessel_refresh, DateiTresor, Tresor};
-use crate::werkzeug::ZepKonfig;
+use crate::werkzeug::{Anmeldeweg, ZepKonfig};
 
 /// Der Satz, den jedes Werkzeug sagt, wenn keine Anmeldung möglich ist
 /// (Aufgabe 06, Punkt 6).
@@ -68,6 +73,13 @@ pub enum AnmeldeFehler {
     /// Das Refresh-Token wurde abgelehnt (`invalid_grant`): neu anmelden.
     #[error("Das Refresh-Token wurde abgelehnt – eine neue Anmeldung ist nötig.")]
     RefreshAbgelehnt,
+    /// Beim Anmeldeweg `browser` gibt es keinen stillen Ersatz: der User muss
+    /// die Anmeldung im quiver-Fenster auslösen.
+    #[error(
+        "Keine gültige Browser-Anmeldung – bitte im quiver-Fenster unter Tools → ZEP erneut auf \
+         „Anmelden“ klicken."
+    )]
+    NeuAnmelden,
     /// Gerade kein Token, aber auch **kein** Fehlversuch: der Versuch scheiterte
     /// vor dem Absenden (Netz, Metadaten, Registrierung, unbekannte Seite vor
     /// dem Formular) oder pausiert noch. Beim nächsten Bedarf wird es erneut
@@ -94,6 +106,11 @@ impl AnmeldeFehler {
     pub fn ist_voruebergehend(&self) -> bool {
         matches!(self, AnmeldeFehler::Voruebergehend(_))
     }
+
+    /// Muss der User im quiver-Fenster neu anmelden (Browser-Weg)?
+    pub fn ist_neu_anmelden(&self) -> bool {
+        matches!(self, AnmeldeFehler::NeuAnmelden)
+    }
 }
 
 /// Der Anmeldezustand, wie `quiver-zep status` ihn meldet.
@@ -108,6 +125,9 @@ impl Status {
     /// Der Text für die Ausgabe.
     pub fn text(&self) -> String {
         match self {
+            // Beim Browser-Weg gibt es keinen Benutzernamen im Zugang: dann
+            // steht hier nur, dass eine Anmeldung da ist.
+            Status::Angemeldet { benutzer } if benutzer.is_empty() => "Angemeldet.".to_string(),
             Status::Angemeldet { benutzer } => format!("Angemeldet als {benutzer}."),
             Status::NichtAngemeldet => HINWEIS_ANMELDUNG.to_string(),
             Status::Gesperrt { grund } => {
@@ -303,9 +323,14 @@ impl Anmeldung {
         )
     }
 
-    /// Der Benutzer, der im Zugang steht.
+    /// Der Benutzer, der im Zugang steht (beim Browser-Weg oft leer).
     pub fn benutzer(&self) -> &str {
         &self.inner.konfig.benutzer
+    }
+
+    /// Wie sich dieses Werkzeug anmeldet (Feld `login_method`).
+    pub fn anmeldeweg(&self) -> Anmeldeweg {
+        self.inner.konfig.anmeldeweg
     }
 
     /// Die MCP-Adresse des Zugangs.
@@ -367,12 +392,23 @@ impl Anmeldung {
                     }
                 }
                 Err(fehler) if fehler.ist_invalid_grant() => {
-                    // Widerrufen oder abgelaufen: weg damit, dann die Routine.
-                    tracing::info!("Refresh-Token abgelehnt (invalid_grant) – Routine nötig");
+                    // Widerrufen oder abgelaufen: weg damit. Was danach kommt,
+                    // entscheidet der Anmeldeweg.
+                    tracing::info!(
+                        "Refresh-Token abgelehnt (invalid_grant) – neue Anmeldung nötig"
+                    );
                     self.refresh_loeschen();
                 }
                 Err(fehler) => return Err(fehler),
             }
+        }
+
+        // Bei der Browser-Anmeldung gibt es **keinen** stillen Versuch mit
+        // Benutzer und Passwort: entweder der User meldet sich im Fenster an,
+        // oder es bleibt dabei. Ein abgelaufenes Refresh-Token ist hier kein
+        // Grund, ein Passwort zu benutzen, das es womöglich gar nicht gibt.
+        if self.inner.konfig.anmeldeweg.ist_browser() {
+            return Err(AnmeldeFehler::NeuAnmelden);
         }
 
         // Die Routine läuft nur, wenn kein Fehlversuch sie gesperrt hat.
@@ -873,6 +909,9 @@ fn sperrgrund(fehler: &AnmeldeFehler) -> String {
             "Ohne Benutzer und Passwort ist keine Anmeldung möglich.".to_string()
         }
         AnmeldeFehler::RefreshAbgelehnt => "Das Refresh-Token wurde abgelehnt.".to_string(),
+        AnmeldeFehler::NeuAnmelden => {
+            "Die Browser-Anmeldung ist abgelaufen oder wurde zurückgezogen.".to_string()
+        }
         AnmeldeFehler::Voruebergehend(text) | AnmeldeFehler::Fehlgeschlagen(text) => text.clone(),
     }
 }
@@ -1037,6 +1076,7 @@ mod tests {
     fn testkonfig(zustand: std::path::PathBuf) -> ZepKonfig {
         ZepKonfig {
             url: "https://zep.example.test/a/next/mcp".to_string(),
+            anmeldeweg: Anmeldeweg::Passwort,
             benutzer: "ada".to_string(),
             passwort: "streng-geheim-4711".to_string(),
             zustand,

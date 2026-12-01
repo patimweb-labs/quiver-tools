@@ -56,6 +56,7 @@ impl VermittlerFehler {
                 AnmeldeFehler::NichtAngemeldet
                     | AnmeldeFehler::Gesperrt(_)
                     | AnmeldeFehler::Voruebergehend(_)
+                    | AnmeldeFehler::NeuAnmelden
             )
         )
     }
@@ -262,6 +263,7 @@ mod tests {
             VermittlerFehler::Anmeldung(AnmeldeFehler::Gesperrt("gesperrt".to_string()))
                 .braucht_anmeldung()
         );
+        assert!(VermittlerFehler::Anmeldung(AnmeldeFehler::NeuAnmelden).braucht_anmeldung());
         assert!(!VermittlerFehler::NichtErreichbar("weg".to_string()).braucht_anmeldung());
     }
 
@@ -271,6 +273,7 @@ mod tests {
         let anmeldung = Arc::new(Anmeldung::neu(
             crate::werkzeug::ZepKonfig {
                 url: "https://zep.example.test/a/next/mcp".to_string(),
+                anmeldeweg: crate::werkzeug::Anmeldeweg::Passwort,
                 benutzer: "ada".to_string(),
                 passwort: "streng-geheim-4711".to_string(),
                 zustand: ordner.path().to_path_buf(),

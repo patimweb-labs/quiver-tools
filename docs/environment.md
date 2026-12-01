@@ -95,6 +95,7 @@ one:
 | `only` | `nur` | `JIRA_ONLY` / `JIRA_NUR` |
 | `base_url` | `basis_url` | `ZEPHYR_BASE_URL` / `ZEPHYR_BASIS_URL` |
 | `exchange_folder` | `austauschordner` | (SSH, inside `QUIVER_ACCESS`) |
+| `login_method` | – | `ZEP_LOGIN_METHOD` (new, no old name) |
 | `url`, `host`, `port`, `pat`, `token`, `api_key`, `name`, `email` | – | unchanged |
 | `mcp_host`, `mcp_port`, `path`, `execute_code` | – | `BLENDER_MCP_HOST`, `BLENDER_MCP_PORT`, `BLENDER_PATH`, `BLENDER_EXECUTE_CODE` (new in 0.6.0, no old names) |
 

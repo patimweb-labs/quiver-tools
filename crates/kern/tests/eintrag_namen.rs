@@ -176,6 +176,7 @@ const PROGRAMME: &[Programm] = &[
             "url",
             "benutzer",
             "passwort",
+            "login_method",
             "unverschluesselt_erlauben",
             "schreiben",
         ],
@@ -220,7 +221,9 @@ fn eintraege() -> Vec<(&'static str, Value)> {
         ),
         bau("outline", &quiver_outline::Outline),
         bau("ssh", &quiver_ssh::Ssh),
-        bau("zep", &quiver_zep::Zep),
+        // Der Eintrag von zep entsteht in seinem eigenen Modul (Anmeldevertrag
+        // `anmeldung` für den Knopf im quiver-Fenster, Aufgabe 21).
+        ("zep", quiver_zep::eintrag(Some("quiver-zep"))),
         bau("zephyr", &quiver_zephyr::Zephyr),
     ]
 }
@@ -328,6 +331,36 @@ fn kennung_und_laufzeit_des_eintrags_sind_stabil() {
             umgebung(programm),
             "{id}: die Variablen aus dem Eintrag (und damit <NAME>_<FELD>) bleiben"
         );
+    }
+}
+
+/// Der Anmeldevertrag (`anmeldung`) steht genau bei den Werkzeugen, die eine
+/// Anmeldung im quiver-Fenster brauchen – und dann mit allen drei Befehlen.
+/// Der Client bietet darauf den Knopf „Anmelden“ an; ein Agent löst ihn nie aus.
+#[test]
+fn der_anmeldevertrag_steht_nur_bei_den_richtigen_werkzeugen() {
+    let mit_anmeldung: Vec<&'static str> = eintraege()
+        .into_iter()
+        .filter(|(_, json)| json.get("anmeldung").is_some())
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(mit_anmeldung, vec!["microsoft-365", "zep"]);
+
+    for (id, json) in eintraege() {
+        let Some(anmeldung) = json.get("anmeldung") else {
+            continue;
+        };
+        for befehl in ["anmelden", "status", "abmelden"] {
+            let liste = anmeldung
+                .get(befehl)
+                .and_then(Value::as_array)
+                .unwrap_or_else(|| panic!("{id}: `{befehl}` fehlt in `anmeldung`: {anmeldung}"));
+            assert!(!liste.is_empty(), "{id}: `{befehl}` ist leer");
+            assert!(
+                liste.iter().all(Value::is_string),
+                "{id}: `{befehl}` enthält keinen Text: {anmeldung}"
+            );
+        }
     }
 }
 

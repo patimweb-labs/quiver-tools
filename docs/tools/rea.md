@@ -95,7 +95,7 @@ denselben Ort im Datenordner des Eintrags:
 
 | Was | Version | Größe (gepackt) | Quelle |
 | --- | --- | --- | --- |
-| Ghidra | **12.2** (2026-10-16, Release 2026-10-22) | 543 MB | `github.com/NationalSecurityAgency/ghidra/releases` |
+| Ghidra | **12.1.4** (2026-09-21) | 543 MB | `github.com/NationalSecurityAgency/ghidra/releases` |
 | Eclipse Temurin JDK | **21.0.13+9** (2026-10-22) | 190–210 MB, je Ziel | `api.adoptium.net` (GitHub-Release von adoptium) |
 
 Beide Fassungen sind mindestens zwei Wochen alt und stehen mit Quelle, Größe und
@@ -103,7 +103,7 @@ Beide Fassungen sind mindestens zwei Wochen alt und stehen mit Quelle, Größe u
 sondern aus dieser Datei im Repo (`ghidra-anheben.sh` schreibt sie). Die Ablage:
 
 ```
-<datenordner>/ghidra/12.2/            GHIDRA_INSTALL_DIR zeigt hierher
+<datenordner>/ghidra/12.1.4/           GHIDRA_INSTALL_DIR zeigt hierher
 <datenordner>/jdk/21.0.13+9/          JAVA_HOME zeigt hierher (macOS: …/Contents/Home)
 ```
 
@@ -126,9 +126,8 @@ installierte Fassung gilt deshalb ab dem **nächsten** Start des Servers;
 `ghidra_status` sagt das auch.
 
 rea ist gegen **Ghidra 12.1.4** geprüft und nimmt Fassungen derselben Linie ab
-12.1 an (`dist/ghidra/GhidraReleasePolicy.js`). 12.2 ist damit „compatible“:
-rea meldet in der Sitzung, dass es gegen 12.1.4 geprüft ist und die beobachtete
-Fassung mitführt.
+12.1 an (`dist/ghidra/GhidraReleasePolicy.js`). `quiver-rea` installiert
+darum genau **12.1.4**, die Fassung, gegen die rea seine Brücke prüft.
 
 ## Wie quiver es ausliefert
 
@@ -200,7 +199,7 @@ Zwei Fassungen, zwei Lock-Dateien, beide im Repo:
 | --- | --- | --- |
 | `rea-agents@6.9.0` (12.11.2026) | `rea/package.json` + `rea/package-lock.json` (`integrity` je Paket, `npm ci`) | `rea/anheben.sh 6.10.1` |
 | **Node 22.23.5** (11.11.2026) | `rea/node.lock.json` (Version, Freigabedatum, SHA-256 je Ziel) | `rea/node-anheben.sh` |
-| Ghidra 12.2 / Temurin 21.0.13+9 | `rea/ghidra.lock.json` | `rea/ghidra-anheben.sh` |
+| Ghidra 12.1.4 / Temurin 21.0.13+9 | `rea/ghidra.lock.json` | `rea/ghidra-anheben.sh` |
 
 Beide Programmfassungen sind **mindestens zwei Wochen alt**: eine Version, die
 andere schon benutzt haben, ist als erster Eindruck die bessere Wahl. Die

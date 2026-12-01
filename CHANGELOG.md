@@ -8,6 +8,43 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.7.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.6.0...v0.7.0) (2026-12-01)
+
+
+### Neu
+
+* **rea:** Node 22 LTS einbetten, Ghidra auf Abruf ([288d97b](https://github.com/patimweb-labs/quiver-tools/commit/288d97b7dfe86c28f415c48a3f9a880e87f85f63))
+* **rea:** quiver-rea – rea mit eingebettetem Node, Ghidra auf Abruf ([525f539](https://github.com/patimweb-labs/quiver-tools/commit/525f5393c3338b546cf379a8dd98eef173efd8b7))
+* **skills:** Katalog, vier Werkzeuge und Installation in Agenten-Ordner ([0e5ef5c](https://github.com/patimweb-labs/quiver-tools/commit/0e5ef5c3e5f5a9591916dd1f30060a37d9149ea8))
+* **skills:** Quelle mattpocock auf Commit 5863806 festschreiben ([39f3c3e](https://github.com/patimweb-labs/quiver-tools/commit/39f3c3e5c86d7734e9b20deab797bfca45b5ab97))
+* **skills:** quiver-skills – Skills über MCP verteilen ([e7604af](https://github.com/patimweb-labs/quiver-tools/commit/e7604af9d0f6bf56c6a8c1daacb5b204ae3c6054))
+* **zep:** Anmeldung im Browser als gleichwertige Wahl ([b388e9c](https://github.com/patimweb-labs/quiver-tools/commit/b388e9c40cebf7657d2c54ec4349a7ab1f2cdd7e))
+* **zep:** Anmeldung im Browser als gleichwertige Wahl ([f440600](https://github.com/patimweb-labs/quiver-tools/commit/f440600a5963566fd02b4c493ebb7268cd5a2ed3))
+
+
+### Behoben
+
+* **blender:** Blender überall finden ([26d5487](https://github.com/patimweb-labs/quiver-tools/commit/26d5487c14bab713971ac73ab157e1b65f663895))
+* **blender:** Blender überall finden ([d95f3f4](https://github.com/patimweb-labs/quiver-tools/commit/d95f3f41234fa83994c55090a0941709ec55bc8d))
+* **rea:** Ghidra 12.1.4, die Fassung, gegen die rea prüft ([3ac1352](https://github.com/patimweb-labs/quiver-tools/commit/3ac135206539f176f4aee85ecb3a301664d267f4))
+* **rea:** Lock-Datei unter Windows mit cygpath-Pfad lesen ([1eb08c3](https://github.com/patimweb-labs/quiver-tools/commit/1eb08c3c33bb167250776d22942ce54228a5a1b0))
+* **rea:** Tests unter Windows und ohne echten Download ([9bfa0bc](https://github.com/patimweb-labs/quiver-tools/commit/9bfa0bc60d883d07a692b042928840046ffb7bce))
+* **rea:** Tests unter Windows und ohne echten Download ([b327fcf](https://github.com/patimweb-labs/quiver-tools/commit/b327fcf0c1c1c3422a5e7625ff0963e715e399e2))
+
+
+### Dokumentation
+
+* **rea:** ADR 0016, Tool-Seite und Listen auf Node und Ghidra ([f1fba6f](https://github.com/patimweb-labs/quiver-tools/commit/f1fba6ffb58cfe0c09780eea4f60230323931894))
+* **rea:** Größe des entpackten Baums belegen ([405c566](https://github.com/patimweb-labs/quiver-tools/commit/405c566875966887405124fbe5590c9c98fd7bbe))
+* **rea:** Hopper im Benutzerordner und das umgelenkte HOME ([bf84ee2](https://github.com/patimweb-labs/quiver-tools/commit/bf84ee2c047672ff4be093ece01280f23c8ce20a))
+* **skills:** Tool-Seite, ADR 0017, Aufgabe 22 und die Listen ([8751541](https://github.com/patimweb-labs/quiver-tools/commit/87515410bef931f4ccbe2ad74ef14fb073260e51))
+* **zep:** beide Anmeldewege beschreiben ([96a0314](https://github.com/patimweb-labs/quiver-tools/commit/96a0314157dfd01ebe2f52171fddc54fb7ddbcf9))
+
+
+### Bau und Pakete
+
+* **skills:** Programm in Workspace, Release und Eintragsvertrag aufnehmen ([f60270a](https://github.com/patimweb-labs/quiver-tools/commit/f60270a400d26943307af2a1bbdabddf99c9e696))
+
 ## [0.6.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.5.1...v0.6.0) (2026-12-01)
 
 

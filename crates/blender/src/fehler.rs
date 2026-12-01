@@ -87,8 +87,9 @@ pub enum CliFehler {
 
     /// Das Programm gibt es nicht.
     #[error(
-        "Blender executable not found at '{pfad}'. Set the BLENDER_PATH environment variable to \
-         the correct path (https://www.blender.org/lab/mcp-server/)."
+        "Blender executable not found at '{pfad}'. Looked at the `path` field (BLENDER_PATH), the \
+         running Blender, the PATH and the usual install locations – set the `path` field to the \
+         Blender program (https://www.blender.org/lab/mcp-server/)."
     )]
     NichtGefunden { pfad: String },
 
@@ -157,6 +158,8 @@ mod tests {
         .to_string();
         assert!(text.contains("/gibt/es/nicht"), "{text}");
         assert!(text.contains("BLENDER_PATH"), "{text}");
+        // Die Meldung nennt dieselben Wege wie `blender_status`.
+        assert!(text.contains(crate::finden::WEGE), "{text}");
     }
 
     #[test]

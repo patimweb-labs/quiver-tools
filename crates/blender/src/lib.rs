@@ -15,6 +15,7 @@
 //! | [`werkzeug`] | Name, Titel, Felder (`BLENDER_MCP_HOST`, `BLENDER_MCP_PORT`, `BLENDER_PATH`, `BLENDER_EXECUTE_CODE`) |
 //! | [`addon`] | das Protokoll zum Add-on: TCP, JSON, Null-Byte als Grenze |
 //! | [`cli`] | `blender --background` für die `_for_cli`-Werkzeuge |
+//! | [`finden`] | wo das Blender-Programm liegt – Feld, laufendes Blender, `PATH`, übliche Orte |
 //! | [`toolcode`] | die Python-Schnipsel (`include_str!`), Einfügen und Aufrufform |
 //! | [`python`] | `repr()` für die Parameter, damit dasselbe Skript entsteht |
 //! | [`werkzeuge`] | die Werkzeugliste: Namen, Titel, Parameter, Kennzeichnung |
@@ -33,6 +34,7 @@ pub mod addon;
 pub mod cli;
 pub mod doku;
 pub mod fehler;
+pub mod finden;
 pub mod python;
 pub mod server;
 pub mod texte;

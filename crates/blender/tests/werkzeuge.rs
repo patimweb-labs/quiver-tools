@@ -11,9 +11,12 @@
 
 mod attrappe;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use quiver_blender::addon::Ziel;
+use quiver_blender::finden::Fund;
 use quiver_blender::werkzeug::Blender;
 use quiver_blender::werkzeuge::{self, DEFINITIONEN};
 use quiver_blender::{BlenderServer, Zugang};
@@ -39,7 +42,7 @@ fn server(attrappe: &Attrappe, ausfuehren: bool) -> BlenderServer {
     BlenderServer::mit(
         zugang(attrappe.port, ausfuehren),
         attrappe.ziel(),
-        PathBuf::from("blender"),
+        Fund::fest("blender"),
         ausfuehren,
     )
 }
@@ -159,7 +162,12 @@ async fn jedes_werkzeug_hat_einen_rundlauf() {
     let programm = fake_blender(ordner.path());
     #[cfg(not(unix))]
     let programm = ordner.path().join("kein-blender.exe");
-    let server = BlenderServer::mit(zugang(attrappe.port, true), attrappe.ziel(), programm, true);
+    let server = BlenderServer::mit(
+        zugang(attrappe.port, true),
+        attrappe.ziel(),
+        Fund::fest(programm),
+        true,
+    );
 
     for tool in server.werkzeuge() {
         if tool.name == "blender_profile" || tool.name == "blender_status" {
@@ -298,7 +306,7 @@ async fn ohne_blender_erklaert_die_meldung_was_fehlt() {
             host: "127.0.0.1".to_string(),
             port,
         },
-        PathBuf::from("blender"),
+        Fund::fest("blender"),
         true,
     );
     let fehler = server
@@ -426,7 +434,7 @@ async fn der_status_sagt_wer_antwortet_und_warnt_vor_fremden_hosts() {
             host: "10.0.0.9".to_string(),
             port: 9876,
         },
-        PathBuf::from("blender"),
+        Fund::fest("blender"),
         false,
     );
     let text = self::text(&weit.aufrufen("blender_status", None).await.expect("Status"));
@@ -434,6 +442,57 @@ async fn der_status_sagt_wer_antwortet_und_warnt_vor_fremden_hosts() {
     assert!(text.contains("no sign-in"), "{text}");
     assert!(text.contains("hidden"), "{text}");
     assert!(text.contains("blender.org/lab/mcp-server"), "{text}");
+}
+
+/// `blender_status` nennt den Weg und den Pfad des Programms.
+#[tokio::test(flavor = "multi_thread")]
+async fn der_status_nennt_den_weg_zum_programm() {
+    let attrappe = Attrappe::starten(None);
+    let ordner = tempfile::tempdir().unwrap();
+    let programm = ordner.path().join("Blender.app/Contents/MacOS/Blender");
+    std::fs::create_dir_all(programm.parent().unwrap()).unwrap();
+    std::fs::write(&programm, b"").unwrap();
+
+    let server = BlenderServer::mit(
+        zugang(attrappe.port, true),
+        attrappe.ziel(),
+        Fund::fest(programm.clone()),
+        true,
+    );
+    let text = text(
+        &server
+            .aufrufen("blender_status", None)
+            .await
+            .expect("Status"),
+    );
+    assert!(
+        text.contains(&programm.to_string_lossy().into_owned()),
+        "{text}"
+    );
+    assert!(text.contains("found via the `path` field"), "{text}");
+}
+
+/// Findet die Suche nichts, nennt der Status die geprüften Wege.
+#[tokio::test(flavor = "multi_thread")]
+async fn ohne_programm_nennt_der_status_die_wege() {
+    let attrappe = Attrappe::starten(None);
+    let server = BlenderServer::mit(
+        zugang(attrappe.port, true),
+        attrappe.ziel(),
+        Fund::fest("/gibt/es/nicht/blender"),
+        true,
+    );
+    let text = text(
+        &server
+            .aufrufen("blender_status", None)
+            .await
+            .expect("Status"),
+    );
+    assert!(text.contains("not found"), "{text}");
+    assert!(text.contains("the `path` field (BLENDER_PATH)"), "{text}");
+    assert!(text.contains("the running Blender"), "{text}");
+    assert!(text.contains("the PATH"), "{text}");
+    assert!(text.contains("the usual install locations"), "{text}");
 }
 
 /// Unbekannte Werkzeuge und unbekannte Parameter werden abgewiesen.
@@ -485,7 +544,7 @@ async fn die_for_cli_werkzeuge_starten_das_programm_mit_den_rechten_argumenten()
     let server = BlenderServer::mit(
         zugang(attrappe.port, true),
         attrappe.ziel(),
-        programm.clone(),
+        Fund::fest(programm.clone()),
         true,
     );
 
@@ -559,8 +618,12 @@ async fn ein_fehler_im_hintergrund_blender_wird_gemeldet() {
         ("echo 'nur Geschwätz'", "No result marker"),
     ] {
         let programm = fake_blender_mit(ordner.path(), ausgabe);
-        let server =
-            BlenderServer::mit(zugang(attrappe.port, true), attrappe.ziel(), programm, true);
+        let server = BlenderServer::mit(
+            zugang(attrappe.port, true),
+            attrappe.ziel(),
+            Fund::fest(programm),
+            true,
+        );
         let fehler = server
             .aufrufen(
                 "get_blendfile_summary_path_info_for_cli",
@@ -582,7 +645,7 @@ async fn ein_fehlendes_programm_nennt_blender_path() {
     let server = BlenderServer::mit(
         zugang(attrappe.port, true),
         attrappe.ziel(),
-        ordner.path().join("gibtsnicht").join("blender"),
+        Fund::fest(ordner.path().join("gibtsnicht").join("blender")),
         true,
     );
     let fehler = server
@@ -618,7 +681,7 @@ async fn ungesicherte_aenderungen_kommen_als_kopie_zum_hintergrund_blender() {
     let server = BlenderServer::mit(
         zugang(attrappe.port, true),
         attrappe.ziel(),
-        programm.clone(),
+        Fund::fest(programm.clone()),
         true,
     );
 

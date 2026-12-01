@@ -15,11 +15,10 @@
 //! __BLMCP_ERROR__"Meldung"
 //! ```
 //!
-//! **Welches Programm?** `BLENDER_PATH`, sonst `blender` aus dem Suchpfad, sonst
-//! einer der üblichen Orte. Die Vorlage kennt nur `blender` aus dem Suchpfad;
-//! wer Blender über den Installer auf einem Mac oder unter Windows installiert
-//! hat, fand es dort nicht. Die Reihenfolge ist darum erweitert, der Name der
-//! Variablen nicht.
+//! **Welches Programm?** [`crate::finden`]: das Feld `path`, das laufende
+//! Blender, der Suchpfad und die üblichen Orte – in dieser Reihenfolge. Die
+//! Vorlage kennt nur `blender` aus dem Suchpfad; wer Blender über den Installer
+//! auf einem Mac oder unter Windows installiert hat, fand es dort nicht.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -42,85 +41,6 @@ pub const FRIST_SEKUNDEN: f64 = 120.0;
 pub const MAX_NUMMERN: usize = 10_000;
 /// Wie oft nach dem Kindprozess gesehen wird.
 const TAKT: Duration = Duration::from_millis(20);
-
-/// Das Programm, das gestartet wird.
-///
-/// `einstellung` ist der Wert aus dem Feld `path` (`BLENDER_PATH`). Ohne Angabe
-/// wird gesucht: erst im Suchpfad, dann an den üblichen Orten.
-pub fn blender_pfad(einstellung: Option<&str>) -> PathBuf {
-    if let Some(pfad) = einstellung.map(str::trim).filter(|pfad| !pfad.is_empty()) {
-        return PathBuf::from(pfad);
-    }
-    if let Some(pfad) = im_suchpfad("blender") {
-        return pfad;
-    }
-    for kandidat in uebliche_orte() {
-        if kandidat.is_file() {
-            return kandidat;
-        }
-    }
-    // Nichts gefunden: der Fehler nennt dann diesen Namen.
-    PathBuf::from("blender")
-}
-
-/// `blender` im Suchpfad (`PATH`).
-fn im_suchpfad(name: &str) -> Option<PathBuf> {
-    let pfad = std::env::var_os("PATH")?;
-    for ordner in std::env::split_paths(&pfad) {
-        if ordner.as_os_str().is_empty() {
-            continue;
-        }
-        let kandidat = ordner.join(name);
-        if kandidat.is_file() {
-            return Some(kandidat);
-        }
-    }
-    None
-}
-
-/// Die Orte, an denen ein Installer Blender ablegt.
-///
-/// Alle werden auf jedem System geprüft – eine Liste statt einer Abfrage des
-/// Systems, damit hier nichts plattformabhängig ist.
-pub fn uebliche_orte() -> Vec<PathBuf> {
-    let mut orte = vec![
-        PathBuf::from("/Applications/Blender.app/Contents/MacOS/Blender"),
-        PathBuf::from("/usr/bin/blender"),
-        PathBuf::from("/usr/local/bin/blender"),
-        PathBuf::from("/snap/bin/blender"),
-        PathBuf::from("/var/lib/flatpak/exports/bin/org.blender.Blender"),
-    ];
-    if let Some(zuhause) = std::env::var_os("HOME").map(PathBuf::from) {
-        orte.push(zuhause.join(".local/share/flatpak/exports/bin/org.blender.Blender"));
-    }
-    orte.extend(windows_orte());
-    orte
-}
-
-/// `…\Blender Foundation\Blender <version>\blender.exe`, neueste zuerst.
-fn windows_orte() -> Vec<PathBuf> {
-    let mut orte = Vec::new();
-    for variable in ["PROGRAMFILES", "PROGRAMFILES(X86)"] {
-        let Some(basis) = std::env::var_os(variable).map(PathBuf::from) else {
-            continue;
-        };
-        let stiftung = basis.join("Blender Foundation");
-        let Ok(eintraege) = std::fs::read_dir(&stiftung) else {
-            continue;
-        };
-        let mut versionen: Vec<PathBuf> = eintraege
-            .flatten()
-            .map(|eintrag| eintrag.path())
-            .filter(|pfad| pfad.is_dir())
-            .collect();
-        versionen.sort();
-        versionen.reverse();
-        for version in versionen {
-            orte.push(version.join("blender.exe"));
-        }
-    }
-    orte
-}
 
 /// Das Python-Gerüst, in das *code* wandert (`run_blender_cli`).
 ///
@@ -496,26 +416,6 @@ mod tests {
             echter_pfad(&fehlt.to_string_lossy()),
             echter_pfad(&datei.to_string_lossy())
         );
-    }
-
-    #[test]
-    fn ohne_einstellung_wird_gesucht_und_die_einstellung_gewinnt() {
-        assert_eq!(
-            blender_pfad(Some("/eigenes/blender")),
-            PathBuf::from("/eigenes/blender")
-        );
-        // Ein leerer Wert zählt nicht als Angabe.
-        let gefunden = blender_pfad(Some("   "));
-        assert!(!gefunden.as_os_str().is_empty());
-    }
-
-    #[test]
-    fn die_ueblichen_orte_sind_eine_feste_liste() {
-        let orte = uebliche_orte();
-        assert!(orte.contains(&PathBuf::from("/usr/bin/blender")));
-        assert!(orte
-            .iter()
-            .any(|ort| ort.to_string_lossy().contains("Blender.app")));
     }
 
     #[test]

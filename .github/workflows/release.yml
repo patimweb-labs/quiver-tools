@@ -25,11 +25,18 @@
 #   verteilung/paket.sh          alle Programme bauen, strippen, signieren
 #                                (macOS), als
 #                                `dist/quiver-tools-<version>-<system>-<arch>.tar.gz`
-#                                mit `LISTE.json` ablegen
+#                                mit `LISTE.json` ablegen — dazu `quiver-rea`
+#                                aus `rea/` (Bun, feste Version)
 #   verteilung/pruefen.sh        das Archiv entpacken, Summen prüfen und jedes
 #                                Programm kurz starten (`--version`, `eintrag`,
 #                                MCP `initialize`/`tools/list`)
+#   verteilung/rea-rauchtest.sh  quiver-rea mit einem temporären Zuhause starten
+#                                (der erste Start entpackt sein npm-Paket)
 #   verteilung/release-ziel.sh   was dieser Lauf mit Tag und Release tut
+#
+# `quiver-rea` braucht **Node/npm** (aus `rea/package-lock.json`, `npm ci`) und
+# **Bun** (feste Version aus `rea/bun-version`, hier über die Setup-Action) —
+# beides nur zum Bauen. Am Gerät läuft allein das fertige Programm.
 #
 # Der Tag muss die Version aus `[workspace.package]` tragen — sonst hieße das
 # Release anders als die Programme in ihrer eigenen Antwort.
@@ -68,6 +75,7 @@ on:
       - "release-please-config.json"
       - ".release-please-manifest.json"
       - "verteilung/**"
+      - "rea/**"
   workflow_dispatch:
 
 # Zwei Läufe am selben Tag würden sich die Dateien am Release streitig machen.
@@ -180,6 +188,20 @@ jobs:
           persist-credentials: false
 
       - uses: Swatinem/rust-cache@v2
+
+      # `quiver-rea` wird mit Bun gebaut (siehe `verteilung/rea-bauen.sh`). Die
+      # Version steht in `rea/bun-version` — hier gelesen, damit sie nur an einer
+      # Stelle steht; die Action selbst hängt an einem Commit, nicht an einem
+      # beweglichen Tag. Node und npm, die `npm ci` braucht, sind auf jedem
+      # Läufer vorinstalliert.
+      - name: Bun-Version
+        id: bun
+        shell: bash
+        run: echo "version=$(cat rea/bun-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.bun.outputs.version }}
 
       - name: Bauen, strippen, paketieren
         shell: bash
@@ -321,6 +343,14 @@ jobs:
           Jedes Programm wurde auf seinem System gestartet: `--version`,
           `eintrag` und ein MCP-Handschlag über Pipes (`initialize`,
           `tools/list`).
+
+          `quiver-rea` ist [rea](https://github.com/morluto/rea) (rea-agents,
+          MIT) als eigenes Programm: keine Node-Installation, kein Download zur
+          Laufzeit. Beim ersten Start entpackt es sein npm-Paket einmal in den
+          Zwischenspeicher des Users (rund 190 MB, je nach System) und startet
+          danach von dort. Lizenzen: `rea/THIRD_PARTY_LICENSES.md` im
+          Quelltext. Für die Analyse nativer Programme müssen Hopper, Ghidra,
+          IDA oder Kuna auf dem Gerät installiert sein.
 
           macOS ist **ad hoc signiert**: Gatekeeper fragt beim ersten Start nach
           einer Bestätigung — Rechtsklick → *Öffnen* oder *Systemeinstellungen →

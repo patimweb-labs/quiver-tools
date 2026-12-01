@@ -107,6 +107,12 @@ program and unpacked on first use. The search is a port of
 `rst_doc_search.py`: same tokenisation, same stop-words, same TF-IDF, same path
 and title bonuses, same hit folding, same drill-in.
 
+Licences of the bundled text: `data/manual` is the Blender Manual, © Blender
+Documentation Team, under **CC-BY-SA 4.0** (see `data/manual/copyright.rst`);
+`data/api` is the Blender Python API reference, © Blender Authors, generated from
+Blender's GPL sources. Both are taken unchanged from Blender Lab's `blender_mcp`
+(commit `dbbf836`).
+
 ## Tests
 
 ```bash

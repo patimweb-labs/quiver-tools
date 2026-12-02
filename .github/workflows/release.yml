@@ -283,17 +283,21 @@ jobs:
       # einmal übernommen und einmal frisch. Was fehlt, baut diese Plattform.
       - name: Schon übernommen?
         id: da
+        # Auch auf dem Windows-Läufer bash (Git Bash), nicht PowerShell.
+        shell: bash
         env:
           UEBERNOMMEN: ${{ needs.uebernehmen.outputs.uebernommen }}
+          PLATTFORM: ${{ matrix.name }}
         run: |
           set -euo pipefail
           case " $UEBERNOMMEN " in
-            *" ${{ matrix.name }} "*) echo "da=ja" >> "$GITHUB_OUTPUT" ;;
+            *" ${PLATTFORM} "*) echo "da=ja" >> "$GITHUB_OUTPUT" ;;
             *) echo "da=nein" >> "$GITHUB_OUTPUT" ;;
           esac
 
       - name: Dieses Archiv ist schon da
         if: steps.da.outputs.da == 'ja'
+        shell: bash
         run: echo "Archiv ${{ matrix.name }} wurde aus einem früheren Lauf übernommen — kein Bau."
 
       - uses: actions/checkout@v4

@@ -16,9 +16,11 @@
 //!   Loopback **oder** wenn der User im quiver-Fenster das Feld
 //!   „Unverschlüsselt erlauben“ (`unverschluesselt_erlauben`) einschaltet –
 //!   Standard **aus**, mit Warnung in Status und Log ([`adresse_warnung`]).
-//! - **Zertifikat** ([`zertifikat`]): abschaltbar nur auf dem Loopback oder
-//!   mit einem eigenen CA-Zertifikat (Datei). Sonst bleibt die Prüfung an, und
-//!   die Warnung nennt das Feld, das zu setzen ist.
+//! - **Zertifikat** ([`zertifikat`]): ein eigenes CA-Zertifikat (Datei) geht
+//!   immer vor. Sonst entscheidet der User: `pruefen == false` heißt **für
+//!   jeden Host** ungeprüft. Auf dem Loopback ist das still (Attrappe), bei
+//!   einem echten Host steht einmal je Prozess eine Warnung in Log und stderr,
+//!   und [`zertifikat_zeile`] macht sie in Status und Profil sichtbar.
 //!
 //! Die Adressen werden ausschließlich über [`url::Url`] beurteilt, nie über
 //! eine eigene Zerlegung: `user@host`, Abfrage und Fragment sind keine
@@ -182,8 +184,8 @@ pub fn adresse_warnung(url: &Url) -> Option<String> {
 pub enum Zertifikat {
     /// Reguläre Prüfung gegen den Zertifikatsspeicher des Systems.
     Pruefen,
-    /// Keine Prüfung – nur auf dem Loopback zulässig (Attrappe).
-    AusLoopback,
+    /// Keine Prüfung – der Benutzer hat sie abgeschaltet (jeder Host).
+    Aus,
     /// Prüfung gegen dieses eigene CA-Zertifikat (Datei, PEM).
     EigenesCa(PathBuf),
 }
@@ -191,14 +193,14 @@ pub enum Zertifikat {
 impl Zertifikat {
     /// Nimmt der Client jedes Zertifikat an?
     pub fn ungeprueft(&self) -> bool {
-        matches!(self, Zertifikat::AusLoopback)
+        matches!(self, Zertifikat::Aus)
     }
 
     /// Setzt die Zertifikatsregel am Client.
     pub fn anwenden(&self, bauen: ClientBuilder) -> Result<ClientBuilder, NetFehler> {
         match self {
             Zertifikat::Pruefen => Ok(bauen),
-            Zertifikat::AusLoopback => Ok(bauen.danger_accept_invalid_certs(true)),
+            Zertifikat::Aus => Ok(bauen.danger_accept_invalid_certs(true)),
             Zertifikat::EigenesCa(pfad) => {
                 let pem = std::fs::read(pfad).map_err(|fehler| NetFehler::Ca {
                     pfad: pfad.display().to_string(),
@@ -215,11 +217,32 @@ impl Zertifikat {
     }
 }
 
+/// Der Warntext zu einer abgeschalteten Prüfung – ohne Log, ohne Zustand.
+///
+/// Er nennt den Host und den Preis: ohne Prüfung ist die Verbindung nicht
+/// gegen Abhören geschützt.
+pub fn zertifikat_warnung(host: &str) -> String {
+    format!(
+        "Zertifikatsprüfung für {host} ist abgeschaltet. Die Verbindung ist nicht gegen Abhören \
+         geschützt; Passwörter und Daten können mitgelesen werden. Besser: Feld \
+         „{TITEL_CA_ZERTIFIKAT}“."
+    )
+}
+
+/// Feldname, unter dem Status und Profil die Zertifikatsprüfung melden.
+pub const STATUS_PRUEFEN: &str = "verifyCertificate";
+
+/// `verifyCertificate: true|false` – dieselbe Zeile in jedem Status und Profil.
+pub fn zertifikat_zeile(pruefen: bool) -> String {
+    format!("{STATUS_PRUEFEN}: {pruefen}")
+}
+
 /// Die Zertifikatsregel aus den Feldern des Zugangs.
 ///
-/// Abschalten gilt **nur** auf dem Loopback; für jeden anderen Host bleibt die
-/// Prüfung an, solange kein eigenes CA-Zertifikat eingetragen ist. Der zweite
-/// Wert ist der Hinweis für Status und Log.
+/// Ein eigenes CA-Zertifikat geht immer vor. Danach entscheidet `pruefen`:
+/// `false` heißt **für jeden Host** ungeprüft – auf dem Loopback ohne Warnung
+/// (Attrappe), bei einem echten Host mit einer Warnung. Der zweite Wert ist der
+/// Hinweis für Status, Profil und Log.
 pub fn zertifikat(
     pruefen: bool,
     host: &str,
@@ -233,21 +256,18 @@ pub fn zertifikat(
     if pruefen {
         return (Zertifikat::Pruefen, None);
     }
+    // Auf der eigenen Maschine ist Abschalten Alltag (Attrappe, lokale Brücke).
     if ist_loopback_host(host) {
-        return (Zertifikat::AusLoopback, None);
+        return (Zertifikat::Aus, None);
     }
-    let text = format!(
-        "Die Zertifikatsprüfung bleibt an: sie lässt sich nur für 127.0.0.1, localhost und [::1] \
-         abschalten. Für {host} bitte im quiver-Fenster das Feld „{TITEL_CA_ZERTIFIKAT}“ mit einer \
-         Zertifikatsdatei füllen oder die Prüfung eingeschaltet lassen."
-    );
+    let text = zertifikat_warnung(host);
     // Einmal je Prozess: das Log soll nicht bei jeder Verbindung wachsen.
     static EINMAL: std::sync::Once = std::sync::Once::new();
     EINMAL.call_once(|| {
         tracing::warn!("{text}");
-        eprintln!("Hinweis: {text}");
+        eprintln!("Achtung: {text}");
     });
-    (Zertifikat::Pruefen, Some(text))
+    (Zertifikat::Aus, Some(text))
 }
 
 /// Eine Antwort lesen – höchstens [`MAX_BYTES`], sonst Abbruch als Fehler.
@@ -340,28 +360,51 @@ mod tests {
     }
 
     #[test]
-    fn zertifikat_abschalten_gilt_nur_loopback_oder_mit_ca() {
-        assert_eq!(
-            zertifikat(true, "sap.example.test", None).0,
-            Zertifikat::Pruefen
-        );
-        assert_eq!(
-            zertifikat(false, "127.0.0.1", None).0,
-            Zertifikat::AusLoopback
-        );
-        assert_eq!(
-            zertifikat(false, "localhost", None).0,
-            Zertifikat::AusLoopback
-        );
-
+    fn zertifikat_abschalten_gilt_fuer_jeden_host_mit_warnung() {
+        // abschalten – echter Host: ungeprüft, aber mit Warnung.
         let (regel, warnung) = zertifikat(false, "sap.example.test", None);
-        assert_eq!(regel, Zertifikat::Pruefen, "sonst bliebe die Prüfung aus");
+        assert_eq!(regel, Zertifikat::Aus);
+        assert!(regel.ungeprueft());
         let text = warnung.expect("Warnung");
+        assert!(text.contains("sap.example.test"), "{text}");
+        assert!(text.contains("Abhören"), "{text}");
         assert!(text.contains(TITEL_CA_ZERTIFIKAT), "{text}");
 
-        let (regel, warnung) = zertifikat(false, "sap.example.test", Some("/tmp/ca.pem"));
-        assert_eq!(regel, Zertifikat::EigenesCa(PathBuf::from("/tmp/ca.pem")));
-        assert_eq!(warnung, None);
+        // abschalten – Loopback: ungeprüft, aber ohne Warnung (Attrappe).
+        for lokal in ["127.0.0.1", "localhost", "[::1]"] {
+            let (regel, warnung) = zertifikat(false, lokal, None);
+            assert_eq!(regel, Zertifikat::Aus, "{lokal}");
+            assert_eq!(warnung, None, "{lokal}");
+        }
+
+        // einschalten: Prüfung an, für jeden Host.
+        for host in ["sap.example.test", "127.0.0.1", "localhost"] {
+            let (regel, warnung) = zertifikat(true, host, None);
+            assert_eq!(regel, Zertifikat::Pruefen, "{host}");
+            assert!(!regel.ungeprueft(), "{host}");
+            assert_eq!(warnung, None, "{host}");
+        }
+    }
+
+    #[test]
+    fn ein_eigenes_ca_zertifikat_geht_vor() {
+        // Auch bei abgeschalteter Prüfung: das CA-Zertifikat gewinnt.
+        for pruefen in [true, false] {
+            let (regel, warnung) = zertifikat(pruefen, "sap.example.test", Some("/tmp/ca.pem"));
+            assert_eq!(regel, Zertifikat::EigenesCa(PathBuf::from("/tmp/ca.pem")));
+            assert!(!regel.ungeprueft());
+            assert_eq!(warnung, None);
+        }
+        // Ein leerer Pfad ist kein Zertifikat.
+        let (regel, warnung) = zertifikat(false, "sap.example.test", Some("   "));
+        assert_eq!(regel, Zertifikat::Aus);
+        assert!(warnung.is_some());
+    }
+
+    #[test]
+    fn die_statuszeile_ist_ueberall_gleich() {
+        assert_eq!(zertifikat_zeile(true), "verifyCertificate: true");
+        assert_eq!(zertifikat_zeile(false), "verifyCertificate: false");
     }
 
     #[test]
@@ -370,5 +413,45 @@ mod tests {
             url: "ht tp://example.test".to_string(),
         };
         assert!(fehler.to_string().contains("ht tp://example.test"));
+    }
+
+    /// Der gebaute Client nimmt einen **echten** Hostnamen an: er spricht ihn
+    /// an und beginnt TLS. Ein Rundlauf mit selbstsigniertem Zertifikat auf
+    /// einem Nicht-Loopback-Namen fehlt hier bewusst – die Attrappen der Crates
+    /// antworten auf `http`, und ein Zertifikat lässt sich im Test nicht ohne
+    /// zusätzliche Abhängigkeit (einen Zertifikatserzeuger) herstellen.
+    #[tokio::test]
+    async fn der_client_spricht_auch_einen_echten_host_namen_an() {
+        use tokio::io::AsyncReadExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = listener.local_addr().unwrap();
+        let (sender, mut empfaenger) = tokio::sync::mpsc::channel::<Vec<u8>>(1);
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut puffer = [0u8; 1024];
+                let gelesen = socket.read(&mut puffer).await.unwrap_or(0);
+                let _ = sender.send(puffer[..gelesen].to_vec()).await;
+            }
+        });
+
+        let (regel, warnung) = zertifikat(false, "sap.example.test", None);
+        assert!(warnung.is_some());
+        let client = regel
+            .anwenden(bauen("quiver-test/0"))
+            .unwrap()
+            // Der Name ist ein echter Hostname; nur der Test löst ihn um.
+            .resolve("sap.example.test", adresse)
+            .build()
+            .unwrap();
+
+        // Der Handschlag scheitert (die Attrappe spricht kein TLS) – aber der
+        // Client hat den Namen angesprochen und mit TLS begonnen (0x16).
+        let _ = client
+            .get(format!("https://sap.example.test:{}/", adresse.port()))
+            .send()
+            .await;
+        let erste = empfaenger.recv().await.expect("kein TLS-Beginn");
+        assert_eq!(erste.first(), Some(&0x16));
     }
 }

@@ -468,10 +468,11 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         felder[4]["beschreibung"],
         json!("Passwort des SAP-Benutzers")
     );
-    assert!(felder[5]["beschreibung"]
-        .as_str()
-        .unwrap()
-        .contains("Zertifikatsspeicher"));
+    // Der Schalter sagt ehrlich, was das Abschalten kostet (ADR 0018).
+    let zertifikat = felder[5]["beschreibung"].as_str().unwrap();
+    assert!(zertifikat.contains("Zertifikatsspeicher"));
+    assert!(zertifikat.contains("Abhören"), "{zertifikat}");
+    assert!(zertifikat.contains("CA-Zertifikat"), "{zertifikat}");
     // Härtung: eigenes CA-Zertifikat, http nur mit Schalter.
     assert_eq!(felder[6]["name"], json!("ca_zertifikat"));
     assert_eq!(felder[6]["art"], json!("text"));

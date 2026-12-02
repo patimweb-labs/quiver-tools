@@ -313,6 +313,7 @@ mod tests {
             sprache: "DE".into(),
             passwort: "geheim-4711".into(),
             zertifikat_pruefen: true,
+            zertifikat_warnung: None,
             schreiben: true,
             ca_zertifikat: None,
         }

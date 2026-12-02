@@ -131,14 +131,16 @@ impl Zugang {
             .or_else(|| self.projekt.clone())
     }
 
-    /// `kunde · https://… · Projekt QA · Schreiben aus · Nur: QA, OPS` – ohne Token.
+    /// `kunde · https://… · Projekt QA · Schreiben aus · verifyCertificate: true
+    /// · Nur: QA, OPS` – ohne Token.
     pub fn beschreibung(&self) -> String {
         let mut text = format!(
-            "{} · {} · Projekt {} · Schreiben {}",
+            "{} · {} · Projekt {} · Schreiben {} · {}",
             self.name,
             self.basis_url,
             self.projekt.as_deref().unwrap_or("(je Aufruf)"),
-            if self.schreiben { "an" } else { "aus" }
+            if self.schreiben { "an" } else { "aus" },
+            quiver_tools_kern::net::zertifikat_zeile(true)
         );
         if !self.nur.is_empty() {
             text.push_str(&format!(" · Nur: {}", self.nur.join(", ")));
@@ -412,7 +414,8 @@ mod tests {
         assert!(zugang.nur.is_empty());
         assert_eq!(
             zugang.beschreibung(),
-            "kunde · https://api.zephyrscale.smartbear.com/v2 · Projekt QA · Schreiben aus"
+            "kunde · https://api.zephyrscale.smartbear.com/v2 · Projekt QA · Schreiben aus · \
+             verifyCertificate: true"
         );
         assert_eq!(zugang.projekt(None).as_deref(), Some("QA"));
         assert_eq!(zugang.projekt(Some(" OPS ")).as_deref(), Some("OPS"));
@@ -427,7 +430,7 @@ mod tests {
         assert_eq!(
             zugang.beschreibung(),
             "kunde · https://api.zephyrscale.smartbear.com/v2 · Projekt (je Aufruf) · \
-             Schreiben aus"
+             Schreiben aus · verifyCertificate: true"
         );
     }
 

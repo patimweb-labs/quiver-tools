@@ -1,6 +1,7 @@
 # Offene Punkte
 
-- [ ] Outline: `insecureTls` der Vorlage (selbstsignierte Zertifikate) fehlt – für selbst gehostete Instanzen ggf. als Schalter-Feld nachrüsten.
+- [ ] Outline: `insecureTls` der Vorlage (selbstsignierte Zertifikate) fehlt – für selbst gehostete Instanzen ggf. als Schalter-Feld nachrüsten. (Der bisherige Leseversuch auf `zertifikat_pruefen` war toter Code – das Feld gibt es im Eintrag nicht – und ist entfernt; `outline_profile` meldet darum `verifyCertificate: true`.)
+- [ ] Testlücke Zertifikat (ADR 0018): ein Rundlauf gegen ein selbstsigniertes Zertifikat auf einem **Nicht-Loopback-Namen** fehlt. Die Attrappen der Crates antworten auf `http`, und ein Zertifikat lässt sich im Test nicht ohne zusätzliche Abhängigkeit (Zertifikatserzeuger, z. B. `rcgen`, plus TLS-Server) herstellen. Bis dahin prüft `kern::net` die Regel und den gebauten Client (er spricht den echten Hostnamen an und beginnt TLS).
 - [ ] Parameternamen gemischt (deutsch/englisch, z. B. `collection_id`, `max_zeichen`); einheitlich festlegen.
 - [ ] Kein `tracing-subscriber` im Kern – `tracing`-Ereignisse sind stumm.
 - [ ] Mehrere Zugänge je Tool: heute genau ein Zugang `standard`. Ein zweites Wiki oder Postfach braucht einen zweiten Bibliothekseintrag.

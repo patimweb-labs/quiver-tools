@@ -21,11 +21,17 @@ pub fn status(systeme: &[System]) -> String {
     if systeme.is_empty() {
         return "Kein SAP-System eingerichtet.".to_string();
     }
-    let zeilen: Vec<String> = systeme
-        .iter()
-        .map(|system| format!("- {}", system.beschreibung()))
-        .collect();
+    let zeilen: Vec<String> = systeme.iter().map(zeile_mit_warnung).collect();
     format!("{} SAP-System(e):\n{}", systeme.len(), zeilen.join("\n"))
+}
+
+/// Eine Statuszeile – mit dem Warntext darunter, wenn die Prüfung aus ist.
+fn zeile_mit_warnung(system: &System) -> String {
+    let mut zeile = format!("- {}", system.beschreibung());
+    if let Some(warnung) = system.zertifikat_warnung() {
+        zeile.push_str(&format!("\n  Achtung: {warnung}"));
+    }
+    zeile
 }
 
 /// Das Ergebnis von `abap_test_connection`.
@@ -48,6 +54,9 @@ pub fn verbindung(system: &System, bereiche: &[String]) -> String {
         if bereiche.len() > kurz.len() {
             text.push_str(", …");
         }
+    }
+    if let Some(warnung) = system.zertifikat_warnung() {
+        text.push_str(&format!("\nAchtung: {warnung}"));
     }
     text
 }
@@ -638,6 +647,7 @@ mod tests {
             sprache: "DE".into(),
             passwort: "geheim-4711".into(),
             zertifikat_pruefen: true,
+            zertifikat_warnung: None,
             schreiben: false,
             ca_zertifikat: None,
         }
@@ -650,8 +660,30 @@ mod tests {
         assert!(text.contains("dev-100"), "{text}");
         assert!(text.contains("Mandant 100"), "{text}");
         assert!(text.contains("Schreiben aus"), "{text}");
+        assert!(text.contains("verifyCertificate: true"), "{text}");
         assert!(!text.contains("geheim-4711"), "{text}");
         assert_eq!(status(&[]), "Kein SAP-System eingerichtet.");
+    }
+
+    #[test]
+    fn status_und_verbindung_warnen_bei_abgeschalteter_pruefung() {
+        let mut ungeprueft = system();
+        ungeprueft.zertifikat_pruefen = false;
+        ungeprueft.zertifikat_warnung = Some(quiver_tools_kern::net::zertifikat_warnung(
+            "sap.example.test",
+        ));
+
+        let text = status(&[ungeprueft.clone()]);
+        assert!(text.contains("verifyCertificate: false"), "{text}");
+        assert!(text.contains("Achtung:"), "{text}");
+        assert!(text.contains("Abhören"), "{text}");
+        assert!(!text.contains("geheim-4711"), "{text}");
+
+        let text = verbindung(&ungeprueft, &[]);
+        assert!(text.contains("Anmeldung an dev-100 erfolgreich"), "{text}");
+        assert!(text.contains("Achtung:"), "{text}");
+        assert!(text.contains("CA-Zertifikat"), "{text}");
+        assert!(!text.contains("geheim-4711"), "{text}");
     }
 
     #[test]

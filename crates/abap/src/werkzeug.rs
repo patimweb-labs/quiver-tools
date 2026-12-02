@@ -102,9 +102,11 @@ impl Werkzeug for Abap {
                 pflicht: false,
                 standard: Some("an"),
                 hilfe:
-                    "Zertifikate der eigenen Firma erkennt der Rechner über seinen \
-                        Zertifikatsspeicher. Abschalten gilt nur für 127.0.0.1, localhost und [::1]; \
-                        für andere Hosts stattdessen das CA-Zertifikat eintragen.",
+                    "Serverzertifikat prüfen. Zertifikate der eigenen Firma erkennt der Rechner \
+                        oft schon über seinen Zertifikatsspeicher. Aus nur, wenn das System ein \
+                        eigenes oder abgelaufenes Zertifikat hat und kein CA-Zertifikat vorliegt – \
+                        dann ist die Verbindung nicht gegen Abhören geschützt (Passwörter und \
+                        Daten können mitgelesen werden).",
                 link: None,
             },
             Feld {

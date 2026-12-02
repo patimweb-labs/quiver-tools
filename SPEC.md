@@ -90,8 +90,13 @@ Geheimnis drucken.
   User das Feld „Unverschlüsselt erlauben“ (`unverschluesselt_erlauben`, Standard aus) einschaltet.
   Unverschlüsselte Adressen nennen eine Warnung im Status und im Log. Ein bestehender Zugang mit
   `http` fällt damit nicht still aus: der Fehler nennt das Feld, das einzuschalten ist.
-- **Zertifikat:** abschalten nur auf dem Loopback; für andere Hosts bleibt die Prüfung an, es sei
-  denn der User trägt ein eigenes CA-Zertifikat ein (`ca_zertifikat`, Pfad einer PEM-Datei).
+- **Zertifikat:** die Prüfung ist Standard und gilt für jeden Host. Ein eigenes CA-Zertifikat
+  (`ca_zertifikat`, Pfad einer PEM-Datei) geht vor – es ist die Empfehlung für eine interne CA.
+  Der Schalter „Zertifikat prüfen“ (`verify_certificate`, Standard an) schaltet die Prüfung
+  **für jeden Host** ab (ADR 0018). Auf dem Loopback ist das still; bei einem echten Host steht
+  einmal je Prozess eine Warnung in Log und stderr, und Status, Profil und Verbindungstest
+  nennen `verifyCertificate: false` samt Warntext. Der Preis ist genannt: ohne Prüfung ist die
+  Verbindung nicht gegen Abhören geschützt.
 - **Graph:** `@odata.nextLink` und jede absolute Adresse müssen Schema, Host und Port der Basis
   treffen; ein fremder Host ist ein Fehler **ohne** Anfrage.
 

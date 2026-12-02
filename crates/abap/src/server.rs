@@ -2254,6 +2254,7 @@ mod tests {
             sprache: "DE".into(),
             passwort: "geheim-4711".into(),
             zertifikat_pruefen: true,
+            zertifikat_warnung: None,
             schreiben: true,
             ca_zertifikat: None,
         }
@@ -2382,6 +2383,48 @@ mod tests {
 
         let fehler = aufruf(&server, "abap_search", json!({ "query": 42 })).unwrap_err();
         assert!(fehler.message.contains("Parameter"), "{}", fehler.message);
+    }
+
+    #[test]
+    fn status_und_profil_melden_eine_abgeschaltete_zertifikatspruefung() {
+        let zugang = |name: &str, extra: &[(&str, &str)]| {
+            let mut werte = vec![
+                ("benutzer", "DEVELOPER"),
+                ("url", "https://sap.example.test:44300"),
+                ("mandant", "100"),
+                ("passwort", "geheim-4711"),
+            ];
+            werte.extend_from_slice(extra);
+            quiver_tools_kern::zugaenge::Zugang {
+                name: name.into(),
+                werte: werte
+                    .into_iter()
+                    .map(|(feld, wert)| (feld.to_string(), wert.to_string()))
+                    .collect(),
+            }
+        };
+        let sammlung =
+            Sammlung::aus_zugaengen(vec![zugang("ohne", &[("zertifikat_pruefen", "aus")])])
+                .unwrap();
+        let server = AbapServer::mit(Zugang::mit_umgebung(&Abap, |_| None), Ok(sammlung));
+
+        for werkzeug in ["abap_status", "abap_profile"] {
+            let text = text_von(aufruf(&server, werkzeug, json!({})).unwrap());
+            assert!(
+                text.contains("verifyCertificate: false"),
+                "{werkzeug}: {text}"
+            );
+            assert!(text.contains("Abhören"), "{werkzeug}: {text}");
+            assert!(text.contains("CA-Zertifikat"), "{werkzeug}: {text}");
+            assert!(!text.contains("geheim-4711"), "{werkzeug}: {text}");
+        }
+
+        // Mit eingeschaltetem Schalter bleibt der Hinweis aus.
+        let sammlung = Sammlung::aus_zugaengen(vec![zugang("mit", &[])]).unwrap();
+        let server = AbapServer::mit(Zugang::mit_umgebung(&Abap, |_| None), Ok(sammlung));
+        let text = text_von(aufruf(&server, "abap_status", json!({})).unwrap());
+        assert!(text.contains("verifyCertificate: true"), "{text}");
+        assert!(!text.contains("Abhören"), "{text}");
     }
 
     #[test]

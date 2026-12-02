@@ -22,14 +22,15 @@ the field names below; the tool reads the English key first (`user`, `client`,
 | `mandant` | text, required | Client (mandant) |
 | `sprache` | text, default `DE` | Logon language |
 | `passwort` | password, required | SAP password; stays encrypted on this device |
-| `zertifikat_pruefen` | switch, default on | Verify the server certificate |
+| `zertifikat_pruefen` | switch, default on | Check the server certificate. Off applies to **every** host (see below) |
 | `ca_zertifikat` | text | PEM file of the company CA |
 | `unverschluesselt_erlauben` | switch, default off | Allow plain `http` |
 | `schreiben` | switch, default off | Allows locking, writing, activating and creating |
 
 Every tool takes `system`; with exactly one system the name may be left out.
 `abap_status` lists the systems without a password, `abap_test_connection` logs on
-and reports how many ADT areas the system announces.
+and reports how many ADT areas the system announces. Both name, per system,
+`verifyCertificate: true|false`; with `false` they add a warning line.
 
 ## Tools
 
@@ -93,8 +94,15 @@ prints the whole list without passwords.
 ## TLS, logon and CSRF
 
 - **Company CAs work out of the box.** The client uses rustls with the roots of
-  the system certificate store (`rustls-native-certs`). `Serverzertifikat prüfen`
-  stays on; only switch it off if your CA really is not in the store.
+  the system certificate store (`rustls-native-certs`). Leave `Serverzertifikat
+  prüfen` on and point `ca_zertifikat` at the PEM file of the customer CA — that
+  is the recommended fix for an internal CA.
+- **Switching the check off works for every host** (ADR 0018), not only for
+  loopback. It is the user's decision, and it has a price: the client accepts any
+  certificate, so the connection is **not** protected against eavesdropping —
+  passwords and data can be read on the way. For a real host the tool logs one
+  warning per process (log and stderr) and `abap_status`, `abap_profile` and
+  `abap_test_connection` return it with `verifyCertificate: false`.
 - **Logon** is HTTP Basic with `sap-client` (mandant) and `sap-language` as query
   parameters, plus a cookie jar per system (`SAP_SESSIONID_*`).
 - **CSRF** as ADT wants it: the first call fetches a token with

@@ -170,7 +170,10 @@ impl Werkzeug for Email {
                 art: FeldArt::Schalter,
                 pflicht: false,
                 standard: Some("an"),
-                hilfe: "Nur für lokale Brücken (127.0.0.1, localhost) wirksam",
+                hilfe: "Serverzertifikat prüfen. Aus nur, wenn der Mailserver ein eigenes oder \
+                        abgelaufenes Zertifikat hat (z. B. eine lokale Brücke auf diesem Gerät) – \
+                        dann ist die Verbindung nicht gegen Abhören geschützt, Passwörter und \
+                        Daten können mitgelesen werden.",
                 link: None,
             },
             Feld {
@@ -190,10 +193,14 @@ impl Werkzeug for Email {
         let konto = konto(profil)?;
         ImapPostfach::neu(konto.imap.clone()).pruefen().await?;
         LettreVersand::neu(&konto)?.pruefen().await?;
-        Ok(format!(
+        let mut text = format!(
             "IMAP und SMTP erreichbar, angemeldet als {}",
             konto.benutzer()
-        ))
+        );
+        if let Some(warnung) = konto.zertifikat_warnung.as_deref() {
+            text.push_str(&format!("\nAchtung: {warnung}"));
+        }
+        Ok(text)
     }
 }
 
@@ -244,13 +251,23 @@ pub fn konto(profil: &Profil) -> Result<Konto, MailFehler> {
     let imap_host = pflicht(werte.get(IMAP_HOST), IMAP_HOST)?.to_string();
     let smtp_host = pflicht(werte.get(SMTP_HOST), SMTP_HOST)?.to_string();
 
+    let (imap_pruefen, imap_warnung) = Konto::zertifikat_regel(zertifikat, &imap_host);
+    let (smtp_pruefen, smtp_warnung) = Konto::zertifikat_regel(zertifikat, &smtp_host);
+    // Beide Verbindungen nennen, was abgeschaltet ist – ohne Doppelung.
+    let mut warnungen: Vec<String> = Vec::new();
+    for warnung in [imap_warnung, smtp_warnung].into_iter().flatten() {
+        if !warnungen.contains(&warnung) {
+            warnungen.push(warnung);
+        }
+    }
+
     Ok(Konto {
         adresse,
         name,
         imap: ImapKonfiguration {
             port: zahl(werte.get(IMAP_PORT).map(String::as_str), 993, IMAP_PORT)?,
             sicherheit: imap_sicherheit,
-            zertifikat_pruefen: Konto::prueft_zertifikat(zertifikat, &imap_host),
+            zertifikat_pruefen: imap_pruefen,
             host: imap_host,
             benutzer: benutzer.clone(),
             passwort: passwort.clone(),
@@ -258,12 +275,46 @@ pub fn konto(profil: &Profil) -> Result<Konto, MailFehler> {
         smtp: SmtpKonfiguration {
             port: zahl(werte.get(SMTP_PORT).map(String::as_str), 587, SMTP_PORT)?,
             sicherheit: smtp_sicherheit,
-            zertifikat_pruefen: Konto::prueft_zertifikat(zertifikat, &smtp_host),
+            zertifikat_pruefen: smtp_pruefen,
             host: smtp_host,
             benutzer,
             passwort,
         },
+        zertifikat_warnung: (!warnungen.is_empty()).then(|| warnungen.join(" ")),
     })
+}
+
+/// Der Zertifikatsteil für `email_profile`: dieselbe Zeile wie in jedem Status,
+/// dazu der Warntext, wenn die Prüfung abgeschaltet ist.
+///
+/// Er braucht kein Passwort: `email_profile` soll auch dann antworten, wenn
+/// der Zugang noch nicht vollständig ist.
+pub fn zertifikat_teil(profil: &Profil) -> String {
+    let werte = &profil.werte;
+    let gewuenscht = schalter(werte.get(ZERTIFIKAT).map(String::as_str), true);
+    let mut pruefen = true;
+    let mut warnungen: Vec<String> = Vec::new();
+    for feld in [IMAP_HOST, SMTP_HOST] {
+        let Some(host) = werte
+            .get(feld)
+            .map(|host| host.trim())
+            .filter(|host| !host.is_empty())
+        else {
+            continue;
+        };
+        let (verbindung_pruefen, warnung) = Konto::zertifikat_regel(gewuenscht, host);
+        pruefen &= verbindung_pruefen;
+        if let Some(warnung) = warnung {
+            if !warnungen.contains(&warnung) {
+                warnungen.push(warnung);
+            }
+        }
+    }
+    let mut text = quiver_tools_kern::net::zertifikat_zeile(pruefen);
+    for warnung in warnungen {
+        text.push_str(&format!("\nAchtung: {warnung}"));
+    }
+    text
 }
 
 /// Ein Pflichtwert aus dem Profil; der Fehler nennt nur den Feldnamen.
@@ -430,7 +481,9 @@ mod tests {
     }
 
     #[test]
-    fn ein_fremder_host_ignoriert_den_zertifikatsschalter() {
+    fn der_zertifikatsschalter_gilt_auch_fuer_einen_echten_host() {
+        // Entscheidung 2026-12-02: „aus“ wirkt für jeden Host – der Benutzer
+        // entscheidet bewusst, der Preis steht in der Warnung.
         let gelesen = konto(&profil(&[
             (ADRESSE, "ich@example.test"),
             (IMAP_HOST, "imap.example.test"),
@@ -439,8 +492,47 @@ mod tests {
             (PASSWORT, "nur-im-test-4711"),
         ]))
         .unwrap();
-        assert!(gelesen.imap.zertifikat_pruefen);
-        assert!(gelesen.smtp.zertifikat_pruefen);
+        assert!(!gelesen.imap.zertifikat_pruefen);
+        assert!(!gelesen.smtp.zertifikat_pruefen);
+        let warnung = gelesen.zertifikat_warnung.as_deref().expect("Warnung");
+        assert!(warnung.contains("imap.example.test"), "{warnung}");
+        assert!(warnung.contains("smtp.example.test"), "{warnung}");
+        assert!(warnung.contains("Abhören"), "{warnung}");
+
+        // Auf dem Loopback bleibt es still: lokale Brücke, keine Warnung.
+        let lokal = konto(&profil(&[
+            (ADRESSE, "ich@example.test"),
+            (IMAP_HOST, "127.0.0.1"),
+            (SMTP_HOST, "127.0.0.1"),
+            (ZERTIFIKAT, "aus"),
+            (PASSWORT, "nur-im-test-4711"),
+        ]))
+        .unwrap();
+        assert!(!lokal.imap.zertifikat_pruefen);
+        assert!(!lokal.smtp.zertifikat_pruefen);
+        assert_eq!(lokal.zertifikat_warnung, None);
+    }
+
+    #[test]
+    fn das_profil_zeigt_die_zertifikatsregel_ohne_passwort() {
+        let mit = |zertifikat: Option<&str>| {
+            let mut werte = vec![
+                (ADRESSE, "ich@example.test"),
+                (IMAP_HOST, "imap.example.test"),
+                (SMTP_HOST, "smtp.example.test"),
+            ];
+            if let Some(zertifikat) = zertifikat {
+                werte.push((ZERTIFIKAT, zertifikat));
+            }
+            zertifikat_teil(&profil(&werte))
+        };
+
+        assert_eq!(mit(None), "verifyCertificate: true");
+        let aus = mit(Some("aus"));
+        assert!(aus.starts_with("verifyCertificate: false"), "{aus}");
+        assert!(aus.contains("Achtung:"), "{aus}");
+        assert!(aus.contains("Abhören"), "{aus}");
+        assert!(!aus.contains("4711"), "{aus}");
     }
 
     #[test]

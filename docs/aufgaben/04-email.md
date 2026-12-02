@@ -30,6 +30,10 @@ begründe es in der Antwort.
 | `passwort` | Passwort, Pflicht | – | Bei Gmail ein App-Passwort |
 | `zertifikat_pruefen` | Schalter | an | Aus nur für lokale Brücken (Proton-Bridge, selbstsigniert). **Nur** bei Host `127.0.0.1`/`localhost` wirksam – sonst ignorieren und warnen. |
 
+> **Nachtrag (ADR 0018, 2026-12-02):** „Aus“ wirkt inzwischen für **jeden** Host –
+> als bewusste Entscheidung des Benutzers. Auf dem Loopback bleibt es still, bei einem
+> echten Host steht eine Warnung in Log und Antwort (`verifyCertificate: false`).
+
 `testen`: IMAP-Login + `SELECT INBOX`, SMTP-Verbindung + `EHLO` + Auth (ohne zu senden) →
 „IMAP und SMTP erreichbar, angemeldet als …“.
 

@@ -23,7 +23,7 @@ One access, entered in the quiver window under **Tools → E-Mail**. Field names
 | `smtp_sicherheit` | `EMAIL_SMTP_SICHERHEIT` | choice, default `starttls` | `tls`, `starttls` or `keine` |
 | `benutzer` | `EMAIL_BENUTZER` | text | Login name for IMAP and SMTP; defaults to `adresse` |
 | `passwort` | `EMAIL_PASSWORT` | password, required | For Gmail an **app password** |
-| `zertifikat_pruefen` | `EMAIL_ZERTIFIKAT_PRUEFEN` | switch, default on | Off only for a local bridge (`127.0.0.1`, `localhost`); ignored with a warning for any other host |
+| `zertifikat_pruefen` | `EMAIL_ZERTIFIKAT_PRUEFEN` | switch, default on | Check the server certificate. Off applies to **every** host (see below) |
 | `schreiben` | `EMAIL_SCHREIBEN` | switch, default off | Allows sending and everything else that changes the mailbox |
 
 The tool also understands the English names and reads them first
@@ -31,8 +31,12 @@ The tool also understands the English names and reads them first
 `EMAIL_SMTP_SECURITY`, `EMAIL_VERIFY_CERTIFICATE`, `EMAIL_WRITE`). See
 [environment](../environment.md).
 
-There is no `ca_zertifikat` field here: a mailbox either checks the certificate
-or — for a local bridge only — does not.
+There is no `ca_zertifikat` field here: a mailbox either checks the certificate or
+not. Switching the check off applies to **every** host (ADR 0018), so a mailbox
+with an untrusted certificate can still be reached — but the connection is then
+**not** protected against eavesdropping. For loopback it is silent; for a real
+host the tool logs one warning per process and `email_profile` and
+`quiver-email testen` return it with `verifyCertificate: false`.
 
 ```bash
 quiver-email eintrag   # library entry with these fields
@@ -50,7 +54,7 @@ explains what is missing and exits 1.
 | `email_fetch` | read | Latest messages of a mailbox: UID, sender, subject, date, flags | `mailbox`, `limit`, `unseen` |
 | `email_search` | read | Search by sender, subject, body, date range (`YYYY-MM-DD`) or unread | `mailbox`, `from`, `subject`, `body`, `since`, `before`, `unseen`, `limit` |
 | `email_read` | read | Headers, attachment list (name, type, size) and text by UID | `uid`, `mailbox`, `max_chars` |
-| `email_profile` | read | The access that is set, without the password | – |
+| `email_profile` | read | The access that is set, without the password; `verifyCertificate: true` or `false`, the latter with a warning | – |
 | `email_send` | write | Send text with CC/BCC, copy into the Sent folder | `to`, `subject`, `body`, `cc`, `bcc` |
 | `email_reply` | write | Reply with `In-Reply-To`/`References` and `Re:`, optional quoting and reply-all | `uid`, `body`, `mailbox`, `quote_original`, `reply_all` |
 | `email_forward` | write | Forward with the original headers inline and `Fwd:` | `uid`, `to`, `body`, `cc`, `bcc`, `mailbox` |
@@ -93,6 +97,6 @@ switch.
 
 **Proton Bridge:** the bridge listens locally only. Use host `127.0.0.1`, IMAP
 `1143`, SMTP `1025`, and switch `zertifikat_pruefen` off — the bridge presents a
-self-signed certificate. The tool honours that switch **only** for `127.0.0.1`
-and `localhost`; for any other host the certificate check stays on, and the
-answer says so.
+self-signed certificate. Because the host is loopback, the tool stays silent.
+The same switch also works for a real host (ADR 0018): it then means “accept any
+certificate”, and the answer says so with a warning.

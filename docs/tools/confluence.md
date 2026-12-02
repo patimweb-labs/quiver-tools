@@ -29,7 +29,7 @@ Every tool takes `connection`; with exactly one site the name may be left out
 
 | Tool | Kind | What it does | Parameters |
 | --- | --- | --- | --- |
-| `confluence_status` | read | The sites — without token and mail, without a request | `connection` |
+| `confluence_status` | read | The sites — without token and mail, without a request; `verifyCertificate: true` (no switch for the certificate in this entry) | `connection` |
 | `confluence_testen` | read | Who is signed in (older API) | `connection` |
 | `confluence_bereiche` | read | Spaces with key, name, id and kind | `connection`, `keys` (e.g. `ENG,OPS`), `limit` |
 | `confluence_suchen` | read | CQL search, or `text` and `space` built into a CQL query | `connection`, `cql`, `text`, `space`, `limit` |

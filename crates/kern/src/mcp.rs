@@ -91,6 +91,17 @@ pub fn profile_tool(zugang: &Zugang) -> Tool {
 /// Fehlt der Zugang, kommt der Hinweis auf das quiver-Fenster – wie bei jedem
 /// anderen Tool.
 pub fn profile_antwort(zugang: &Zugang) -> Result<CallToolResult, McpError> {
+    profile_antwort_mit(zugang, None)
+}
+
+/// Wie [`profile_antwort`], mit einem Zusatz unter den Feldern.
+///
+/// Der Zusatz kommt aus dem Werkzeug und beschreibt die **Verbindung** – etwa
+/// `verifyCertificate: false` samt Warnung (Härtung Paket 4, `kern::net`).
+pub fn profile_antwort_mit(
+    zugang: &Zugang,
+    zusatz: Option<&str>,
+) -> Result<CallToolResult, McpError> {
     // Nur die nicht-geheimen Werte: die Geheimnisse kommen hier nie an.
     let profil = match zugang.profil() {
         Ok(profil) => profil,
@@ -107,6 +118,9 @@ pub fn profile_antwort(zugang: &Zugang) -> Result<CallToolResult, McpError> {
             continue;
         }
         text.push_str(&format!("\n  {name}: {wert}"));
+    }
+    if let Some(zusatz) = zusatz.map(str::trim).filter(|zusatz| !zusatz.is_empty()) {
+        text.push_str(&format!("\n{zusatz}"));
     }
     Ok(antwort(text))
 }

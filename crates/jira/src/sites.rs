@@ -157,15 +157,16 @@ impl Site {
         format!("{}/browse/{}", self.url, key)
     }
 
-    /// `firma · https://firma.atlassian.net · nur ABC · Schreiben aus` – ohne
-    /// E-Mail und Token.
+    /// `firma · https://firma.atlassian.net · nur ABC · Schreiben aus ·
+    /// verifyCertificate: true` – ohne E-Mail und Token.
     pub fn beschreibung(&self) -> String {
         format!(
-            "{} · {} · nur {} · Schreiben {}",
+            "{} · {} · nur {} · Schreiben {} · {}",
             self.name,
             self.url,
             self.nur_text(),
-            if self.schreiben { "an" } else { "aus" }
+            if self.schreiben { "an" } else { "aus" },
+            quiver_tools_kern::net::zertifikat_zeile(true)
         ) + if self.url.starts_with("http://") {
             " · ohne Verschlüsselung (http)"
         } else {

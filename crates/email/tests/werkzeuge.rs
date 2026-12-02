@@ -116,6 +116,25 @@ async fn lesende_werkzeuge_holen_und_formatieren() {
     assert!(text.contains("Zugang für E-Mail"), "{text}");
     assert!(text.contains("- standard"), "{text}");
     assert!(text.contains("ich@example.test"), "{text}");
+    assert!(text.contains("verifyCertificate: true"), "{text}");
+    assert!(!text.contains(PASSWORT), "Passwort im Zugangsbericht");
+}
+
+#[tokio::test]
+async fn das_profil_meldet_eine_abgeschaltete_zertifikatspruefung() {
+    // Ein Zugang mit „Zertifikat prüfen: aus“ und echten Hostnamen.
+    let (_, _, fabrik) = attrappe::fabrik();
+    let server = EmailServer::mit_fabrik(
+        attrappe::zugang_ohne_zertifikatspruefung("ich@example.test"),
+        fabrik,
+    );
+
+    let text = ruf(&server, "email_profile", json!({})).await.unwrap();
+    assert!(text.contains("verifyCertificate: false"), "{text}");
+    assert!(text.contains("Achtung:"), "{text}");
+    assert!(text.contains("imap.example.test"), "{text}");
+    assert!(text.contains("smtp.example.test"), "{text}");
+    assert!(text.contains("Abhören"), "{text}");
     assert!(!text.contains(PASSWORT), "Passwort im Zugangsbericht");
 }
 

@@ -11,7 +11,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use quiver_tools_kern::mcp::{profile_antwort, profile_tool};
+use quiver_tools_kern::mcp::{profile_antwort_mit, profile_tool};
 use quiver_tools_kern::schutz::{schreibschutz, TITEL_SCHREIBEN};
 use quiver_tools_kern::{antwort, zugang, OhneProfil, Profil, Zugang};
 use rmcp::handler::server::tool::schema_for_type;
@@ -204,7 +204,7 @@ impl<F: Fabrik> EmailServer<F> {
             "email_flag" => self.flaggen(argumente).await,
             "email_move" => self.verschieben(argumente).await,
             "email_delete" => self.loeschen(argumente).await,
-            "email_profile" => profile_antwort(&self.zugang),
+            "email_profile" => self.profil(),
             sonst => Err(McpError::invalid_params(
                 format!("Unbekanntes Werkzeug „{sonst}“."),
                 None,
@@ -224,6 +224,18 @@ impl<F: Fabrik> EmailServer<F> {
 
     fn versand(&self, profil: &Profil) -> Result<Arc<dyn Versand>, McpError> {
         self.fabrik.versand(profil).map_err(mcp_fehler)
+    }
+
+    /// `email_profile`: der Zugang plus die Zertifikatsregel der Verbindung.
+    ///
+    /// Der Zusatz braucht kein Passwort und keine Verbindung – er ist reine
+    /// Formatierung des Eintrags (`kern::net::zertifikat_zeile`).
+    fn profil(&self) -> Ergebnis {
+        let zusatz = match self.zugang.profil() {
+            Ok(profil) => crate::werkzeug::zertifikat_teil(&profil),
+            Err(_) => String::new(),
+        };
+        profile_antwort_mit(&self.zugang, Some(&zusatz))
     }
 
     // ------------------------------------------------------------- lesend

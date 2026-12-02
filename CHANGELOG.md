@@ -8,6 +8,14 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.7.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.7.0...v0.7.1) (2026-12-02)
+
+
+### Behoben
+
+* **kern:** Zertifikatsprüfung für jeden Host abschaltbar, mit Warnung ([0348cb6](https://github.com/patimweb-labs/quiver-tools/commit/0348cb6ca1849ca2c9a3696b1e1405b2040d5398))
+* **kern:** Zertifikatsprüfung für jeden Host abschaltbar, mit Warnung ([e33a3aa](https://github.com/patimweb-labs/quiver-tools/commit/e33a3aa68cbbbb723621dc57f9e11ecaf86fcab8))
+
 ## [0.7.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.6.0...v0.7.0) (2026-12-01)
 
 

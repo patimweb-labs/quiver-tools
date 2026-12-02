@@ -20,6 +20,51 @@ der danach bauen muss.
 | „Run workflow“ | nur bauen; die Archive liegen als Artefakte am Lauf |
 | Pull Request | nur bauen, und nur wenn `verteilung/**`, der Workflow oder die Release-Konfiguration sich ändern |
 
+## Einmal bauen
+
+Derselbe Stand wird nicht mehrfach gebaut. Der Stand ist der **Git-Baum**
+(`git rev-parse HEAD^{tree}`), nicht der Commit: der Merge-Commit eines
+Release-PR trägt denselben Baum wie dessen Kopf. Deshalb heißt jedes
+Archiv-Artefakt
+
+```
+archiv-<baum>-<system>-<arch>
+```
+
+und der Job `uebernehmen` sucht vor dem Bauen nach genau diesen Namen
+(`verteilung/uebernehmen.sh`). Findet er alle fünf, ist die Plattform-Matrix
+übersprungen und der Lauf veröffentlicht nach einer Minute; fehlt eine, baut
+**nur diese** Plattform, und der Rest wird übernommen. Findet er nichts, baut
+der Lauf wie bisher.
+
+Der Name allein ist kein Nachweis — ein Pull Request schreibt seinen eigenen
+Artefaktnamen. Übernommen wird deshalb nur, wenn zusätzlich gilt:
+
+- der Kopf-Commit des erzeugenden Laufs hat **denselben Baum** (bei Push, „Run
+  workflow“ und beim Release-PR, dessen Zweig den Stand von `main` enthält, ist
+  das der gebaute Stand),
+- der erzeugende Zweig liegt in **diesem** Repository (`head_repository_id ==
+  repository_id`), kommt also nicht aus einem Fork,
+- `LISTE.json` im Archiv paßt zu Version, System und Architektur der Plattform.
+
+Der Startbeweis (`--version`, `eintrag`, MCP) läuft weiterhin dort, wo gebaut
+wird: fremde Programme lassen sich auf einem anderen System nicht starten. Vor
+dem Veröffentlichen zählt `veroeffentlichen` die Archive gegen `PLATTFORMEN`
+ab — ein fehlendes Archiv fällt auf, statt still mitzugehen.
+
+Woher ein solcher Lauf kommt: „Run workflow“ auf demselben Stand, ein zweiter
+Anlauf eines gescheiterten Release-Laufs — und der Release-Pull-Request selbst.
+Dessen Läufe hält GitHub allerdings zurück (`action_required`), weil
+`GITHUB_TOKEN` den PR angelegt hat, und ein `push` auf den Release-Zweig löst
+auch nichts aus (von `GITHUB_TOKEN` ausgelöste Ereignisse starten keine
+Workflows). Wer die Archive vorab will, gibt den Lauf am Release-PR einmal in
+der Oberfläche frei; ohne Freigabe baut der Release-Lauf selbst. Nachlesen und
+nachmessen: [ci-zeiten.md](ci-zeiten.md).
+
+Artefakte liegen sieben Tage (`retention-days`). Ein Release-PR, der länger
+offen bleibt, findet seine Archive nicht mehr — dann wird gebaut, wie es vorher
+immer war.
+
 Gebaut wird auf fünf Läufern, je System ein Archiv:
 
 | System | Architektur | Läufer |
@@ -76,9 +121,10 @@ die erste.
 
 Die Version wird **nur** über `release-please` angehoben; von Hand ist sie ein
 Fehler, weil `Cargo.lock` und `CHANGELOG.md` sonst auseinanderlaufen. Was der
-Agent nicht kann: der Release-PR, den `GITHUB_TOKEN` anlegt, löst keine
-`pull_request`-Läufe aus — die Prüfungen aus `pruefen.yml` laufen auf ihm nicht
-(siehe `docs/offen.md`).
+Agent nicht kann: die Läufe zum Release-PR entstehen zwar, GitHub hält sie aber
+als `action_required` zurück, weil `GITHUB_TOKEN` den PR angelegt hat — die
+Prüfungen aus `pruefen.yml` laufen auf ihm also erst nach einer Freigabe in der
+Oberfläche (siehe `docs/offen.md`, „Einmal bauen“ oben).
 
 ## Der Tag von Hand
 
@@ -170,6 +216,15 @@ Jobs: `release_please` (`contents: write`, `pull-requests: write`, damit er PR, 
 und Release führt) und `veroeffentlichen` (`contents: write`, damit Archive und
 `SHA256SUMS` ans Release kommen). Der Workflow braucht **keine Geheimnisse** —
 auch nicht auf Pull Requests, wo keine ausgewertet werden.
+
+Zwei Ausnahmen, beide klein und begründet:
+
+- `uebernehmen` hat `actions: read` (Artefakte fremder Läufe lesen) und
+  `continue-on-error` — scheitert er, baut der Lauf wie bisher.
+- `Wiederholen` (`.github/workflows/wiederholen.yml`) hat `actions: write`:
+  genau das verlangt ein `gh run rerun`. Der Workflow hängt an `workflow_run`,
+  wiederholt höchstens einmal (`run_attempt == 1`) und nur, wenn kein Job
+  wirklich gescheitert ist (`verteilung/wiederholen.sh`).
 
 ## Lokal
 

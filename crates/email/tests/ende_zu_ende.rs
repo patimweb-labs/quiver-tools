@@ -282,6 +282,10 @@ fn eintrag_liefert_den_bibliothekseintrag_als_json() {
         .unwrap();
     assert_eq!(schalter["standard"], json!("an"));
     assert_eq!(schalter["quelle"], json!("client"));
+    // Die Beschreibung nennt den Preis des Abschaltens (ADR 0018).
+    let hilfe = schalter["beschreibung"].as_str().unwrap();
+    assert!(hilfe.contains("Abhören"), "{hilfe}");
+    assert!(hilfe.contains("nicht gegen"), "{hilfe}");
 
     // Der Schreibschutz ist im Zweifel aus.
     let schreiben = felder

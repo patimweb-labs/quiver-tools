@@ -318,15 +318,27 @@ pub fn umgebung(adresse: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// Der Zugang für die Tests, ohne den Prozess zu verändern.
+/// Ein Zugang für die Tests, ohne den Prozess zu verändern.
 pub fn zugang(adresse: &str) -> Zugang {
-    let werte = umgebung(adresse);
+    Zugang::mit_umgebung(&Email, |name| wert_der_attrappe(adresse, name))
+}
+
+/// Ein Zugang, dessen Zertifikatsprüfung abgeschaltet ist (ADR 0018).
+pub fn zugang_ohne_zertifikatspruefung(adresse: &str) -> Zugang {
     Zugang::mit_umgebung(&Email, |name| {
-        werte
-            .iter()
-            .find(|(schluessel, _)| *schluessel == name)
-            .map(|(_, wert)| wert.clone())
+        if name == "EMAIL_ZERTIFIKAT_PRUEFEN" {
+            return Some("aus".to_string());
+        }
+        wert_der_attrappe(adresse, name)
     })
+}
+
+/// Ein Wert der Test-Umgebung zu einem Variablennamen.
+fn wert_der_attrappe(adresse: &str, name: &str) -> Option<String> {
+    umgebung(adresse)
+        .into_iter()
+        .find(|(schluessel, _)| *schluessel == name)
+        .map(|(_, wert)| wert)
 }
 
 /// Ein Zugang ohne jede Umgebung.

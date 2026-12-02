@@ -39,7 +39,7 @@ workspace root.
 | `outline_list` | read | Documents by recency, collection, parent or own drafts | `collection_id`, `parent_document_id`, `drafts`, `sort`, `direction`, `limit`, `offset` |
 | `outline_read` | read | Markdown body of a document, optionally with its children | `id`, `include_children`, `max_chars` |
 | `outline_comments` | read | Comment threads of a document, nested by reply | `document_id`, `limit`, `offset` |
-| `outline_profile` | read | The access that is set, without secrets | – |
+| `outline_profile` | read | The access that is set, without secrets, plus `verifyCertificate: true` (this entry has no certificate switch; use `ca_zertifikat`) | – |
 | `outline_create` | write | New document in a collection or below a parent | `title`, `text`, `collection_id`, `parent_document_id`, `publish`, `icon`, `template_id` |
 | `outline_update` | write | Replace, append or prepend a body; rename; publish a draft | `id`, `text`, `mode`, `title`, `publish`, `icon` |
 | `outline_move` | write | Move to another collection or parent | `id`, `collection_id`, `parent_document_id`, `to_top_level`, `index` |

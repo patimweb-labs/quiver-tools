@@ -29,7 +29,7 @@ Every tool takes `connection`; with exactly one access the name may be left out.
 
 | Tool | Kind | What it does | Parameters |
 | --- | --- | --- | --- |
-| `zephyr_status` | read | The accesses: name, base address, project, `nur`, writing — no token, no request | `connection` |
+| `zephyr_status` | read | The accesses: name, base address, project, `nur`, writing, `verifyCertificate` (always `true`; no certificate switch) — no token, no request | `connection` |
 | `zephyr_testen` | read | Checks the token with `/projects?maxResults=1` and names the visible projects | `connection` |
 | `zephyr_projekte` | read | Projects with key, id and Jira reference | `connection`, `limit`, `offset` |
 | `zephyr_testfaelle` | read | Test cases of a project, with status and priority names resolved | `connection`, `project`, `limit`, `offset` |

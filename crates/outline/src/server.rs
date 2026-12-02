@@ -11,7 +11,7 @@
 use std::any::Any;
 use std::collections::BTreeSet;
 
-use quiver_tools_kern::mcp::{profile_antwort, profile_tool};
+use quiver_tools_kern::mcp::{profile_antwort_mit, profile_tool};
 use quiver_tools_kern::schutz::{schreibschutz, FELD_SCHREIBEN, TITEL_SCHREIBEN};
 use quiver_tools_kern::{antwort, zugang, Ablage, OhneProfil, Profil, Zugang};
 use rmcp::handler::server::tool::schema_for_type;
@@ -177,7 +177,7 @@ impl OutlineServer {
             "outline_delete" => self.loeschen(argumente).await,
             "outline_comment" => self.kommentieren(argumente).await,
             "outline_export" => self.exportieren(argumente).await,
-            "outline_profile" => profile_antwort(&self.zugang),
+            "outline_profile" => self.profil(),
             sonst => Err(McpError::invalid_params(
                 format!("Unbekanntes Werkzeug „{sonst}“."),
                 None,
@@ -188,6 +188,18 @@ impl OutlineServer {
     /// Der Zugang oder die fertige Antwort (Hinweis oder Fehler).
     fn hole_profil(&self) -> Result<Profil, OhneProfil> {
         zugang(self.zugang.titel(), self.zugang.profil())
+    }
+
+    /// `outline_profile`: der Zugang plus die Zertifikatsregel der Verbindung.
+    ///
+    /// Der Eintrag hat keinen Schalter für das Zertifikat – die Verbindung ist
+    /// geprüft (gegen den Systemspeicher oder das CA-Zertifikat). Die Zeile
+    /// steht trotzdem da, damit jedes Werkzeug dieselbe Antwort gibt.
+    fn profil(&self) -> Ergebnis {
+        profile_antwort_mit(
+            &self.zugang,
+            Some(&quiver_tools_kern::net::zertifikat_zeile(true)),
+        )
     }
 
     // ------------------------------------------------------------- lesend

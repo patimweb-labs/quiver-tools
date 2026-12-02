@@ -118,7 +118,7 @@ impl Organisation {
     }
 
     /// `beispiel · https://dev.azure.com/beispiel · Standardprojekt PROJEKT
-    /// (frei wählbar) · Schreiben aus` – ohne PAT.
+    /// (frei wählbar) · Schreiben aus · verifyCertificate: true` – ohne PAT.
     ///
     /// Das Projekt ist ein **Standard**, keine Grenze: jedes Werkzeug darf ein
     /// anderes nennen. Der Text sagt das ausdrücklich (Härtung Paket 4).
@@ -128,11 +128,12 @@ impl Organisation {
             None => "Standardprojekt (frei wählbar, je Aufruf)".to_string(),
         };
         format!(
-            "{} · {} · {} · Schreiben {}",
+            "{} · {} · {} · Schreiben {} · {}",
             self.name,
             self.url,
             projekt,
-            if self.schreiben { "an" } else { "aus" }
+            if self.schreiben { "an" } else { "aus" },
+            quiver_tools_kern::net::zertifikat_zeile(true)
         ) + if self.url.starts_with("http://") {
             " · ohne Verschlüsselung (http)"
         } else {
@@ -317,7 +318,8 @@ mod tests {
         assert!(!organisation.schreiben_erlaubt());
         assert_eq!(
             organisation.beschreibung(),
-            "beispiel · https://dev.azure.com/beispiel · Standardprojekt PROJEKT (frei wählbar) · Schreiben aus"
+            "beispiel · https://dev.azure.com/beispiel · Standardprojekt PROJEKT (frei wählbar) · \
+             Schreiben aus · verifyCertificate: true"
         );
         assert_eq!(organisation.projekt(None).as_deref(), Some("PROJEKT"));
         assert_eq!(
@@ -345,7 +347,7 @@ mod tests {
         assert_eq!(
             organisation.beschreibung(),
             "kunde · https://tfs.kunde.de/tfs/DefaultCollection · Standardprojekt \
-             (frei wählbar, je Aufruf) · Schreiben aus"
+             (frei wählbar, je Aufruf) · Schreiben aus · verifyCertificate: true"
         );
         assert_eq!(
             organisation.projekt(Some("PROJEKT")).as_deref(),

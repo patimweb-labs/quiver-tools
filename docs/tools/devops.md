@@ -35,7 +35,7 @@ Nineteen tools are read-only (`readOnlyHint`), eight change something
 
 | Tool | Kind | What it does | Parameters |
 | --- | --- | --- | --- |
-| `devops_status` | read | The organisations: address, default project, writing on/off. No request, no PAT | `connection` |
+| `devops_status` | read | The organisations: address, default project, writing on/off, `verifyCertificate: true` (no certificate switch in this entry). No request, no PAT | `connection` |
 | `devops_testen` | read | Log on and report who is signed in | `connection` |
 | `devops_projekte` | read | Projects with state and visibility | `connection` |
 | `devops_workitems_suchen` | read | WIQL search (`wiql`) or the convenient `text`, `status`, `type`, `assigned_to_me`; `top` default 50, max 200 | `connection`, `project`, `wiql`, `text`, `status`, `type`, `assigned_to_me`, `top` |

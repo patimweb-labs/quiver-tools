@@ -43,6 +43,12 @@ Antwort) und die eine Adressregel (`https` immer, `http` nur Loopback oder Feld
 „Unverschlüsselt erlauben“, Standard aus) sowie die Zertifikatsregel (abschalten
 nur Loopback, sonst eigenes CA-Zertifikat).
 
+> **Nachtrag 2026-12-02 (ADR 0018):** Die Zertifikatsregel ist geändert. Abschalten
+> wirkt wieder für **jeden** Host – als bewusste Entscheidung des Benutzers, mit einer
+> Warnung je Prozess und `verifyCertificate: false` in Status und Profil. Ein eigenes
+> CA-Zertifikat geht weiter vor und bleibt die Empfehlung. Begründung und Preis:
+> [ADR 0018](0018-zertifikat-fuer-jeden-host.md).
+
 *Warum ein Feld statt einer starren Regel?* Ein bestehender Zugang mit `http`
 (Testbrücke, interner Host) soll nicht still ausfallen – er soll sagen, welches
 Feld einzuschalten ist. Der sichere Zustand bleibt der Standard, und unverschlüsselte

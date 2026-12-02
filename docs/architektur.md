@@ -228,7 +228,10 @@ Regeln, die dort gelten:
   `Debug` von `Konto`, `ImapKonfiguration`, `SmtpKonfiguration` und `LettreVersand`
   zeigt `[geheim]`.
 - **Zertifikat.** rustls prüft gegen `webpki-roots`. `zertifikat_pruefen = aus` gilt
-  nur für `127.0.0.1`/`localhost`; jeder andere Host behält die Prüfung (mit Warnung).
+  für **jeden** Host (ADR 0018) – auf dem Loopback still, sonst mit einer Warnung
+  je Prozess und `verifyCertificate: false` im Status. Der Schalter steht in jeder
+  der beiden Verbindungen (`imap`, `smtp`); `Konto::zertifikat_warnung` trägt den
+  Text für Status, Profil und `quiver-email testen`.
 - **Vorgaben.** `imap_port` 993 / `smtp_port` 587, `imap_sicherheit` `tls`,
   `smtp_sicherheit` `starttls`, `benutzer` = `adresse`. `limit` 20, höchstens 100;
   `email_read` kürzt nach `max_zeichen` (Standard 6000, `0` = ungekürzt).
@@ -524,7 +527,8 @@ Regeln, die dort gelten:
   Kundennamensraum (`Z*`, `Y*`, `/…/`, Paket `$TMP` oder Kundenpaket) und `source` bis
   2 MB. Verstöße enden als Text bzw. Parameterfehler, **ohne** Anfrage an SAP.
 - **Zertifikate.** `reqwest` mit rustls und den Wurzeln des System-Zertifikatsspeichers
-  (`rustls-native-certs`); `zertifikat_pruefen = aus` ist der Notausgang.
+  (`rustls-native-certs`); `zertifikat_pruefen = aus` schaltet die Prüfung für jeden
+  Host ab (ADR 0018) – Status und `abap_test_connection` nennen den Grund.
 - **Ausnahmen durchreichen.** `exc:exception` wird zu Typ und Nachricht; ein Agent soll
   die SAP-Meldung sehen, nicht `HTTP 400`.
 - **`abap_profile` kommt aus dem Kern.** Bei einem Werkzeug mit `mehrfach` gibt es kein

@@ -130,11 +130,11 @@ impl Site {
             .any(|erlaubt| erlaubt.eq_ignore_ascii_case(schluessel))
     }
 
-    /// `firma · https://firma.atlassian.net · Bereiche alle · Schreiben aus`
-    /// – ohne Token und ohne E-Mail.
+    /// `firma · https://firma.atlassian.net · Bereiche alle · Schreiben aus ·
+    /// verifyCertificate: true` – ohne Token und ohne E-Mail.
     pub fn beschreibung(&self) -> String {
         format!(
-            "{} · {} · Bereiche {} · Schreiben {}",
+            "{} · {} · Bereiche {} · Schreiben {} · {}",
             self.name,
             self.url,
             if self.nur.is_empty() {
@@ -142,7 +142,8 @@ impl Site {
             } else {
                 self.nur.join(", ")
             },
-            if self.schreiben { "an" } else { "aus" }
+            if self.schreiben { "an" } else { "aus" },
+            quiver_tools_kern::net::zertifikat_zeile(true)
         ) + if self.url.starts_with("http://") {
             " · ohne Verschlüsselung (http)"
         } else {
@@ -347,7 +348,7 @@ mod tests {
         assert!(site.bereich_erlaubt("egal"));
         assert_eq!(
             site.beschreibung(),
-            "firma · https://firma.atlassian.net · Bereiche alle · Schreiben aus"
+            "firma · https://firma.atlassian.net · Bereiche alle · Schreiben aus · verifyCertificate: true"
         );
     }
 
@@ -365,7 +366,7 @@ mod tests {
         assert!(!site.bereich_erlaubt(""));
         assert_eq!(
             site.beschreibung(),
-            "firma · https://firma.atlassian.net · Bereiche ENG, ops · Schreiben aus"
+            "firma · https://firma.atlassian.net · Bereiche ENG, ops · Schreiben aus · verifyCertificate: true"
         );
 
         // Ein leeres `nur` heißt „alle“.

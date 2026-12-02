@@ -50,6 +50,8 @@ pub struct System {
     pub passwort: String,
     /// Serverzertifikat gegen den System-Zertifikatsspeicher prüfen.
     pub zertifikat_pruefen: bool,
+    /// Warntext, wenn die Prüfung für dieses System abgeschaltet ist.
+    pub zertifikat_warnung: Option<String>,
     /// Erlaubt die schreibenden Werkzeuge. Standard **aus**.
     pub schreiben: bool,
     /// Eigenes CA-Zertifikat (Pfad einer PEM-Datei), falls eingetragen.
@@ -66,6 +68,7 @@ impl std::fmt::Debug for System {
             .field("sprache", &self.sprache)
             .field("passwort", &(!self.passwort.is_empty()))
             .field("zertifikat_pruefen", &self.zertifikat_pruefen)
+            .field("zertifikat_warnung", &self.zertifikat_warnung.is_some())
             .field("schreiben", &self.schreiben)
             .field("ca_zertifikat", &self.ca_zertifikat.is_some())
             .finish()
@@ -116,14 +119,14 @@ impl System {
             .filter(|sprache| !sprache.is_empty())
             .unwrap_or_else(|| STANDARD_SPRACHE.to_string());
 
-        // Eine Regel für alle Tools: abschalten nur auf dem Loopback, sonst
-        // bleibt die Prüfung an (oder es gilt das eingetragene CA-Zertifikat).
-        let zertifikat_pruefen = {
+        // Eine Regel für alle Tools (kern::net): ein eigenes CA-Zertifikat geht
+        // vor; abschalten heißt für **jeden** Host ungeprüft, mit Warnung.
+        let (zertifikat_pruefen, zertifikat_warnung) = {
             let gewuenscht = schalter(zugang.wert(ZERTIFIKAT_PRUEFEN));
             let host = host_aus(&url).to_string();
-            let (regel, _warnung) =
+            let (regel, warnung) =
                 quiver_tools_kern::net::zertifikat(gewuenscht, &host, zugang.wert(CA_ZERTIFIKAT));
-            !regel.ungeprueft()
+            (!regel.ungeprueft(), warnung)
         };
 
         Ok(System {
@@ -134,6 +137,7 @@ impl System {
             sprache,
             passwort,
             zertifikat_pruefen,
+            zertifikat_warnung,
             schreiben: schalter_aus(zugang.wert(SCHREIBEN)),
             ca_zertifikat: zugang.wert(CA_ZERTIFIKAT).map(str::to_string),
         })
@@ -147,13 +151,14 @@ impl System {
     /// `name · benutzer@host:port · Mandant 100 · DE · Schreiben aus` – ohne Passwort.
     pub fn beschreibung(&self) -> String {
         format!(
-            "{} · {}@{} · Mandant {} · {} · Schreiben {}",
+            "{} · {}@{} · Mandant {} · {} · Schreiben {} · {}",
             self.name,
             self.benutzer,
             self.host(),
             self.mandant,
             self.sprache,
-            if self.schreiben { "an" } else { "aus" }
+            if self.schreiben { "an" } else { "aus" },
+            quiver_tools_kern::net::zertifikat_zeile(self.zertifikat_pruefen)
         ) + if self.url.starts_with("http://") {
             " · ohne Verschlüsselung (http)"
         } else {
@@ -179,6 +184,11 @@ impl System {
     /// Prüft das Serverzertifikat nicht (nur wenn der User es abschaltet).
     pub fn zertifikat_ungeprueft(&self) -> bool {
         !self.zertifikat_pruefen
+    }
+
+    /// Der Warntext zu einer abgeschalteten Prüfung (sonst `None`).
+    pub fn zertifikat_warnung(&self) -> Option<&str> {
+        self.zertifikat_warnung.as_deref()
     }
 }
 
@@ -374,13 +384,15 @@ mod tests {
         assert_eq!(system.mandant, "100");
         assert_eq!(system.sprache, "DE");
         assert!(system.zertifikat_pruefen);
+        assert_eq!(system.zertifikat_warnung(), None);
         // Ohne Feld ist das Schreiben aus – der sichere Zustand.
         assert!(!system.schreiben);
         assert!(!system.schreiben_erlaubt());
         assert_eq!(system.host(), "sap-dev.example.test:44300");
         assert_eq!(
             system.beschreibung(),
-            "dev-100 · DEVELOPER@sap-dev.example.test:44300 · Mandant 100 · DE · Schreiben aus"
+            "dev-100 · DEVELOPER@sap-dev.example.test:44300 · Mandant 100 · DE · Schreiben aus · \
+             verifyCertificate: true"
         );
         assert_eq!(system.anmeldung(), "DEVELOPER@sap-dev.example.test:44300");
     }
@@ -422,14 +434,22 @@ mod tests {
             System::aus_zugang(&zugang("dev", &alle)).unwrap()
         };
 
-        // Abschalten gilt nur für den Loopback: bei einem echten Host bleibt
-        // die Prüfung an (Härtung Paket 4).
+        // Abschalten gilt für **jeden** Host (Entscheidung 2026-12-02): bei
+        // einem echten Host ist die Prüfung aus, dafür steht eine Warnung.
         let system = mit(&[("sprache", "en"), ("zertifikat_pruefen", "aus")]);
         assert_eq!(system.sprache, "EN");
-        assert!(system.zertifikat_pruefen);
-        assert!(!system.zertifikat_ungeprueft());
+        assert!(!system.zertifikat_pruefen);
+        assert!(system.zertifikat_ungeprueft());
+        let warnung = system.zertifikat_warnung().expect("Warnung");
+        assert!(warnung.contains("sap.example.test"), "{warnung}");
+        assert!(warnung.contains("Abhören"), "{warnung}");
+        assert!(
+            system.beschreibung().contains("verifyCertificate: false"),
+            "{}",
+            system.beschreibung()
+        );
 
-        // Auf dem Loopback ist es abschaltbar (Attrappe im Test).
+        // Auf dem Loopback ist es abschaltbar – ohne Warnung (Attrappe im Test).
         let lokal = System::aus_zugang(&zugang(
             "dev",
             &[
@@ -442,6 +462,7 @@ mod tests {
         ))
         .unwrap();
         assert!(lokal.zertifikat_ungeprueft());
+        assert_eq!(lokal.zertifikat_warnung(), None);
 
         // Mit eigenem CA-Zertifikat bleibt die Prüfung an, nur die Wurzel ist anders.
         let mit_ca = System::aus_zugang(&zugang(
@@ -457,6 +478,7 @@ mod tests {
         ))
         .unwrap();
         assert!(mit_ca.zertifikat_pruefen);
+        assert_eq!(mit_ca.zertifikat_warnung(), None);
         assert_eq!(mit_ca.ca_zertifikat.as_deref(), Some("/tmp/ca.pem"));
         // Der Schrägstrich am Ende fliegt raus.
         assert_eq!(system.url, "https://sap.example.test");

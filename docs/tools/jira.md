@@ -32,7 +32,7 @@ Twelve read-only tools:
 
 | Tool | What it does | Parameters |
 | --- | --- | --- |
-| `jira_status` | Sites without mail and token, with `nur` and `schreiben` (no request) | `connection` |
+| `jira_status` | Sites without mail and token, with `nur`, `schreiben` and `verifyCertificate` (always `true`; no certificate switch in this entry), no request | `connection` |
 | `jira_testen` | `GET /myself` — who is signed in | `connection` |
 | `jira_projekte` | Projects with key, name, type and lead, with paging | `connection`, `limit` |
 | `jira_suchen` | `POST /search/jql`; `project`, `status`, `assigned_to_me` and `text` build the JQL | `connection`, `jql`, `project`, `status`, `assigned_to_me`, `text`, `limit`, `page` |

@@ -92,6 +92,8 @@ pub struct Konto {
     pub name: Option<String>,
     pub imap: ImapKonfiguration,
     pub smtp: SmtpKonfiguration,
+    /// Warntext, wenn die Prüfung für einen echten Host abgeschaltet ist.
+    pub zertifikat_warnung: Option<String>,
 }
 
 impl fmt::Debug for ImapKonfiguration {
@@ -127,6 +129,7 @@ impl fmt::Debug for Konto {
             .field("name", &self.name)
             .field("imap", &self.imap)
             .field("smtp", &self.smtp)
+            .field("zertifikat_warnung", &self.zertifikat_warnung.is_some())
             .finish()
     }
 }
@@ -136,11 +139,17 @@ impl Konto {
     /// (Proton-Bridge, selbstsigniert) – sonst bleibt die Prüfung an und es
     /// gibt eine Warnung.
     pub fn prueft_zertifikat(gewuenscht: bool, host: &str) -> bool {
-        // Eine Regel für alle Tools (kern::net): Abschalten gilt nur auf dem
-        // Loopback; sonst bleibt die Prüfung an, und die Warnung nennt das Feld,
-        // das weiterhilft.
-        let (regel, _warnung) = quiver_tools_kern::net::zertifikat(gewuenscht, host, None);
-        !regel.ungeprueft()
+        Konto::zertifikat_regel(gewuenscht, host).0
+    }
+
+    /// Wie [`Konto::prueft_zertifikat`], mit dem Warntext für Status und Log.
+    ///
+    /// Eine Regel für alle Tools (`kern::net`): `aus` heißt für **jeden** Host
+    /// ungeprüft. Auf dem Loopback ist das still (lokale Brücke), bei einem
+    /// echten Host nennt die Warnung den Preis.
+    pub fn zertifikat_regel(gewuenscht: bool, host: &str) -> (bool, Option<String>) {
+        let (regel, warnung) = quiver_tools_kern::net::zertifikat(gewuenscht, host, None);
+        (!regel.ungeprueft(), warnung)
     }
 }
 
@@ -658,14 +667,23 @@ mod tests {
     }
 
     #[test]
-    fn nur_lokale_hosts_duerfen_das_zertifikat_ignorieren() {
-        // Der nicht-lokale Fall schreibt einmal einen Hinweis auf stderr; das
-        // ist gewollt und steht in keiner Antwort.
-        assert!(!Konto::prueft_zertifikat(false, "127.0.0.1"));
-        assert!(!Konto::prueft_zertifikat(false, "localhost"));
-        assert!(!Konto::prueft_zertifikat(false, "[::1]"));
-        assert!(Konto::prueft_zertifikat(false, "imap.gmail.com"));
+    fn der_schalter_gilt_fuer_jeden_host_mit_warnung() {
+        // Loopback: ungeprüft, ohne Warnung (lokale Brücke).
+        for lokal in ["127.0.0.1", "localhost", "[::1]"] {
+            assert!(!Konto::prueft_zertifikat(false, lokal), "{lokal}");
+            assert_eq!(Konto::zertifikat_regel(false, lokal).1, None, "{lokal}");
+        }
+
+        // Echter Host: ungeprüft, aber mit Warnung (Entscheidung 2026-12-02).
+        let (pruefen, warnung) = Konto::zertifikat_regel(false, "imap.example.test");
+        assert!(!pruefen);
+        let text = warnung.expect("Warnung");
+        assert!(text.contains("imap.example.test"), "{text}");
+        assert!(text.contains("Abhören"), "{text}");
+
+        // Eingeschaltet: Prüfung an, auch auf dem Loopback.
         assert!(Konto::prueft_zertifikat(true, "127.0.0.1"));
+        assert!(Konto::prueft_zertifikat(true, "imap.example.test"));
         assert!(ist_lokaler_host("127.0.0.2"));
         assert!(!ist_lokaler_host("gmail.com"));
         assert!(!ist_lokaler_host("127.0.0.1.example.test"));
@@ -829,6 +847,7 @@ mod tests {
                 passwort: "nur-im-test-4711".to_string(),
                 zertifikat_pruefen: true,
             },
+            zertifikat_warnung: None,
         };
         let text = format!("{konto:?}");
         assert!(text.contains("imap.example.test"), "{text}");

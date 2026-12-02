@@ -449,6 +449,7 @@ mod tests {
                 passwort: "nur-im-test-4711".to_string(),
                 zertifikat_pruefen: true,
             },
+            zertifikat_warnung: None,
         };
         let versand = LettreVersand::neu(&konto).unwrap();
         let text = format!("{versand:?}");

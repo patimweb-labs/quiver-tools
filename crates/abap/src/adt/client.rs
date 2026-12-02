@@ -184,8 +184,8 @@ impl Client {
 
     fn bauen(system: &System, stateful: bool) -> Result<Client, AdtFehler> {
         // Keine Weiterleitung, feste Frist (kern::net). Das Zertifikat ist im
-        // System schon nach der Regel des Kerns entschieden: abschalten nur auf
-        // dem Loopback, sonst Prüfung oder eigenes CA-Zertifikat.
+        // System schon nach der Regel des Kerns entschieden: ein eigenes
+        // CA-Zertifikat, Prüfung oder – auf Wunsch des Users – keine Prüfung.
         let host = system.host().to_string();
         let (regel, _warnung) = quiver_tools_kern::net::zertifikat(
             !system.zertifikat_ungeprueft(),
@@ -460,6 +460,7 @@ mod tests {
             sprache: "DE".into(),
             passwort: "geheim-4711".into(),
             zertifikat_pruefen: true,
+            zertifikat_warnung: None,
             schreiben: true,
             ca_zertifikat: None,
         }

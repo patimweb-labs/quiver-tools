@@ -157,14 +157,9 @@ impl Client {
             .werte
             .get(crate::werkzeug::CA_ZERTIFIKAT)
             .map(String::as_str);
-        let pruefen = !quiver_tools_kern::schalter_aus(
-            profil
-                .werte
-                .get("zertifikat_pruefen")
-                .map(String::as_str)
-                .map(|wert| if wert.trim().is_empty() { "an" } else { wert }),
-        );
-        let (regel, _warnung) = quiver_tools_kern::net::zertifikat(pruefen, host, ca);
+        // Der Eintrag hat keinen Schalter „Zertifikat prüfen“: es gilt die
+        // Prüfung, ersatzweise gegen das eingetragene CA-Zertifikat.
+        let (regel, _warnung) = quiver_tools_kern::net::zertifikat(true, host, ca);
         let http = regel
             .anwenden(quiver_tools_kern::net::bauen(concat!(
                 "quiver-outline/",

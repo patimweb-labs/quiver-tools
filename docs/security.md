@@ -50,11 +50,22 @@ a secret.
   (`unverschluesselt_erlauben` → `<TOOL>_UNVERSCHLUESSELT_ERLAUBEN`, English
   `allow_insecure` → `<TOOL>_ALLOW_INSECURE`, default off). Plain `http` is named
   as a warning in the status text and in the log.
-- TLS: the certificate check can only be switched off for loopback
-  (`email`, via `zertifikat_pruefen` / `EMAIL_VERIFY_CERTIFICATE`). For any other
-  host it stays on unless the user points **„CA-Zertifikat“**
+- TLS: **„Zertifikat prüfen“** (`zertifikat_pruefen` → `<TOOL>_VERIFY_CERTIFICATE`,
+  English `verify_certificate`, default on) is on for every host. A company CA
+  that is not in the system store is best solved with **„CA-Zertifikat“**
   (`ca_zertifikat` → `<TOOL>_CA_ZERTIFIKAT`, English `ca_certificate` →
-  `<TOOL>_CA_CERTIFICATE`) at a PEM file.
+  `<TOOL>_CA_CERTIFICATE`, a PEM file); it wins over everything else.
+- Switching the check **off** applies to **every host** — the user decides that
+  for their own access (ADR 0018). The tool then accepts any certificate, so
+  the connection is **not** protected against eavesdropping: passwords and data
+  can be read on the way. For loopback (`127.0.0.1`, `localhost`, `[::1]`) that
+  is expected (local bridge, test double) and silent. For a real host the tool
+  logs one warning per process (log **and** stderr), and the status, the profile
+  and the connection test carry it: `verifyCertificate: false` plus a line
+  starting with `Achtung:` that names the host and the field `CA-Zertifikat`.
+  Without the switch off, every status line says `verifyCertificate: true`.
+- `zertifikat_pruefen` exists in the entries of `abap` and `email`; the other
+  tools have no such switch and always verify (optionally against the CA file).
 - Addresses from an answer are checked before they are fetched: `@odata.nextLink`
   and every absolute address of Microsoft Graph are pinned to the Graph host
   (scheme, host, port); a foreign host is an error and is never fetched. The same

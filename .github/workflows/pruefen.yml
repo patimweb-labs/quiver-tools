@@ -1,3 +1,34 @@
+# Formatieren, Clippy, Tests — auf Linux, macOS und Windows nativ.
+#
+# Warum die Läufe so aussehen:
+#
+# **Nur prüfen, was sich ändert.** Reine Dokumentationsänderungen starten keine
+# Plattform-Matrix; der Job `umfang` liest die geänderten Dateien und
+# entscheidet. Bewusst **nicht** über `paths:` am Auslöser: dann fiele der Lauf
+# ganz aus, und ein Pflicht-Check am Branch-Schutz bliebe für immer „erwartet“
+# (heute gibt es keinen, die Prüfung ist trotzdem so gebaut, dass sie einen
+# nicht kaputt macht: es läuft ein Job, der grün endet).
+#
+# **Abbrechen statt doppelt.** Ein neuer Push auf denselben Pull Request macht
+# den alten Lauf wertlos — er bricht ab, statt ein zweites Mal in der
+# macOS-Warteschlange zu stehen (die dauert regelmäßig länger als der Lauf).
+# Auf `main` wird **nie** abgebrochen: dort zählt jeder Stand.
+#
+# **Einmal laden.** `Swatinem/rust-cache` legt den Schlüssel aus Job-Name,
+# System, Architektur und dem Hash der Rust-Umgebung (`Cargo.toml`,
+# `Cargo.lock`, `rust-toolchain.toml`) — ein Ref steckt nicht darin, Pull
+# Request und `main` teilen sich also denselben Eintrag. Gespeichert wird nur
+# auf `main`: sonst schreiben Pull Requests den Cache voll (10 GB je Repo) mit
+# Ständen, die nach dem Merge niemand mehr braucht.
+#
+# **Tests parallel.** `cargo nextest` startet die Testprogramme nebeneinander
+# statt eines nach dem anderen und meldet je Test; die Doctests, die es nicht
+# kennt, laufen danach mit `cargo test --doc`. Dieselben 1811 Testeinträge,
+# rund halb so lange (lokal gemessen, docs/ci-zeiten.md).
+#
+# **Rechte.** Oben leer; jeder Job nimmt sich Lesen. Der Umfang-Job liest die
+# geänderten Dateien, die Matrix kompiliert nur.
+
 name: Prüfen
 
 on:
@@ -5,18 +36,84 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  # Eine Gruppe je Pull Request (`pruefen-33`): ein neuer Push bricht den alten
+  # Lauf ab. Auf `main` bekommt jeder Lauf seine eigene Gruppe (die Lauf-Nummer)
+  # — dort soll nichts aufeinander warten und nichts verdrängt werden.
+  group: pruefen-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
 jobs:
+  umfang:
+    name: Umfang
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.u.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Ändert sich Code oder nur Doku?
+        id: u
+        env:
+          EREIGNIS: ${{ github.event_name }}
+          BASIS: ${{ github.event.pull_request.base.sha || github.event.before }}
+          KOPF: ${{ github.event.pull_request.head.sha || github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: verteilung/umfang.sh >> "$GITHUB_OUTPUT"
+
   rust:
+    name: rust (${{ matrix.os }})
+    needs: umfang
+    # Ohne Code-Änderung gibt es nichts zu bauen; dann ist der Lauf in
+    # Sekunden grün (`nur_doku` unten) statt nach der macOS-Warteschlange.
+    if: needs.umfang.outputs.code == 'ja'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           submodules: recursive
+
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --workspace --no-fail-fast
+
+      # `taiki-e/install-action` bringt das fertige Programm mit, statt es zu
+      # bauen; gepinnt auf den Commit von v2.90.12.
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a
+        with:
+          tool: nextest
+
+      - run: cargo nextest run --workspace
+      # `nextest` kennt keine Doctests; sie laufen einzeln, kosten aber nur
+      # Sekunden.
+      - name: Doctests
+        run: cargo test --doc --workspace
+
+  nur_doku:
+    name: Nur Doku
+    needs: umfang
+    if: needs.umfang.outputs.code == 'nein'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - run: echo "Nur Dokumentation oder Beiwerk geändert — keine Plattform-Matrix."

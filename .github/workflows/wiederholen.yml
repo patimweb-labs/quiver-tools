@@ -1,0 +1,56 @@
+# Einen roten Lauf wiederholen, wenn nur ein Läufer abgesprungen ist.
+#
+# Auf `macos-latest` kommt es vor, dass ein Job „cancelled“ meldet, ohne dass ein
+# einziger Schritt gelaufen wäre — der Läufer war nicht zu bekommen, im Code ist
+# nichts kaputt (in den letzten 60 Läufen sechsmal; siehe docs/ci-zeiten.md).
+# Der Lauf ist dann rot, obwohl weder Formatierung noch Clippy noch ein Test
+# etwas gemeldet haben, und auf `main` steht ein roter Stand, der keiner ist.
+#
+# Warum ein **eigener** Workflow und nicht ein Job am Ende des Laufs: die API
+# wiederholt nur **abgeschlossene** Läufe. Ein Job innerhalb des Laufs kann
+# seinen eigenen Lauf also nicht wiederholen — er würde warten, bis er selbst
+# fertig ist. `workflow_run` läuft nach dem Lauf, in einem eigenen.
+#
+# Wiederholt wird höchstens einmal (`run_attempt == 1`), und nur wenn
+# `verteilung/wiederholen.sh` bestätigt, dass kein Job wirklich gescheitert ist.
+# Ein abgebrochener Lauf (`concurrency` bei einem neuen Push, oder von Hand)
+# wird nicht angefasst.
+#
+# Dieser Workflow muss auf dem Standard-Zweig liegen, damit er greift:
+# `workflow_run` liest die Datei von dort.
+#
+# Rechte: oben leer. Der Job braucht `actions: write` — das ist genau das, was
+# ein Wiederholen verlangt; mehr nicht.
+
+name: Wiederholen
+
+on:
+  workflow_run:
+    workflows: ["Prüfen", "Release"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  wiederholen:
+    name: Abgesprungenen Läufer wiederholen
+    # `cancelled` ist kein Fehler, den man wiederholen dürfte, und ein zweiter
+    # Anlauf wird nicht noch einmal angestoßen.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prüfen, ob nur ein Läufer abgesprungen ist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          LAUF: ${{ github.event.workflow_run.id }}
+        run: verteilung/wiederholen.sh

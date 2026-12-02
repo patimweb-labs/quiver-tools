@@ -11,6 +11,14 @@ package. The Rust version is fixed in `rust-toolchain.toml` (1.100.0) — fmt an
 clippy change their verdict with the version, so bump it there and fix both in the
 same commit.
 
+CI runs the same three checks, but the tests through `cargo nextest` (the same
+1811 tests, in parallel, a report per test) and the doctests separately with
+`cargo test --doc --workspace`, because nextest does not know doctests. Locally
+either is fine. Why the runs are cut up the way they are — a job that decides
+whether code changed at all, cancelling superseded pull-request runs, caching
+only on `main`, reusing built archives across runs — is measured and written
+down in [ci-zeiten.md](ci-zeiten.md).
+
 `CARGO_TARGET_DIR` is honoured (some tasks build into another folder); `dist/` is
 in `.gitignore`.
 

@@ -18,6 +18,24 @@
 # **keine** weiteren Workflows aus. release-please erzeugt den Tag hier, also
 # muss dieser Lauf auch bauen und veröffentlichen.
 #
+# **Einmal bauen statt dreimal.** Der Stand, um den es geht, ist der Git-Baum:
+# der Merge-Commit eines Release-Pull-Requests hat denselben Baum wie dessen
+# Kopf. Deshalb heißt jedes Archiv-Artefakt `archiv-<baum>-<plattform>`, und
+# `uebernehmen` sucht vor dem Bauen nach Artefakten genau dieses Baums
+# (`verteilung/uebernehmen.sh`, samt Nachweis: der Kopf-Commit des erzeugenden
+# Laufs muss denselben Baum haben und aus diesem Repository stammen). Wird
+# alles gefunden, entfällt der Bau; fehlt etwas, baut **nur diese Plattform**
+# — wie bisher, und ohne dass der Lauf deswegen scheitert.
+#
+# Woher ein solcher Lauf kommt: „Run workflow“ auf demselben Stand (bauen, dann
+# Tag setzen), ein zweiter Anlauf eines gescheiterten Release-Laufs — und der
+# Release-Pull-Request selbst. Dessen Läufe hält GitHub allerdings zurück
+# (`action_required`, solange niemand sie freigibt), weil `GITHUB_TOKEN` den PR
+# angelegt hat; ein `push` auf den Release-Zweig löst ebenfalls nichts aus,
+# weil `GITHUB_TOKEN` keine Läufe startet. Wer die Archive vorab will, gibt den
+# Lauf am Release-PR einmal frei — dann baut er dort, und der Release-Lauf
+# übernimmt. Ohne Freigabe baut der Release-Lauf wie bisher selbst.
+#
 # Gebaut wird **nativ** auf dem jeweiligen Läufer, nicht über Kreuz: Rust unter
 # Emulation braucht eine Stunde statt Minuten. Was hier passiert, steht in
 # `verteilung/` und läuft lokal genauso:
@@ -81,9 +99,13 @@ on:
 
 # Zwei Läufe am selben Tag würden sich die Dateien am Release streitig machen.
 # Nicht abbrechen: ein halb hochgeladenes Release ist schlimmer als ein spätes.
+# Das gilt für alles, was veröffentlichen kann — Tag, Push auf main,
+# „Run workflow“. Ein **Pull Request** veröffentlicht nie; sein Lauf baut nur
+# und darf abgebrochen werden, wenn derselbe PR neu gepusht wird (sonst stehen
+# fünf Läufer für einen Stand in der Schlange, den niemand mehr braucht).
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
@@ -91,6 +113,10 @@ env:
   CARGO_TERM_COLOR: always
   # `aws-lc-sys` (TLS in reqwest/rustls) bräuchte unter Windows sonst NASM.
   AWS_LC_SYS_PREBUILT_NASM: "1"
+  # Dieselben Namen wie `strategy.matrix.include` in `pakete` — dort als `name`,
+  # hier zum Suchen der Artefakte (`uebernehmen`) und zum Abzählen der Archive
+  # vor der Veröffentlichung. Beides ändert sich nur zusammen.
+  PLATTFORMEN: "macos-aarch64 macos-x86_64 windows-x86_64 linux-x86_64 linux-aarch64"
 
 jobs:
   # Hält den Release-PR aktuell und legt beim Merge des Release-PR den Tag und
@@ -128,10 +154,19 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
       veroeffentlichen: ${{ steps.v.outputs.veroeffentlichen }}
+      baum: ${{ steps.b.outputs.baum }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      # Der Stand, der gebaut wird, ist der Git-Baum, nicht der Commit: zwei
+      # Commits mit demselben Baum tragen denselben Inhalt. Er steht im Namen
+      # jedes Archiv-Artefakts, damit ein späterer Lauf denselben Stand
+      # wiederfindet — auch über den Merge-Commit eines Release-PR hinweg.
+      - name: Git-Baum dieses Laufs
+        id: b
+        run: echo "baum=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
 
       - name: Prüfen, ob die Version schon veröffentlicht ist
         id: v
@@ -150,6 +185,60 @@ jobs:
           cat ziel.txt >> "$GITHUB_OUTPUT"
           cat ziel.txt
 
+  # Sucht für den Baum dieses Laufs fertige Archive eines früheren Laufs und
+  # übernimmt sie, statt sie noch einmal zu bauen. Wie gesucht und was geprüft
+  # wird, steht in `verteilung/uebernehmen.sh`.
+  #
+  # Der Job scheitert **nie** — und falls doch, ist es egal: `pakete` baut,
+  # solange `wiederverwenden` nicht ausdrücklich `ja` ist. Deshalb
+  # `continue-on-error` und `contents: read` (Baum eines fremden Kopf-Commits
+  # nachschlagen) plus `actions: read` (Artefakte fremder Läufe lesen); mehr
+  # braucht er nicht.
+  uebernehmen:
+    name: Fertige Archive übernehmen
+    needs: version
+    # Gebaut wird auf jedem Weg, der Archive liefern kann — also wird auch auf
+    # jedem dieser Wege gesucht: Tag von Hand, gemergter Release-PR, Pull
+    # Request und „Run workflow“.
+    if: "!cancelled() && needs.version.result == 'success' && (needs.version.outputs.veroeffentlichen == 'ja' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      uebernommen: ${{ steps.u.outputs.uebernommen }}
+      wiederverwenden: ${{ steps.u.outputs.wiederverwenden }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Archive suchen, prüfen, übernehmen
+        id: u
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          BAUM: ${{ needs.version.outputs.baum }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PLATTFORMEN: ${{ env.PLATTFORMEN }}
+          AUS: aus
+        # Kein `set -e` und kein `pipefail`: jeder Weg des Skripts endet mit
+        # einer Ausgabe, und ein Abbruch heißt nur »dann eben bauen«.
+        run: verteilung/uebernehmen.sh | tee -a "$GITHUB_OUTPUT"
+
+      # Die übernommenen Archive gehören in **diesen** Lauf, sonst findet sie
+      # `veroeffentlichen` nicht. `upload-artifact` ist nicht nötig, wenn
+      # nichts übernommen wurde.
+      - uses: actions/upload-artifact@v4
+        if: steps.u.outputs.uebernommen != ''
+        with:
+          name: uebernommen-${{ needs.version.outputs.baum }}
+          if-no-files-found: error
+          retention-days: 7
+          path: aus/**/*.tar.gz
+
   # Nativ auf dem jeweiligen Läufer gebaut, kein Cross-Compile.
   #
   # `fail-fast: false`: ein gescheitertes Linux ist kein Grund, macOS nicht
@@ -158,11 +247,16 @@ jobs:
   # 'success'` verlangt, wird dann nichts veröffentlicht.
   pakete:
     name: Archiv ${{ matrix.name }}
-    needs: version
+    needs: [version, uebernehmen]
     # Auf einem Push nach main ohne neues Release gibt es nichts zu bauen.
     # Gebaut wird auf jedem Weg, der Archive liefern kann: Tag von Hand,
     # gemergter Release-PR, Pull Request und „Run workflow“.
-    if: "!cancelled() && needs.version.result == 'success' && (needs.version.outputs.veroeffentlichen == 'ja' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')"
+    #
+    # Und nur, was noch fehlt: `wiederverwenden` ist `ja`, wenn `uebernehmen`
+    # alle fünf Archive eines früheren Laufs übernommen hat — dann entfällt die
+    # ganze Matrix (und mit ihr die Wartezeit auf fünf Läufer). Jeder andere
+    # Wert — auch ein gescheiterter `uebernehmen`-Job — heißt bauen.
+    if: "!cancelled() && needs.version.result == 'success' && needs.uebernehmen.outputs.wiederverwenden != 'ja' && (needs.version.outputs.veroeffentlichen == 'ja' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')"
     strategy:
       # Ein gescheitertes Linux ist kein Grund, macOS nicht zu bauen — so steht
       # in einem Lauf da, **welche** Plattformen brechen.
@@ -184,23 +278,45 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Was `uebernehmen` schon aus einem früheren Lauf geholt hat, wird hier
+      # nicht ein zweites Mal gebaut — sonst läge dasselbe Archiv zweimal vor,
+      # einmal übernommen und einmal frisch. Was fehlt, baut diese Plattform.
+      - name: Schon übernommen?
+        id: da
+        env:
+          UEBERNOMMEN: ${{ needs.uebernehmen.outputs.uebernommen }}
+        run: |
+          set -euo pipefail
+          case " $UEBERNOMMEN " in
+            *" ${{ matrix.name }} "*) echo "da=ja" >> "$GITHUB_OUTPUT" ;;
+            *) echo "da=nein" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Dieses Archiv ist schon da
+        if: steps.da.outputs.da == 'ja'
+        run: echo "Archiv ${{ matrix.name }} wurde aus einem früheren Lauf übernommen — kein Bau."
+
       - uses: actions/checkout@v4
+        if: steps.da.outputs.da == 'nein'
         with:
           persist-credentials: false
 
       - uses: Swatinem/rust-cache@v2
+        if: steps.da.outputs.da == 'nein'
 
       # `quiver-rea` braucht nur npm: `npm ci` liefert reas Baum, die
       # eingebettete Node-Laufzeit lädt `verteilung/rea-bauen.sh` selbst und
       # prüft sie gegen `rea/node.lock.json`. Node und npm sind auf jedem Läufer
       # vorinstalliert.
       - name: Node und npm
+        if: steps.da.outputs.da == 'nein'
         shell: bash
         run: |
           node --version
           npm --version
 
       - name: Bauen, strippen, paketieren
+        if: steps.da.outputs.da == 'nein'
         shell: bash
         env:
           ERWARTET: ${{ matrix.name }}
@@ -219,12 +335,16 @@ jobs:
       # Der Startbeweis: `--version`, `eintrag` und MCP über Pipes. Läuft auf
       # dem Archiv, nicht auf `target/` — geprüft wird, was ausgeliefert wird.
       - name: Programme prüfen
+        if: steps.da.outputs.da == 'nein'
         shell: bash
         run: verteilung/pruefen.sh dist/quiver-tools-*.tar.gz
 
       - uses: actions/upload-artifact@v4
+        if: steps.da.outputs.da == 'nein'
         with:
-          name: archiv-${{ matrix.name }}
+          # Der Baum im Namen ist der Nachweis für `uebernehmen`: nur ein Lauf
+          # auf demselben Stand findet dieses Archiv wieder.
+          name: archiv-${{ needs.version.outputs.baum }}-${{ matrix.name }}
           if-no-files-found: error
           retention-days: 7
           path: dist/*.tar.gz
@@ -232,19 +352,30 @@ jobs:
   # Der einzige Job mit Schreibrechten am Release: Prüfsummen und Release.
   veroeffentlichen:
     name: Prüfsummen und Release
-    needs: [version, pakete]
+    needs: [version, uebernehmen, pakete]
     # Nur mit Tag **und** mit allen gebauten Archiven. Bei einem Pull Request,
     # bei „Run workflow“ und bei einem Push nach main ohne neues Release setzt
     # `version` `veroeffentlichen=nein`; hier wird dann nichts angelegt und
     # nichts hochgeladen.
-    if: "!cancelled() && needs.version.result == 'success' && needs.pakete.result == 'success' && needs.version.outputs.veroeffentlichen == 'ja'"
+    #
+    # `pakete` darf fehlen, wenn `uebernehmen` alle fünf Archive eines früheren
+    # Laufs übernommen hat. Fehlt `pakete` aus einem anderen Grund, greift die
+    # Bedingung nicht — und `Archive einsammeln` meldet, dass nichts da ist.
+    if: >-
+      !cancelled() && needs.version.result == 'success' &&
+      needs.version.outputs.veroeffentlichen == 'ja' &&
+      (needs.pakete.result == 'success' ||
+       (needs.pakete.result == 'skipped' && needs.uebernehmen.outputs.wiederverwenden == 'ja'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      # `archiv-*` sind in diesem Lauf gebaut, `uebernommen-*` stammen aus einem
+      # früheren Lauf auf demselben Baum. Beide tragen dieselben Dateinamen —
+      # die Archive selbst bleiben also, wie sie sind.
       - uses: actions/download-artifact@v4
         with:
-          pattern: archiv-*
+          pattern: "*"
           path: aus
 
       - name: Archive einsammeln
@@ -267,15 +398,17 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I - <<'PY'
-          import glob, json, re, tarfile
+          import glob, json, os, re, tarfile
           programme = []
           version = None
+          gefunden = set()
           for archiv in sorted(glob.glob("quiver-tools-*.tar.gz")):
               with tarfile.open(archiv) as tar:
                   liste = json.load(tar.extractfile("LISTE.json"))
               version = version or liste["version"]
               if liste["version"] != version:
                   raise SystemExit(f"{archiv}: Version {liste['version']} statt {version}")
+              gefunden.add(f"{liste['system']}-{liste['arch']}")
               for p in liste["programme"]:
                   if not re.fullmatch(r"[0-9a-f]{64}", p["sha256"]):
                       raise SystemExit(f"{archiv}: Prüfsumme von {p['name']} ungültig")
@@ -286,10 +419,18 @@ jobs:
                   })
           if len(programme) == 0:
               raise SystemExit("keine Programme in den Archiven")
+          # Jede Plattform aus `PLATTFORMEN` genau einmal — sonst ginge ein
+          # Archiv still verloren, das jemand später hinzufügt.
+          erwartet = set(os.environ["PLATTFORMEN"].split())
+          if gefunden != erwartet:
+              raise SystemExit(
+                  f"Archive fehlen für {sorted(erwartet - gefunden)}, "
+                  f"unerwartet {sorted(gefunden - erwartet)}"
+              )
           programme.sort(key=lambda p: (p["system"], p["arch"], p["name"]))
           with open("PROGRAMME.json", "w") as datei:
               json.dump({"version": version, "programme": programme}, datei, indent=1)
-          print(f"{len(programme)} Programme in PROGRAMME.json")
+          print(f"{len(programme)} Programme in PROGRAMME.json aus {len(gefunden)} Archiven")
           PY
 
       - name: Prüfsummen

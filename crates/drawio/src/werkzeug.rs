@@ -173,4 +173,37 @@ mod tests {
         assert_eq!(ordner(&profil(&[])), "");
         assert_eq!(ordner(&profil(&[("folder", "/tmp/x")])), "/tmp/x");
     }
+
+    /// Die erste Zeile von `testen` ist die Zusammenfassung für das
+    /// quiver-Fenster; die Zahl der Dateien steht darin.
+    #[test]
+    fn testen_meldet_ordnung_und_dateien_in_der_ersten_zeile() {
+        let ordner = tempfile::tempdir().unwrap();
+        for name in ["a.drawio", "b.drawio"] {
+            std::fs::write(ordner.path().join(name), b"<mxfile/>").unwrap();
+        }
+        let laufzeit = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let text = laufzeit
+            .block_on(Drawio.testen(&profil(&[("folder", &ordner.path().display().to_string())])))
+            .expect("testen");
+        let erste = text.lines().next().unwrap_or_default();
+        assert!(erste.starts_with("OK · Arbeitsordner "), "{text}");
+        assert!(erste.contains("2 .drawio-Datei(en)"), "{text}");
+        assert!(erste.ends_with(" ms"), "{text}");
+        assert!(text.contains("Schreiben ist an"), "{text}");
+    }
+
+    /// Ohne Arbeitsordner sagt `testen`, was fehlt.
+    #[test]
+    fn ohne_ordner_sagt_testen_was_fehlt() {
+        let laufzeit = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let fehler = laufzeit.block_on(Drawio.testen(&profil(&[]))).unwrap_err();
+        assert!(fehler.to_string().contains("quiver-Fenster"), "{fehler}");
+    }
 }

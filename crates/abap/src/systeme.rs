@@ -56,6 +56,13 @@ pub struct System {
     pub schreiben: bool,
     /// Eigenes CA-Zertifikat (Pfad einer PEM-Datei), falls eingetragen.
     pub ca_zertifikat: Option<String>,
+    /// Warum dieses System **nicht** benutzt werden kann (Grund und Abhilfe),
+    /// sonst `None`.
+    ///
+    /// Ein solches System bleibt in der Liste (`abap_status` zeigt es mit dem
+    /// Grund), aber keine Anfrage geht hinaus: der Schutz vor unerlaubtem
+    /// `http://` gilt unverändert.
+    pub hindernis: Option<String>,
 }
 
 impl std::fmt::Debug for System {
@@ -71,6 +78,7 @@ impl std::fmt::Debug for System {
             .field("zertifikat_warnung", &self.zertifikat_warnung.is_some())
             .field("schreiben", &self.schreiben)
             .field("ca_zertifikat", &self.ca_zertifikat.is_some())
+            .field("hindernis", &self.hindernis.is_some())
             .finish()
     }
 }
@@ -101,17 +109,19 @@ impl System {
         let url = url.trim_end_matches('/').to_string();
         // Eine Regel für alle Tools (kern::net): https immer, http nur auf dem
         // Loopback oder mit eingeschaltetem Feld „Unverschlüsselt erlauben“.
-        if quiver_tools_kern::net::adresse_erlaubt(
+        //
+        // Fehlt die Freigabe, ist **dieses** System gesperrt – es bleibt aber in
+        // der Liste, damit `abap_status` es mit Grund und Abhilfe zeigt. Eine
+        // unbrauchbare Adresse (kein http/https, Benutzerteil, Abfrage) ist
+        // dagegen ein Fehler des Eintrags.
+        let hindernis = match quiver_tools_kern::net::adresse_erlaubt(
             &url,
             quiver_tools_kern::schalter_aus(zugang.wert(UNVERSCHLUESSELT)),
-        )
-        .is_err()
-        {
-            return Err(SystemFehler::Url {
-                name: name.clone(),
-                url,
-            });
-        }
+        ) {
+            Ok(_) => None,
+            // Der Text des Kerns nennt Grund und das Feld, das weiterhilft.
+            Err(fehler) => Some(fehler.to_string()),
+        };
 
         let sprache = zugang
             .wert(SPRACHE)
@@ -140,12 +150,23 @@ impl System {
             zertifikat_warnung,
             schreiben: schalter_aus(zugang.wert(SCHREIBEN)),
             ca_zertifikat: zugang.wert(CA_ZERTIFIKAT).map(str::to_string),
+            hindernis,
         })
     }
 
     /// `Schreiben` – ob die schreibenden Werkzeuge auf diesem System dürfen.
     pub fn schreiben_erlaubt(&self) -> bool {
         self.schreiben
+    }
+
+    /// Warum dieses System nicht benutzt werden kann – mit der Abhilfe.
+    pub fn hindernis(&self) -> Option<&str> {
+        self.hindernis.as_deref()
+    }
+
+    /// Lässt sich dieses System überhaupt ansprechen?
+    pub fn nutzbar(&self) -> bool {
+        self.hindernis.is_none()
     }
 
     /// `name · benutzer@host:port · Mandant 100 · DE · Schreiben aus` – ohne Passwort.
@@ -312,12 +333,6 @@ pub enum SystemFehler {
         "Bei dem System „{name}“ fehlt das Feld „{feld}“ – bitte im quiver-Fenster eintragen."
     )]
     Feld { name: String, feld: &'static str },
-    #[error(
-        "Bei dem System „{name}“ ist die Adresse „{url}“ nicht erlaubt: sie muss mit \
-         https:// beginnen. Für eine Adresse mit http:// bitte das Feld „Unverschlüsselt \
-         erlauben“ einschalten (Benutzer und Passwort gehen dann offen über das Netz)."
-    )]
-    Url { name: String, url: String },
 }
 
 /// Warum die Liste nicht gelesen werden konnte.
@@ -532,25 +547,73 @@ mod tests {
                 feld: URL
             })
         );
-        assert_eq!(
-            System::aus_zugang(&zugang(
+        // Eine unbrauchbare Adresse sperrt **dieses** System, wirft es aber
+        // nicht aus der Liste: `abap_status` zeigt es mit Grund und Abhilfe.
+        let gesperrt = |adresse: &str| {
+            let system = System::aus_zugang(&zugang(
                 "dev",
                 &[
                     ("benutzer", "u"),
-                    ("url", "sap.example.test"),
+                    ("url", adresse),
                     ("mandant", "100"),
                     ("passwort", "p"),
-                ]
-            )),
-            Err(SystemFehler::Url {
-                name: "dev".into(),
-                url: "sap.example.test".into()
-            })
-        );
+                ],
+            ))
+            .unwrap();
+            assert!(!system.nutzbar(), "{adresse}");
+            system.hindernis().expect("kein Grund").to_string()
+        };
+        // http ohne Freigabe: der Text nennt das Feld, das weiterhilft.
+        let grund = gesperrt("http://10.0.0.5:8000");
+        assert!(grund.contains("10.0.0.5"), "{grund}");
+        assert!(grund.contains("Unverschlüsselt erlauben"), "{grund}");
+        // Eine Adresse ohne Schema bleibt ein Grund, kein stiller Ausfall.
+        let grund = gesperrt("sap.example.test");
+        assert!(grund.contains("sap.example.test"), "{grund}");
+        assert!(grund.contains("keine gültige URL"), "{grund}");
         assert_eq!(
             System::aus_zugang(&zugang("  ", &[("benutzer", "u"), ("url", "https://x")])),
             Err(SystemFehler::Name)
         );
+    }
+
+    #[test]
+    fn ein_system_ohne_freigabe_fuer_http_bleibt_in_der_liste() {
+        let ohne = Sammlung::aus_zugaengen(vec![
+            vollstaendig("dev-100"),
+            zugang(
+                "alt-100",
+                &[
+                    ("benutzer", "DEVELOPER"),
+                    ("url", "http://10.0.0.5:8000"),
+                    ("mandant", "100"),
+                    ("passwort", "geheim-4713"),
+                ],
+            ),
+        ])
+        .unwrap();
+        // Beide sind da, das eine ist gesperrt.
+        assert_eq!(ohne.namen(), vec!["dev-100", "alt-100"]);
+        assert!(ohne.waehlen(Some("dev-100")).unwrap().nutzbar());
+        let gesperrt = ohne.waehlen(Some("alt-100")).unwrap();
+        assert!(!gesperrt.nutzbar());
+        let grund = gesperrt.hindernis().unwrap();
+        assert!(grund.contains("https://"), "{grund}");
+        assert!(grund.contains("Unverschlüsselt erlauben"), "{grund}");
+
+        // Mit eingeschaltetem Feld ist dieselbe Adresse erlaubt.
+        let mit = Sammlung::aus_zugaengen(vec![zugang(
+            "alt-100",
+            &[
+                ("benutzer", "DEVELOPER"),
+                ("url", "http://10.0.0.5:8000"),
+                ("mandant", "100"),
+                ("passwort", "geheim-4713"),
+                (UNVERSCHLUESSELT, "an"),
+            ],
+        )])
+        .unwrap();
+        assert!(mit.waehlen(None).unwrap().nutzbar());
     }
 
     #[test]

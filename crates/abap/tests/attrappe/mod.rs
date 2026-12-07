@@ -51,12 +51,19 @@ pub struct Aufruf {
     pub csrf: Option<String>,
     /// Der `X-sap-adt-sessiontype`-Kopf (`stateful` nur bei Teil 2).
     pub sessiontype: Option<String>,
+    /// Der `Accept`-Kopf.
+    pub accept: Option<String>,
 }
 
 impl Aufruf {
     /// Der Wert eines Abfrageparameters.
     pub fn feld(&self, name: &str) -> Option<&str> {
         self.abfrage.get(name).map(String::as_str)
+    }
+
+    /// Der `Accept`-Kopf dieses Aufrufs, klein.
+    pub fn annahme(&self) -> Option<String> {
+        self.accept.as_deref().map(str::to_lowercase)
     }
 
     /// War der Aufruf Teil einer stateful Sitzung?
@@ -273,6 +280,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     let cookie = kopf_zeile(&kopf, "cookie");
     let csrf = kopf_zeile(&kopf, "x-csrf-token");
     let sessiontype = kopf_zeile(&kopf, "x-sap-adt-sessiontype");
+    let accept = kopf_zeile(&kopf, "accept");
     let stateful = sessiontype.as_deref() == Some("stateful");
 
     zustand.aufzeichnung.merken(Aufruf {
@@ -284,6 +292,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         cookie: cookie.clone(),
         csrf: csrf.clone(),
         sessiontype: sessiontype.clone(),
+        accept: accept.clone(),
     });
 
     // 1) Anmeldung: ohne richtige Basic-Auth gibt es nichts.
@@ -438,11 +447,20 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "application/xml".to_string())],
             KNOTEN,
         ),
-        "/sap/bc/adt/datapreview/ddic" | "/sap/bc/adt/datapreview/freestyle" => mit_kopfzeilen(
-            StatusCode::OK,
-            vec![("content-type", "application/xml".to_string())],
-            TABELLE,
-        ),
+        "/sap/bc/adt/datapreview/ddic" | "/sap/bc/adt/datapreview/freestyle" => {
+            // `E070` ist die Attrappe-Antwort mit einer Zeile mehr, als `rowNumber`
+            // verlangt – so antworten echte Systeme manchmal.
+            let rumpf = if abfrage.get("ddicEntityName").map(String::as_str) == Some("E070") {
+                TABELLE_EINE_MEHR
+            } else {
+                TABELLE
+            };
+            mit_kopfzeilen(
+                StatusCode::OK,
+                vec![("content-type", "application/xml".to_string())],
+                rumpf,
+            )
+        }
         "/sap/bc/adt/checkruns" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
@@ -467,6 +485,30 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
             DUMPS,
+        ),
+        "/sap/bc/adt/runtime/dump/20260101-120000-1" => {
+            // `text/plain` lehnt ADT für die Kopfdaten ab.
+            if abfrage_annahme(&kopf) == Some("text/plain".to_string()) {
+                return antwort(
+                    StatusCode::NOT_ACCEPTABLE,
+                    "Kein text/plain für diesen Pfad.",
+                );
+            }
+            mit_kopfzeilen(
+                StatusCode::OK,
+                vec![("content-type", "application/xml".to_string())],
+                DUMP_KOPF,
+            )
+        }
+        "/sap/bc/adt/runtime/dump/20260101-120000-1/summary" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/html; charset=utf-8".to_string())],
+            DUMP_SUMMARY,
+        ),
+        "/sap/bc/adt/runtime/dump/20260101-120000-1/formatted" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            DUMP_FORMATTED,
         ),
         "/sap/bc/adt/runtime/traces/abaptraces" => mit_kopfzeilen(
             StatusCode::OK,
@@ -506,6 +548,11 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             &format!("Kein ADT-Endpunkt für {sonst}."),
         ),
     }
+}
+
+/// Der `Accept`-Kopf eines Aufrufs, klein.
+fn abfrage_annahme(kopf: &HeaderMap) -> Option<String> {
+    kopf_zeile(kopf, "accept").map(|wert| wert.to_lowercase())
 }
 
 /// Die Sitzungskennung aus dem Keks der Attrappe.
@@ -809,10 +856,15 @@ const VERWENDUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <usageReferences:usageReferenceResult xmlns:usageReferences="http://www.sap.com/adt/ris/usageReferences"
   xmlns:adtcore="http://www.sap.com/adt/core">
   <usageReferences:referencedObjects>
+    <usageReferences:referencedObject uri="/sap/bc/adt/oo/classes/zcl_demo/includes/implementations#start=3,5">
+      <usageReferences:adtObject adtcore:name="ZCL_DEMO" adtcore:type="CLAS/OC"
+        adtcore:description="Demo-Klasse"/>
+    </usageReferences:referencedObject>
     <usageReferences:referencedObject uri="/sap/bc/adt/programs/programs/zreport/source/main#start=10,4">
       <usageReferences:adtObject adtcore:name="ZREPORT" adtcore:type="PROG/P"
         adtcore:description="Demo-Report"/>
     </usageReferences:referencedObject>
+    <usageReferences:referencedObject uri="/sap/bc/adt/ddic/tables/ztable"/>
   </usageReferences:referencedObjects>
 </usageReferences:usageReferenceResult>"#;
 
@@ -830,21 +882,70 @@ const OBJEKTARTEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </nameditem:namedItem>
 </nameditem:namedItemList>"#;
 
+/// So antwortet ein echtes System (gekürzt): ein leerer Platzhalterknoten, dann
+/// die Objekte, und die Liste `OBJECT_TYPES` **anders sortiert** als die Knoten.
+/// Wer Beschreibungen nach Position zuordnet, schiebt sie um eine Zeile.
 const KNOTEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <asx:abap xmlns:asx="http://www.sap.com/abapxml" version="1.0">
   <asx:values>
     <DATA>
       <TREE_CONTENT>
         <SEU_ADT_REPOSITORY_OBJ_NODE>
+          <OBJECT_TYPE>DEVC/K</OBJECT_TYPE>
+          <OBJECT_NAME/>
+          <OBJECT_URI/>
+          <DESCRIPTION/>
+        </SEU_ADT_REPOSITORY_OBJ_NODE>
+        <SEU_ADT_REPOSITORY_OBJ_NODE>
           <OBJECT_TYPE>CLAS/OC</OBJECT_TYPE>
           <OBJECT_NAME>ZCL_DEMO</OBJECT_NAME>
           <OBJECT_URI>/sap/bc/adt/oo/classes/zcl_demo</OBJECT_URI>
           <DESCRIPTION>Demo-Klasse</DESCRIPTION>
         </SEU_ADT_REPOSITORY_OBJ_NODE>
+        <SEU_ADT_REPOSITORY_OBJ_NODE>
+          <OBJECT_TYPE>PROG/P</OBJECT_TYPE>
+          <OBJECT_NAME>ZREPORT</OBJECT_NAME>
+          <OBJECT_URI>/sap/bc/adt/programs/programs/zreport</OBJECT_URI>
+          <DESCRIPTION/>
+        </SEU_ADT_REPOSITORY_OBJ_NODE>
       </TREE_CONTENT>
+      <CATEGORIES>
+        <SEU_ADT_OBJECT_CATEGORY_INFO>
+          <CATEGORY>packages</CATEGORY>
+          <CATEGORY_LABEL>Package</CATEGORY_LABEL>
+        </SEU_ADT_OBJECT_CATEGORY_INFO>
+      </CATEGORIES>
+      <OBJECT_TYPES>
+        <SEU_ADT_OBJECT_TYPE_INFO>
+          <OBJECT_TYPE>PROG/P</OBJECT_TYPE>
+          <CATEGORY_TAG>abap_programs</CATEGORY_TAG>
+          <OBJECT_TYPE_LABEL>Programme</OBJECT_TYPE_LABEL>
+          <NODE_ID>000002</NODE_ID>
+        </SEU_ADT_OBJECT_TYPE_INFO>
+        <SEU_ADT_OBJECT_TYPE_INFO>
+          <OBJECT_TYPE>CLAS/OC</OBJECT_TYPE>
+          <CATEGORY_TAG>classes</CATEGORY_TAG>
+          <OBJECT_TYPE_LABEL>Klassen</OBJECT_TYPE_LABEL>
+          <NODE_ID>000003</NODE_ID>
+        </SEU_ADT_OBJECT_TYPE_INFO>
+      </OBJECT_TYPES>
     </DATA>
   </asx:values>
 </asx:abap>"#;
+
+/// Eine Tabelle mit einer Zeile mehr, als `rowNumber` verlangt.
+const TABELLE_EINE_MEHR: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="TRKORR" dataPreview:type="C"/>
+    <dataPreview:dataSet>
+      <dataPreview:data>DEVK900123</dataPreview:data>
+      <dataPreview:data>DEVK900124</dataPreview:data>
+      <dataPreview:data>DEVK900125</dataPreview:data>
+      <dataPreview:data>DEVK900126</dataPreview:data>
+    </dataPreview:dataSet>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
 
 const TABELLE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
@@ -917,16 +1018,60 @@ const ATC_LISTE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </objects>
 </worklist>"#;
 
+/// Der Dump-Feed, wie ein echtes System ihn liefert: Kennung als Pfad, Kopf im
+/// Eintrag, der volle Text als HTML im Auszug, dazu der Zeiger zum Weiterblättern.
 const DUMPS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>/sap/bc/adt/runtime/dumps</id>
   <title>Dumps</title>
   <entry>
-    <id>20260101-120000-1</id>
+    <id>https://sap.example.test/sap/bc/adt/vit/runtime/dumps/20260101-120000-1</id>
+    <title>Runtime Error: PERFORM_NOT_FOUND 01.01.2026</title>
+    <updated>2026-01-01T12:00:00Z</updated>
     <author><name>DEVELOPER</name></author>
-    <summary type="text">MESSAGE_TYPE_UNKNOWN</summary>
+    <category term="PERFORM_NOT_FOUND" label="ABAP runtime error"/>
+    <category term="ZREPORT" label="Terminated ABAP program"/>
+    <link href="?from=20260101120000" rel="next"/>
+    <summary type="html">&lt;table&gt;&lt;tr&gt;&lt;td&gt;Kategorie&lt;/td&gt;
+      &lt;td&gt;ABAP programming error&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr&gt;&lt;td&gt;Laufzeitfehler&lt;/td&gt;&lt;td&gt;PERFORM_NOT_FOUND&lt;/td&gt;&lt;/tr&gt;
+      &lt;tr&gt;&lt;td&gt;Ausnahme&lt;/td&gt;&lt;td&gt;CX_SY_DYN_CALL_ILLEGAL_FORM&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</summary>
   </entry>
 </feed>"#;
+
+/// Die Kopfdaten eines einzelnen Dumps: echte Systeme legen sie als Attribute
+/// an das Wurzelelement.
+const DUMP_KOPF: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dump:dump xmlns:dump="http://www.sap.com/adt/runtime/dump"
+  title="Runtime Error: PERFORM_NOT_FOUND 01.01.2026"
+  error="PERFORM_NOT_FOUND"
+  exception="CX_SY_DYN_CALL_ILLEGAL_FORM"
+  author="DEVELOPER"
+  terminatedProgram="ZREPORT"
+  serverInstance="s4hana_XXX_00"
+  datetime="2026-01-01T12:00:41Z">
+  <dump:link relation="contents" uri="/sap/bc/adt/runtime/dump/20260101-120000-1/formatted"
+    contentType="text/plain"/>
+</dump:dump>"#;
+
+/// Die Zusammenfassung als HTML-Ausschnitt (wie `…/summary`).
+const DUMP_SUMMARY: &str = r#"<html><body><h2>Kurzbeschreibung</h2>
+<table>
+  <tr><td>Laufzeitfehler</td><td>PERFORM_NOT_FOUND</td></tr>
+  <tr><td>Ausnahme</td><td>CX_SY_DYN_CALL_ILLEGAL_FORM</td></tr>
+  <tr><td>Programm</td><td>ZREPORT</td></tr>
+</table>
+<p>Der Baustein wird im Programm nicht gefunden.</p></body></html>"#;
+
+/// Der Volltext – wie echte Systeme ihn liefern: als Kasten mit `|`.
+const DUMP_FORMATTED: &str =
+    "----------------------------------------------------------------------------------
+|Short Text                                                                       |
+|Der Baustein wird im Programm nicht gefunden.                                    |
+----------------------------------------------------------------------------------
+|What happened?                                                                   |
+|  Error in line 12                                                               |
+----------------------------------------------------------------------------------";
 
 const TRACES: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
@@ -961,6 +1106,8 @@ const STATEMENTS: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </statement>
 </statements>"#;
 
+/// wie sie ein echtes System liefert: Manche Systeme stellen die Aufträge direkt
+/// unter das Ziel, andere schieben eine Ebene `tm:project` dazwischen.
 const TRANSPORTE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <tm:root xmlns:tm="http://www.sap.com/adt/cts/transportmanager">
   <tm:workbench>
@@ -969,6 +1116,18 @@ const TRANSPORTE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
         <tm:request tm:number="DEVK900123" tm:status="D" tm:desc="Demo-Auftrag" tm:owner="DEVELOPER"/>
       </tm:modifiable>
       <tm:released/>
+    </tm:target>
+    <tm:target tm:name="A4H" tm:desc="Projekte">
+      <tm:project tm:projectId="_____" tm:name="ZPROJ01">
+        <tm:modifiable>
+          <tm:request tm:number="DEVK900124" tm:status="D" tm:desc="Auftrag im Projekt"
+            tm:owner="DEVELOPER"/>
+        </tm:modifiable>
+        <tm:released>
+          <tm:request tm:number="DEVK900125" tm:status="R" tm:desc="Schon freigegeben"
+            tm:owner="DEVELOPER"/>
+        </tm:released>
+      </tm:project>
     </tm:target>
   </tm:workbench>
   <tm:customizing/>

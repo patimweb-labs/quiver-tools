@@ -9,25 +9,45 @@
 use quiver_tools_kern::kuerzen;
 
 use crate::adt::daten::{
-    Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, Dump, Hotspot,
-    Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement, Transport, Transportdetail, Treffer,
-    Verwendung,
+    Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, DumpKopf, DumpSeite,
+    Hotspot, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement, Transport, Transportdetail,
+    Treffer, Verwendung,
 };
 use crate::systeme::System;
 use crate::werkzeug::TITEL;
 
-/// Eine Liste von Systemen (ohne Passwort).
+/// So viele Zeichen eines Dump-Textes stehen in der Liste.
+pub const DUMP_AUSZUG: usize = 300;
+
+/// Der Kopf der Systemliste: wie viele Systeme es gibt und wie viele gesperrt
+/// sind. Ein gesperrtes System fällt nicht aus der Liste.
 pub fn status(systeme: &[System]) -> String {
     if systeme.is_empty() {
         return "Kein SAP-System eingerichtet.".to_string();
     }
     let zeilen: Vec<String> = systeme.iter().map(zeile_mit_warnung).collect();
-    format!("{} SAP-System(e):\n{}", systeme.len(), zeilen.join("\n"))
+    let gesperrt = systeme.iter().filter(|system| !system.nutzbar()).count();
+    let mut text = format!("{} SAP-System(e):\n{}", systeme.len(), zeilen.join("\n"));
+    if gesperrt > 0 {
+        text.push_str(&format!(
+            "\n\n{gesperrt} von {} System(en) gesperrt – die anderen sind nutzbar.",
+            systeme.len()
+        ));
+    }
+    text
 }
 
 /// Eine Statuszeile – mit dem Warntext darunter, wenn die Prüfung aus ist.
 fn zeile_mit_warnung(system: &System) -> String {
     let mut zeile = format!("- {}", system.beschreibung());
+    if let Some(hindernis) = system.hindernis() {
+        zeile.push_str(&format!(
+            "\n  Gesperrt: {hindernis}\n  So beheben: im quiver-Fenster unter Tools → {TITEL} → \
+             Systeme → {} die Adresse auf https:// umstellen oder dort ‚Unverschlüsselt \
+             erlauben‘ einschalten.",
+            system.name
+        ));
+    }
     if let Some(warnung) = system.zertifikat_warnung() {
         zeile.push_str(&format!("\n  Achtung: {warnung}"));
     }
@@ -134,33 +154,43 @@ pub fn quelltext(name: &str, url: &str, quelle: &str, max_zeichen: usize) -> Str
 }
 
 /// Eine Wo-eingesetzt-Liste.
-pub fn verwendungen(verwendungen: &[Verwendung]) -> String {
-    if verwendungen.is_empty() {
-        return "Keine Verwendung gefunden.".to_string();
+///
+/// `versteckt` sind die eigenen Bestandteile, die ausgelassen wurden (Methoden,
+/// Sections, Includes des gesuchten Objekts).
+pub fn verwendungen(verwendungen: &[Verwendung], versteckt: usize) -> String {
+    let mut text = if verwendungen.is_empty() {
+        "Keine Verwendung gefunden.".to_string()
+    } else {
+        let zeilen: Vec<String> = verwendungen
+            .iter()
+            .map(|verwendung| {
+                // Ohne Typ keine Klammer: ein `?` sagt nichts.
+                let typ = if verwendung.typ.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", verwendung.typ)
+                };
+                let beschreibung = if verwendung.beschreibung.is_empty() {
+                    String::new()
+                } else {
+                    format!(" – {}", verwendung.beschreibung)
+                };
+                format!("- {}{typ}{beschreibung}", verwendung.name)
+            })
+            .collect();
+        format!(
+            "{} Verwendung(en):\n{}",
+            verwendungen.len(),
+            zeilen.join("\n")
+        )
+    };
+    if versteckt > 0 {
+        text.push_str(&format!(
+            "\n\n{versteckt} eigene(r) Bestandteil(e) des Objekts ausgelassen – mit \
+             `include_self: true` erscheinen sie."
+        ));
     }
-    let zeilen: Vec<String> = verwendungen
-        .iter()
-        .map(|verwendung| {
-            let typ = if verwendung.typ.is_empty() {
-                "?".to_string()
-            } else {
-                verwendung.typ.clone()
-            };
-            if verwendung.beschreibung.is_empty() {
-                format!("- {} ({typ})", verwendung.name)
-            } else {
-                format!(
-                    "- {} ({typ}) – {}",
-                    verwendung.name, verwendung.beschreibung
-                )
-            }
-        })
-        .collect();
-    format!(
-        "{} Verwendung(en):\n{}",
-        verwendungen.len(),
-        zeilen.join("\n")
-    )
+    text
 }
 
 /// Die durchsuchbaren Objektarten.
@@ -339,27 +369,146 @@ pub fn atc(befunde: &[crate::adt::daten::AtcBefund]) -> String {
     format!("{} ATC-Befund(e):\n{}", befunde.len(), zeilen.join("\n"))
 }
 
-/// Die Kurzspeicherauszüge.
-pub fn dumps(dumps: &[Dump]) -> String {
-    if dumps.is_empty() {
+/// Die Kurzspeicherauszüge – nur die Kopfdaten und ein Auszug des Textes.
+pub fn dumps(seite: &DumpSeite) -> String {
+    if seite.dumps.is_empty() {
         return "Kein Kurzspeicherauszug vorhanden.".to_string();
     }
-    let zeilen: Vec<String> = dumps
-        .iter()
-        .map(|dump| {
-            let id = if dump.id.is_empty() {
-                String::new()
-            } else {
-                format!(" [{}]", dump.id)
+    let mut zeilen = Vec::new();
+    for dump in &seite.dumps {
+        let zeit = if dump.zeitpunkt.is_empty() {
+            "Zeit unbekannt".to_string()
+        } else {
+            dump.zeitpunkt.clone()
+        };
+        let fehler = if dump.laufzeitfehler.is_empty() {
+            dump.titel.clone()
+        } else {
+            dump.laufzeitfehler.clone()
+        };
+        let kategorie = if dump.kategorie.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", dump.kategorie)
+        };
+        let id = if dump.id.is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", dump.id)
+        };
+        zeilen.push(format!("- {zeit}{id}: {fehler}{kategorie}"));
+
+        // Die übrigen Kopfdaten in einer Zeile, nur was da ist.
+        let mut kopf = Vec::new();
+        if !dump.benutzer.is_empty() {
+            kopf.push(format!("Benutzer={}", dump.benutzer));
+        }
+        if !dump.programm.is_empty() {
+            kopf.push(format!("Programm={}", dump.programm));
+        }
+        if !dump.exception.is_empty() {
+            kopf.push(format!("Exception={}", dump.exception));
+        }
+        if !kopf.is_empty() {
+            zeilen.push(format!("  {}", kopf.join(" · ")));
+        }
+        if !dump.text.is_empty() {
+            // Der Auszug steht in **einer** Zeile; Zeilenumbrüche im HTML
+            // würden die Liste auseinanderreißen.
+            let einzeilig = dump
+                .text
+                .lines()
+                .map(str::trim)
+                .filter(|zeile| !zeile.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let (text, weggelassen) = kuerzen(&einzeilig, DUMP_AUSZUG);
+            let rest = match weggelassen {
+                Some(anzahl) => format!(" … ({anzahl} Zeichen mehr)"),
+                None => String::new(),
             };
-            format!("- {}{id}: {}", dump.art, dump.text)
-        })
-        .collect();
-    format!(
+            zeilen.push(format!("  Text: {text}{rest}"));
+        }
+    }
+
+    let mut text = format!(
         "{} Kurzspeicherauszug/-auszüge:\n{}",
-        dumps.len(),
+        seite.dumps.len(),
         zeilen.join("\n")
-    )
+    );
+    if let Some(weiter) = seite.weiter.as_deref() {
+        text.push_str(&format!(
+            "\n\nWeiterblättern: `from={weiter}` mitgeben – die nächste Seite beginnt bei diesem \
+             Zeitpunkt."
+        ));
+    }
+    text
+}
+
+/// Die Kopfdaten eines einzelnen Dumps.
+pub fn dump_kopf(kopf: &DumpKopf) -> String {
+    let mut zeilen = vec![format!("Dump: {}", kopf.id)];
+    let feld = |name: &str, wert: &str| -> Option<String> {
+        if wert.is_empty() {
+            None
+        } else {
+            Some(format!("  {name}: {wert}"))
+        }
+    };
+    for (name, wert) in [
+        ("Zeit", kopf.zeitpunkt.as_str()),
+        ("Laufzeitfehler", kopf.laufzeitfehler.as_str()),
+        ("Exception", kopf.exception.as_str()),
+        ("Programm", kopf.programm.as_str()),
+        ("Benutzer", kopf.benutzer.as_str()),
+        ("Instanz", kopf.instanz.as_str()),
+        ("Titel", kopf.titel.as_str()),
+    ] {
+        if let Some(zeile) = feld(name, wert) {
+            zeilen.push(zeile);
+        }
+    }
+    zeilen.join("\n")
+}
+
+/// Der Text eines Teils (`summary`, `formatted`) – gekürzt und mit Hinweis.
+pub fn dump_teil(id: &str, teil: &str, text: &str, max_zeichen: usize) -> String {
+    let inhalt = text.trim();
+    if inhalt.is_empty() {
+        return format!("Dump {id} hat für „{teil}“ keinen Text geliefert.");
+    }
+    let (gekuerzt, weggelassen) = kuerzen(inhalt, max_zeichen);
+    let mut ergebnis = format!("Dump {id} – {teil}:\n{gekuerzt}");
+    if let Some(anzahl) = weggelassen {
+        ergebnis.push_str(&format!(
+            "\n\n… {anzahl} Zeichen weggelassen (max_chars={max_zeichen})."
+        ));
+    }
+    ergebnis
+}
+
+/// Den Rahmen eines Dump-Volltextes abstreifen.
+///
+/// Echte Systeme liefern den Volltext als Kasten: jede Zeile steht zwischen
+/// zwei `|`, Kapitel trennt eine Reihe aus `-` oder `=`.
+pub fn ohne_rahmen(text: &str) -> String {
+    let mut zeilen = Vec::new();
+    for zeile in text.lines() {
+        let ohne = zeile.trim();
+        if ohne.is_empty() {
+            continue;
+        }
+        let innen = ohne
+            .strip_prefix('|')
+            .and_then(|rest| rest.strip_suffix('|'))
+            .unwrap_or(ohne);
+        let stampf = innen.trim();
+        if !stampf.is_empty() && stampf.chars().all(|zeichen| "-=_ |".contains(zeichen)) {
+            continue;
+        }
+        zeilen.push(innen.trim_end().to_string());
+    }
+    zeilen.join("\n")
 }
 
 /// Die Aufzeichnungen eines Benutzers.
@@ -423,7 +572,11 @@ pub fn trace_auswertung(hotspots: &[Hotspot], aussagen: &[Aussage]) -> String {
 /// Die Aufträge eines Benutzers.
 pub fn transporte(transporte: &[Transport]) -> String {
     if transporte.is_empty() {
-        return "Kein Transportauftrag für diesen Benutzer gefunden.".to_string();
+        return "Kein Transportauftrag für diesen Benutzer gefunden.\nHinweis: abap_transports \
+                liest den Transport Organizer über ADT. Bleibt die Liste leer, obwohl es Aufträge \
+                gibt, führen abap_table oder abap_query auf E070 (Auftragskopf) und E07T (Text) \
+                weiter, z. B. `SELECT trkorr, trstatus, as4user FROM e070`."
+            .to_string();
     }
     let mut zeilen = Vec::new();
     let mut letzte_art = "";
@@ -635,7 +788,9 @@ pub fn textelemente_geschrieben(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adt::daten::{AtcBefund, Aufgabe, Auftragsobjekt, Include, Objekt, Testmethode};
+    use crate::adt::daten::{
+        AtcBefund, Aufgabe, Auftragsobjekt, Dump, Include, Objekt, Testmethode,
+    };
     use crate::systeme::System;
 
     fn system() -> System {
@@ -650,6 +805,7 @@ mod tests {
             zertifikat_warnung: None,
             schreiben: false,
             ca_zertifikat: None,
+            hindernis: None,
         }
     }
 
@@ -663,6 +819,34 @@ mod tests {
         assert!(text.contains("verifyCertificate: true"), "{text}");
         assert!(!text.contains("geheim-4711"), "{text}");
         assert_eq!(status(&[]), "Kein SAP-System eingerichtet.");
+    }
+
+    /// Ein gesperrtes System fällt nicht aus der Liste: es steht mit Grund und
+    /// Abhilfe da, die anderen bleiben nutzbar.
+    #[test]
+    fn status_zeigt_ein_gesperrtes_system_mit_grund_und_abhilfe() {
+        let mut gesperrt = system();
+        gesperrt.name = "alt-100".into();
+        gesperrt.url = "http://10.0.0.5:8000".into();
+        gesperrt.hindernis = Some(
+            "Die Adresse „http://10.0.0.5:8000“ muss mit https:// beginnen. Ohne Verschlüsselung \
+             sind nur 127.0.0.1, localhost und [::1] erlaubt; für einen anderen Host bitte im \
+             quiver-Fenster das Feld „Unverschlüsselt erlauben“ einschalten (Standard: aus)."
+                .to_string(),
+        );
+
+        let text = status(&[system(), gesperrt]);
+        assert!(text.starts_with("2 SAP-System(e):"), "{text}");
+        assert!(text.contains("dev-100"), "{text}");
+        assert!(text.contains("alt-100"), "{text}");
+        assert!(text.contains("Gesperrt: Die Adresse"), "{text}");
+        assert!(text.contains("So beheben:"), "{text}");
+        assert!(text.contains("Unverschlüsselt erlauben"), "{text}");
+        assert!(text.contains("1 von 2 System(en) gesperrt"), "{text}");
+        assert!(!text.contains("geheim-4711"), "{text}");
+
+        // Ohne gesperrte Systeme bleibt der Zusatz aus.
+        assert!(!status(&[system()]).contains("gesperrt –"), "{text}");
     }
 
     #[test]
@@ -745,6 +929,63 @@ mod tests {
         assert!(text.contains("Quelltext: "), "{text}");
     }
 
+    /// Ein `?` als Typ ist keine Antwort; eigene Bestandteile sind keine
+    /// Verwendung und werden gezählt, nicht gezeigt.
+    #[test]
+    fn verwendungen_ohne_fragezeichen_und_ohne_eigene_bestandteile() {
+        let text = verwendungen(
+            &[
+                Verwendung {
+                    name: "ZREPORT".into(),
+                    typ: "PROG/P".into(),
+                    beschreibung: "Report".into(),
+                    uri: "/sap/bc/adt/programs/programs/zreport/source/main".into(),
+                },
+                Verwendung {
+                    name: "/sap/bc/adt/gibtsnicht/x".into(),
+                    typ: String::new(),
+                    beschreibung: String::new(),
+                    uri: "/sap/bc/adt/gibtsnicht/x".into(),
+                },
+            ],
+            3,
+        );
+        assert!(text.contains("- ZREPORT (PROG/P) – Report"), "{text}");
+        assert!(!text.contains('?'), "{text}");
+        assert!(
+            text.contains("3 eigene(r) Bestandteil(e) des Objekts ausgelassen"),
+            "{text}"
+        );
+        assert!(text.contains("include_self: true"), "{text}");
+
+        let text = verwendungen(&[], 0);
+        assert_eq!(text, "Keine Verwendung gefunden.");
+    }
+
+    #[test]
+    fn ein_paketinhalt_nennt_typ_und_beschreibung() {
+        let text = baumknoten(&[
+            Baumknoten {
+                name: "ZCL_DEMO".into(),
+                typ: "CLAS/OC".into(),
+                beschreibung: "Demo-Klasse".into(),
+                uri: "/sap/bc/adt/oo/classes/zcl_demo".into(),
+            },
+            Baumknoten {
+                name: "ZREPORT".into(),
+                typ: "PROG/P".into(),
+                beschreibung: String::new(),
+                uri: String::new(),
+            },
+        ]);
+        assert!(
+            text.contains("- ZCL_DEMO  [CLAS/OC] (Demo-Klasse)"),
+            "{text}"
+        );
+        assert!(text.contains("- ZREPORT  [PROG/P]"), "{text}");
+        assert_eq!(baumknoten(&[]), "Keine Objekte im Knoten gefunden.");
+    }
+
     #[test]
     fn eine_tabelle_wird_ausgerichtet() {
         let tabelle = Abfrage {
@@ -818,17 +1059,116 @@ mod tests {
             "{text}"
         );
 
-        let auszuege = vec![Dump {
-            id: "4711".into(),
-            art: "text".into(),
-            text: "MESSAGE_TYPE_UNKNOWN".into(),
-            autor: "DEVELOPER".into(),
-        }];
-        let text = dumps(&auszuege);
+        let seite = DumpSeite {
+            dumps: vec![Dump {
+                id: "20260101-120000-1".into(),
+                titel: "Runtime Error: PERFORM_NOT_FOUND 01.01.2026".into(),
+                zeitpunkt: "2026-01-01 12:00".into(),
+                benutzer: "DEVELOPER".into(),
+                kategorie: "ABAP runtime error".into(),
+                laufzeitfehler: "PERFORM_NOT_FOUND".into(),
+                programm: "ZREPORT".into(),
+                exception: String::new(),
+                text: "Der Text des Auszugs.".into(),
+            }],
+            weiter: Some("20260101120000".into()),
+        };
+        let text = dumps(&seite);
         assert!(
-            text.contains("- text [4711]: MESSAGE_TYPE_UNKNOWN"),
+            text.contains(
+                "- 2026-01-01 12:00 [20260101-120000-1]: PERFORM_NOT_FOUND (ABAP runtime error)"
+            ),
             "{text}"
         );
+        assert!(
+            text.contains("  Benutzer=DEVELOPER · Programm=ZREPORT"),
+            "{text}"
+        );
+        assert!(text.contains("  Text: Der Text des Auszugs."), "{text}");
+        // Der Zeiger zum Weiterblättern ist ein Aufrufparameter.
+        assert!(text.contains("`from=20260101120000`"), "{text}");
+
+        // Ein langer Dump-Text wird gekürzt.
+        let lang = DumpSeite {
+            dumps: vec![Dump {
+                text: "wort ".repeat(500),
+                ..seite.dumps[0].clone()
+            }],
+            weiter: None,
+        };
+        let text = dumps(&lang);
+        assert!(text.contains("Zeichen mehr)"), "{text}");
+        assert!(!text.contains("Weiterblättern"), "{text}");
+        assert_eq!(
+            dumps(&DumpSeite::default()),
+            "Kein Kurzspeicherauszug vorhanden."
+        );
+    }
+
+    #[test]
+    fn ein_dump_kopf_und_sein_text_kommen_als_liste() {
+        let kopf = DumpKopf {
+            id: "20260101-120000-1".into(),
+            titel: "Runtime Error: PERFORM_NOT_FOUND 01.01.2026".into(),
+            zeitpunkt: "2026-01-01 12:00".into(),
+            benutzer: "DEVELOPER".into(),
+            laufzeitfehler: "PERFORM_NOT_FOUND".into(),
+            exception: "CX_SY_DYN_CALL_ILLEGAL_TYPE".into(),
+            programm: "ZREPORT".into(),
+            instanz: "s4hana_XXX_00".into(),
+        };
+        let text = dump_kopf(&kopf);
+        assert!(text.starts_with("Dump: 20260101-120000-1"), "{text}");
+        assert!(text.contains("  Zeit: 2026-01-01 12:00"), "{text}");
+        assert!(
+            text.contains("  Laufzeitfehler: PERFORM_NOT_FOUND"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  Exception: CX_SY_DYN_CALL_ILLEGAL_TYPE"),
+            "{text}"
+        );
+        assert!(text.contains("  Programm: ZREPORT"), "{text}");
+        assert!(text.contains("  Benutzer: DEVELOPER"), "{text}");
+        // Was leer ist, steht nicht da.
+        let ohne = DumpKopf {
+            exception: String::new(),
+            instanz: String::new(),
+            ..kopf
+        };
+        let text = dump_kopf(&ohne);
+        assert!(!text.contains("Exception"), "{text}");
+
+        let text = dump_teil("X1", "summary", "Kurztext\nzweite Zeile", 1000);
+        assert!(text.contains("Dump X1 – summary:"), "{text}");
+        assert!(text.contains("zweite Zeile"), "{text}");
+        let text = dump_teil("X1", "formatted", &"zeile ".repeat(100), 40);
+        assert!(
+            text.contains("Zeichen weggelassen (max_chars=40)"),
+            "{text}"
+        );
+        assert!(dump_teil("X1", "summary", "   ", 10).contains("keinen Text"));
+    }
+
+    #[test]
+    fn der_rahmen_eines_dump_volltextes_faellt_weg() {
+        let text = [
+            "----------------------------------------------------------------------------------",
+            "|Short Text                                                                       |",
+            "|The URL path is not supported.                                                   |",
+            "----------------------------------------------------------------------------------",
+            "|What happened?                                                                   |",
+            "|  Error in line 42                                                                |",
+            "----------------------------------------------------------------------------------",
+        ]
+        .join("\n");
+        let ohne = ohne_rahmen(&text);
+        let zeilen: Vec<&str> = ohne.lines().collect();
+        assert_eq!(zeilen[0], "Short Text");
+        assert_eq!(zeilen[1], "The URL path is not supported.");
+        assert_eq!(zeilen[2], "What happened?");
+        assert_eq!(zeilen[3], "  Error in line 42");
+        assert_eq!(zeilen.len(), 4);
     }
 
     #[test]
@@ -882,6 +1222,7 @@ mod tests {
         let auftraege = vec![
             Transport {
                 art: "Workbench".into(),
+                gruppe: "modifiable".into(),
                 ziel: "A4H".into(),
                 nummer: "DEVK900123".into(),
                 status: "D".into(),
@@ -890,6 +1231,7 @@ mod tests {
             },
             Transport {
                 art: "Customizing".into(),
+                gruppe: "modifiable".into(),
                 ziel: "A4H".into(),
                 nummer: "A4HK900001".into(),
                 status: "D".into(),
@@ -901,6 +1243,11 @@ mod tests {
         assert!(text.contains("Workbench:"), "{text}");
         assert!(text.contains("Customizing:"), "{text}");
         assert!(text.contains("DEVK900123 [D] Demo"), "{text}");
+        // Ohne Aufträge nennt der Hinweis den Weg über E070/E07T.
+        let leer = transporte(&[]);
+        assert!(leer.contains("Kein Transportauftrag"), "{leer}");
+        assert!(leer.contains("E070"), "{leer}");
+        assert!(leer.contains("abap_query"), "{leer}");
 
         let detail = Transportdetail {
             nummer: "DEVK900123".into(),

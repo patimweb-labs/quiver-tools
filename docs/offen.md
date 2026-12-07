@@ -58,6 +58,10 @@
 - [ ] ABAP: Tabellenwerte kommen als Text, nicht typisiert (`C`/`N`/`D`/`P` wie in der Vorlage). Für Anzeige reicht das; ein Agent, der rechnen will, muss selbst wandeln.
 - [ ] ABAP: `abap_atc` liest die Prüfliste ohne `timestamp`/`usedObjectSet` aus dem Lauf-Ergebnis; neuere Systeme verlangen beides. Bei Bedarf nachziehen (Vorlage: `atcWorklists(run.id, timestamp, usedObjectSet)`).
 - [ ] ABAP: Klassenkomponenten (`objectstructure`, `classComponents`) werden nicht angezeigt; `abap_object_structure` nennt nur die Includes.
+- [ ] ABAP: `abap_dumps`, `abap_transports` und `abap_where_used` geben nur Text. MCP-`structuredContent` gibt es im Kern nicht (`kern::mcp::antwort` baut genau einen Textblock); strukturierte Felder brauchen erst einen Kern-Helfer und je Werkzeug einen Vertrag mit Test. Bewusst **nicht** gebaut, bis der Kern es kann.
+- [ ] ABAP: Was der Dump-Filter `objectName` in `$query` erwartet, ist offen – bei einem Test am echten System traf er nichts (weder Programm- noch Klassenname, auch nicht in der `===CP`-Form). Das Feld ist dokumentiert und wird durchgereicht; bis zur Klärung ist die Suche über `user`/`runtimeError` der Weg.
+- [ ] ABAP: Die Kurztexte aus `/repository/nodestructure` sind auf echten Systemen manchmal veraltet (Beschreibung eines anderen Objekts). Das ist eine Datenschwäche des Servers, kein Parserfehler: die Zuordnung läuft jetzt über den Schlüssel (`OBJECT_TYPE`) statt über die Position, ein falscher Text aus der ADT-Antwort bleibt aber falsch.
+- [ ] ABAP: `abap_dump` liest die drei Ansichten, die SAP je Dump anbietet (`header`, `summary`, `formatted`). Ob ältere Releases die Unterressourcen unter anderen Namen führen, ist nicht geprüft.
 - [ ] ABAP: kein Debugger, kein Refactoring, kein abapGit, kein RAP-Generator – bewusst (ADR 0005).
 - [ ] ABAP: CSRF-Token und Cookies leben nur im Prozess; jeder Start meldet sich neu an. Ein Token-Cache über Prozesse wäre eine Datei mit Geheimnis – nicht gewollt. Die Lock-Tabelle einer Sitzung geht mit dem Prozess verloren (siehe ADR 0006).
 

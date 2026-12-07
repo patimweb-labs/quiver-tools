@@ -1,9 +1,9 @@
 # ABAP
 
 `quiver-abap` works with ABAP objects over the SAP ADT REST service. It reads
-objects, table contents, syntax messages, unit tests, ATC findings, dumps, traces
-and transports; it writes source code, activates, creates objects and maintains
-text elements — but only in the customer namespace and only after the user
+objects, table contents, syntax messages, unit tests, ATC findings, short dumps
+(ST22), traces and transports; it writes source code, activates, creates objects
+and maintains text elements — but only in the customer namespace and only after the user
 allowed writing for that system.
 
 ## Access
@@ -32,10 +32,17 @@ Every tool takes `system`; with exactly one system the name may be left out.
 and reports how many ADT areas the system announces. Both name, per system,
 `verifyCertificate: true|false`; with `false` they add a warning line.
 
+A system whose entry cannot be used stays **in the list**: `abap_status` marks it
+with the reason and the fix (`Gesperrt: …`, `So beheben: …`) and the answer ends
+with `n von m System(en) gesperrt`. The other systems stay usable. Typical case:
+an `http://` address whose field “Unverschlüsselt erlauben” is off. The guard
+itself is unchanged — no request ever leaves for such a system; the tool answers
+with the reason instead.
+
 ## Tools
 
-Twenty tools are read-only (`readOnlyHint`), including syntax check, unit tests and
-ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
+Twenty-one tools are read-only (`readOnlyHint`), including syntax check, unit tests
+and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
 read-only nor destructive; the other four writing tools carry
 `destructiveHint`.
 
@@ -46,18 +53,19 @@ read-only nor destructive; the other four writing tools carry
 | `abap_search` | read | Search objects by name pattern; returns name, type, package, description and object URL | `query`, `objectType`, `max`, `system` |
 | `abap_object_structure` | read | Type, description, owner, language, includes and the address of the main source | `name`, `type`, `objectUrl`, `system` |
 | `abap_read` | read | The main source of an object (class, program, function group, interface) | `name`, `type`, `objectUrl`, `max_chars` (default 20000), `system` |
-| `abap_where_used` | read | Where-used list of an object | `name`, `type`, `objectUrl`, `system` |
+| `abap_where_used` | read | Where-used list of an object. The object's own methods, sections and includes are left out (they are not a use); the type of a reference comes from the ADT answer, from the path or from the `#…;type=` marker — never a bare `?` | `name`, `type`, `objectUrl`, `includeSelf` (default false), `system` |
 | `abap_object_types` | read | The object types the search can filter on (`CLAS`, `PROG`, `FUGR`, …) | `system` |
-| `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects) | `parentType`, `parentName`, `system` |
-| `abap_table` | read | First rows of a DDIC table or view; `filter` is an SQL condition without WHERE | `table`, `filter`, `max_rows` (default 100, max 1000), `system` |
+| `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects). Descriptions are matched by object type, not by position, and empty placeholder nodes are dropped | `parentType`, `parentName`, `system` |
+| `abap_table` | read | First rows of a DDIC table or view; `filter` is an SQL condition without WHERE. Output is cut to `max_rows` even when SAP sends one row more | `table`, `filter`, `max_rows` (default 100, max 1000), `system` |
 | `abap_query` | read | Free ABAP SQL `SELECT` (data preview) | `sql`, `max_rows` (default 100, max 1000), `system` |
 | `abap_syntax_check` | read | Syntax check of the saved source or of a passed `source` — nothing is saved | `name`, `type`, `objectUrl`, `source`, `system` |
 | `abap_unit_test` | read | ABAP Unit run; by default only short, harmless tests | `name`, `type`, `objectUrl`, `dangerous`, `critical`, `medium`, `long`, `system` |
 | `abap_atc` | read | ATC run for an object with findings, priority, check and line | `name`, `type`, `objectUrl`, `variant` (default `DEFAULT`), `maxResults`, `system` |
-| `abap_dumps` | read | Short dumps, optionally filtered | `query`, `system` |
+| `abap_dumps` | read | Short dumps (ST22) as header data only: id, date and time (ISO), runtime error, exception, program, user, category and the first 300 characters of the text — never the 750 KB HTML of the feed | `user`, `runtimeError`, `exception`, `package`, `component`, `responsible`, `objectName`, `limit` (default 20, max 100), `from`, `system` |
+| `abap_dump` | read | One short dump: `header` (runtime error, exception, program, user, time), `summary` (default, as text) or `formatted` (the full text without its `\|…\|` box) | `id`, `part`, `maxChars` (default 20000), `system` |
 | `abap_traces` | read | Performance traces of a user (default: the signed-in user) | `user`, `system` |
 | `abap_trace_hitlist` | read | Hot spots and the aggregated statement tree of a trace | `traceId`, `withSystemEvents`, `system` |
-| `abap_transports` | read | Transport requests of a user, by target | `user`, `system` |
+| `abap_transports` | read | Transport requests, by target. Requests directly under the target **and** under a `tm:project` level are read | `user` (default: the signed-in user, `*` = all), `status` (`modifiable` default, `released`, `all`), `system` |
 | `abap_transport_details` | read | One request with state, owner, tasks and objects | `transportNumber`, `system` |
 | `abap_text_elements` | read | Text symbols, selection texts or headings | `category` (`symbols`/`selections`/`headings`), `name`, `type`, `objectUrl`, `system` |
 | `abap_profile` | read | The systems of the entry, without passwords | – |
@@ -67,6 +75,68 @@ read-only nor destructive; the other four writing tools carry
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
 | `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
+
+## Short dumps
+
+`abap_dumps` reads the Atom feed `/sap/bc/adt/runtime/dumps`, not the dumps
+themselves: each entry carries the whole dump as escaped HTML (750 KB for 50
+dumps), which no agent can use. The tool therefore shows header data only, plus
+the first 300 characters of the text with the HTML stripped.
+
+- **Filters** are sent as SAP's own `$query` syntax, built by the tool:
+  `and ( equals ( user , DEVELOPER ) , equals ( runtimeError , PERFORM_NOT_FOUND ) )`.
+  Fields are `user`, `runtimeError`, `exception`, `package`, `component`,
+  `responsible`, `objectName`. A value may contain letters, digits and `_ - / . $ *`;
+  anything that would rewrite the query (brackets, commas, quotes, spaces) is
+  refused before a request. Values are upper-cased — SAP keys are upper case. A bare value — what the old free `query` parameter sent — makes
+  ADT answer “Data is invalid and could not be converted”, so `query` is gone and
+  now explains itself instead of silently doing nothing.
+- **`limit`** goes out as `$top` (default 20, at most 100; one page of the feed
+  holds 50, never more than 100). `$skip` is ignored by SAP, so paging uses
+  `from`: the answer names the value (`Weiterblättern: from=…`), and the agent
+  passes it as `from`.
+- **`abap_dump`** reads one dump by id. `header` is the XML with the header data
+  (real systems put it into the attributes of `dump:dump`), `summary` the
+  overview as text, `formatted` the full text with the `|…|` box removed; all three
+  are cut with `maxChars`.
+
+## Where used
+
+The where-used answer also lists the object's own components (methods, sections,
+includes) — it points at them because they belong to the object. Those are no
+answer to “who uses this”, so they are left out by default and counted:
+`n eigene(r) Bestandteil(e) … ausgelassen – mit include_self: true erscheinen sie.`
+
+Older systems leave the type of a reference empty. Then it is taken from the path
+(`/oo/classes/…` → `CLAS/OC`) or from the marker (`#start=1,2;type=CLAS/OC`),
+never shown as `?`.
+
+## Transports
+
+The transport tree has several levels: `tm:root` → `tm:workbench` /
+`tm:customizing` → `tm:target` → (`tm:project`) → `tm:modifiable` /
+`tm:released` → `tm:request` → `tm:task`. Some systems put the requests directly
+under the target, others add a `tm:project` level; both are read. `status` picks
+the group (`modifiable` by default, `released`, `all`).
+
+If the list is empty although the Transport Organizer shows requests, `abap_table`
+or `abap_query` on `E070` (request header) and `E07T` (text) is the way — the
+answer says so.
+
+## Package contents
+
+`/repository/nodestructure` answers with three lists: the nodes (`TREE_CONTENT`),
+the categories (`CATEGORIES`) and the object types (`OBJECT_TYPES`). The object
+types are sorted differently from the nodes, so descriptions are matched **by key**
+(`OBJECT_TYPE`), never by position; a node without its own short text gets the
+label of its own object type. Empty placeholder nodes (group headers, empty
+branches) are dropped. A real system also returns stale descriptions now and then
+— that is a server-side data quality issue, not a parsing error.
+
+## Dates
+
+Every date in an answer is ISO (`2026-11-06`, with time `2026-11-06 14:03`).
+ADT sends `2026-11-06T14:03:41Z` or `20261106140300`; both are converted.
 
 ## Write switch
 

@@ -183,6 +183,14 @@ impl Client {
     }
 
     fn bauen(system: &System, stateful: bool) -> Result<Client, AdtFehler> {
+        // Ein gesperrtes System wird gar nicht erst angesprochen: der Schutz
+        // vor einer unerlaubten Adresse gilt unverändert, und der Grund steht
+        // in `abap_status`.
+        if let Some(hindernis) = system.hindernis() {
+            return Err(AdtFehler::Antwort {
+                text: format!("{} ist gesperrt – {hindernis}", system.name),
+            });
+        }
         // Keine Weiterleitung, feste Frist (kern::net). Das Zertifikat ist im
         // System schon nach der Regel des Kerns entschieden: ein eigenes
         // CA-Zertifikat, Prüfung oder – auf Wunsch des Users – keine Prüfung.
@@ -463,6 +471,7 @@ mod tests {
             zertifikat_warnung: None,
             schreiben: true,
             ca_zertifikat: None,
+            hindernis: None,
         }
     }
 

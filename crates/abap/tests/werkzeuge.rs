@@ -355,9 +355,14 @@ async fn der_quelltext_wird_gelesen_und_gekuerzt() {
         json!({ "name": "ZCL_DEMO", "max_zeichen": 40 }),
     )
     .await;
-    assert!(text.contains("Zeichen weggelassen"), "{text}");
-    // Der Hinweis nennt die Grenze.
+    assert!(text.contains("GEKÜRZT"), "{text}");
+    // Der Hinweis steht vorn, nennt die Grenze und die Gesamtlänge.
     assert!(text.contains("max_zeichen=40"), "{text}");
+    assert!(text.contains("Zeichen fehlen"), "{text}");
+    assert!(
+        text.find("GEKÜRZT").unwrap() < text.find("CLASS zcl_demo").unwrap(),
+        "{text}"
+    );
 }
 
 #[tokio::test]
@@ -1016,7 +1021,13 @@ async fn sperren_schreiben_und_entsperren_laufen_in_einer_sitzung() {
         "/sap/bc/adt/oo/classes/zcl_demo/includes/implementations"
     );
     assert_eq!(put.feld("lockHandle"), Some("LH1"));
-    assert_eq!(put.rumpf, NEUER_QUELLTEXT);
+    // Zeilenenden gehen als genau ein `\r\n` hinaus (Regel 5 der Vorgabe).
+    assert_eq!(
+        put.rumpf,
+        NEUER_QUELLTEXT.replace("\n", "\r\n"),
+        "{:?}",
+        put.rumpf
+    );
     assert!(put.ist_stateful(), "das Schreiben gehört zur Sitzung");
     // Dieselbe Sitzung wie die Sperre.
     assert_eq!(put.cookie, lock.cookie);
@@ -1809,7 +1820,7 @@ async fn ein_testklassen_include_wird_erst_geprueft_dann_angelegt() {
     let angekommen = attrappe
         .geschrieben("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses/source/main")
         .expect("kein Rumpf angekommen");
-    assert_eq!(angekommen, TESTQUELLE);
+    assert_eq!(angekommen, TESTQUELLE.replace('\n', "\r\n"));
 
     // 3) Ein zweites Schreiben legt nichts mehr an (SAP würde es ablehnen).
     let text = antwort(
@@ -2072,4 +2083,52 @@ async fn eine_aufgabe_wird_ueber_e070_zum_auftrag() {
         Some("DEVK900123"),
         "der Auftrag, nicht die Aufgabe"
     );
+}
+
+#[tokio::test]
+async fn ein_gekuerzter_quelltext_wird_ohne_allow_shrink_abgelehnt() {
+    // B3: wer eine gekürzte Antwort zurückschreibt, verliert Code.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let fehler = aufruf(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "source": "ENDCLASS." }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("deutlich kürzer"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("allow_shrink"),
+        "{}",
+        fehler.message
+    );
+    // Abgelehnt, bevor gesperrt oder geschrieben wird.
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("zcl_demo", "PUT"), 0);
+    assert_eq!(attrappe.offene_locks(), 0);
+
+    // Mit `allow_shrink` ist die Kürzung gewollt.
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "source": "ENDCLASS.", "allow_shrink": true }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben"), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("zcl_demo", "PUT"), 1);
+
+    // Eine Quelle in der Größe der gespeicherten geht ohne `allow_shrink` durch.
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben"), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("zcl_demo", "PUT"), 2);
 }

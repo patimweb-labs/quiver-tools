@@ -238,7 +238,9 @@ impl AbapServer {
                 "Reads the source of an object (class, program, function group, interface …) as \
                  plain text. `include` picks a part of a class: `main` (default), `testclasses`, \
                  `definitions`, `implementations` or `macros`; a class without that include says so \
-                 instead of failing. Shortened with `max_chars` (default 20000).",
+                 instead of failing. Shortened with `max_chars` (default 20000) – the answer says at \
+                 its **start** how many characters and lines it had and how much was cut, so a \
+                 shortened source is never mistaken for the whole one.",
             ),
             lesend::<ObjektParam>(
                 "abap_where_used",
@@ -371,9 +373,12 @@ impl AbapServer {
                  `main`, `testclasses`, `definitions`, `implementations`, `macros`), a program or \
                  any other source object. Without `lockHandle` the class or object is locked, \
                  written and unlocked again; with `lockHandle` the lock stays, so several includes \
-                 of one class go under one lock and are activated once. An empty source empties an \
-                 include – ADT cannot delete one. At most 2 MB, customer namespace only, only with \
-                 `write` switched on. Activate afterwards with abap_activate.",
+                 of one class go under one lock and are activated once. Line endings are normalised \
+                 to `\r\n`. A source shorter than half of the stored one is refused unless \
+                 `allow_shrink` is set (a shortened abap_read answer must not overwrite the code). \
+                 An empty source empties an include – ADT cannot delete one. At most 2 MB, customer \
+                 namespace only, only with `write` switched on. Activate afterwards with \
+                 abap_activate.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
@@ -1404,6 +1409,28 @@ impl AbapServer {
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
         self.include_pruefen(&objekt, art)?;
 
+        // Kein stiller Datenverlust (Vorgabe B3): eine gekürzte Quelle aus
+        // abap_read ist kürzer als die gespeicherte. Gelesen wird ohne Sitzung,
+        // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört.
+        let ziel = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
+        if !p.allow_shrink.unwrap_or(false) {
+            if let Some(gespeichert) = self.gespeicherte_quelle(&system, &ziel).await {
+                if teile::zu_kurz(&p.source, &gespeichert) {
+                    return Err(McpError::invalid_params(
+                        format!(
+                            "Die neue Quelle ist deutlich kürzer als die gespeicherte ({} statt \
+                             {} Zeichen ohne Leerraum) – wer eine gekürzte Antwort zurückschreibt, \
+                             verliert Code. Bitte die vollständige Quelle schreiben oder \
+                             `allow_shrink: true` setzen, wenn die Kürzung gewollt ist.",
+                            teile::ohne_leerraum(&p.source),
+                            teile::ohne_leerraum(&gespeichert)
+                        ),
+                        None,
+                    ));
+                }
+            }
+        }
+
         let sperrung = self
             .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
             .await?;
@@ -1431,7 +1458,7 @@ impl AbapServer {
         Ok(antwort(format::geschrieben_teil(&format::Geschrieben {
             name: &objekt.name,
             include: (!art.ist_haupt()).then(|| art.name()),
-            zeichen: p.source.chars().count(),
+            zeichen: teile::zeilenenden(&p.source).chars().count(),
             freigegeben,
             angelegt: geschrieben.angelegt,
             leer: p.source.trim().is_empty(),
@@ -1852,6 +1879,8 @@ impl AbapServer {
     ) -> Result<(), McpError> {
         // XML-Quelltexte (z. B. CDS) gehen als `application/*`, alles andere als
         // Klartext – dieselbe Wahl wie in der Vorlage.
+        // Regel 5 der Vorgabe: genau ein `\r\n` je Zeilenende.
+        let quelle = teile::zeilenenden(quelle);
         let typ = if quelle.trim_start().starts_with("<?xml") {
             "application/*"
         } else {
@@ -2662,6 +2691,10 @@ pub struct SchreibParam {
     /// `main` (Standard), `testclasses`, `definitions`, `implementations` oder `macros`.
     #[serde(default)]
     pub include: Option<String>,
+    /// Auch schreiben, wenn die neue Quelle deutlich kürzer ist als die
+    /// gespeicherte (weniger als die Hälfte). Standard `false`.
+    #[serde(default, rename = "allow_shrink", alias = "allowShrink")]
+    pub allow_shrink: Option<bool>,
 }
 
 impl SchreibParam {

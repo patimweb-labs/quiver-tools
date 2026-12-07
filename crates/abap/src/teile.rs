@@ -14,6 +14,14 @@
 //! | `implementations` | `…/includes/implementations` | `…/includes/implementations/source/main` |
 //! | `macros` | `…/includes/macros` | `…/includes/macros/source/main` |
 //!
+//! Zwei Regeln der Vorgabe stehen hier, weil sie **vor** jeder Anfrage gelten:
+//!
+//! - **Zeilenenden** werden auf genau ein `\r\n` gebracht
+//!   ([`zeilenenden`]). Verdoppelte Zeilenenden im System entstehen sonst.
+//! - **Ein Quelltext wird nicht versehentlich geleert** ([`zu_kurz`]): wer eine
+//!   gekürzte Quelle zurückschreibt, verliert Code. `abap_write` lehnt das ab,
+//!   solange der Agent nicht ausdrücklich `allow_shrink` setzt.
+//!
 //! Das Test-Include ist das einzige, das sich anlegen lässt (`POST
 //! <klassen-url>/includes`); ein zweiter Anlauf auf ein vorhandenes Include
 //! scheitert bei SAP mit „could not be successfully created“. Deshalb wird
@@ -165,6 +173,34 @@ pub fn anlege_rumpf(art: Art) -> String {
     )
 }
 
+/// Ein Quelltext mit genau einem `\r\n` je Zeilenende (Vorgabe, Regel 5).
+///
+/// Der Weg ist `\r\n` → `\n` → `\r\n`: bereits richtige Quellen bleiben damit
+/// unverändert, und aus `\r\n` wird nie `\r\r\n`.
+pub fn zeilenenden(quelle: &str) -> String {
+    quelle
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\n', "\r\n")
+}
+
+/// Ist der neue Quelltext so viel kürzer, dass es ein Unfall ist? (Vorgabe B3)
+///
+/// Verglichen werden die Zeichen ohne Leerraum: Zeilenenden und Einrückung
+/// sagen nichts über verlorenen Code. Weniger als die Hälfte gilt als Unfall.
+pub fn zu_kurz(neu: &str, gespeichert: &str) -> bool {
+    let alt = ohne_leerraum(gespeichert);
+    let neu = ohne_leerraum(neu);
+    alt > 0 && neu * 2 < alt
+}
+
+/// Die Zeichen eines Quelltexts ohne Leerraum – die Größe, die zählt.
+pub fn ohne_leerraum(text: &str) -> usize {
+    text.chars()
+        .filter(|zeichen| !zeichen.is_whitespace())
+        .count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +314,36 @@ mod tests {
             objekt_url("/sap/bc/adt/ddic/tables/ztable/source/main"),
             "/sap/bc/adt/ddic/tables/ztable"
         );
+    }
+
+    #[test]
+    fn zeilenenden_werden_auf_genau_ein_crlf_gebracht() {
+        assert_eq!(zeilenenden("a\nb"), "a\r\nb");
+        assert_eq!(zeilenenden("a\r\nb"), "a\r\nb");
+        assert_eq!(zeilenenden("a\rb"), "a\r\nb");
+        // Kein Verdoppeln: der zweite Durchlauf ändert nichts.
+        assert_eq!(zeilenenden(&zeilenenden("a\nb\nc")), "a\r\nb\r\nc");
+        assert_eq!(zeilenenden(""), "");
+        assert_eq!(zeilenenden("ohne Zeilenende"), "ohne Zeilenende");
+    }
+
+    #[test]
+    fn ein_versehentlich_geleerter_quelltext_faellt_auf() {
+        let gespeichert = "CLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n  ENDMETHOD.\nENDCLASS.";
+        // Unverändert und Ergänzungen sind kein Unfall.
+        assert!(!zu_kurz(gespeichert, gespeichert));
+        assert!(!zu_kurz(&format!("{gespeichert}\n\" neu"), gespeichert));
+        // Etwas mehr als die Hälfte bleibt – noch erlaubt (35 von 57 Zeichen).
+        assert!(!zu_kurz(&gespeichert[..40], gespeichert));
+        // Deutlich weniger ist einer (28 von 57 Zeichen).
+        assert!(zu_kurz(&gespeichert[..30], gespeichert));
+        assert!(zu_kurz("ENDCLASS.", gespeichert));
+        assert!(zu_kurz("", gespeichert));
+        // Leerraum zählt nicht mit: Zeilenenden allein sind kein Verlust.
+        assert!(!zu_kurz(&gespeichert.replace('\n', "\r\n"), gespeichert));
+        // Ohne gespeicherte Quelle gibt es nichts zu verlieren.
+        assert!(!zu_kurz("", ""));
+        assert!(!zu_kurz("", "   \n\t"));
     }
 
     #[test]

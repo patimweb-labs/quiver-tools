@@ -141,6 +141,10 @@ fn ortfrage(wert: &str) -> &str {
 }
 
 /// Ein Quelltext, gekürzt auf `max_zeichen`.
+///
+/// Der Hinweis auf die Kürzung steht **vorn** und nennt Gesamtlänge und
+/// Zeilenzahl (Vorgabe B3): wer erst am Ende liest, hat die Quelle schon
+/// kopiert und baut aus ihr eine neue.
 pub fn quelltext(name: &str, url: &str, quelle: &str, max_zeichen: usize) -> String {
     quelltext_teil(name, None, url, quelle, max_zeichen)
 }
@@ -155,16 +159,22 @@ pub fn quelltext_teil(
 ) -> String {
     let (gekuerzt, weggelassen) = kuerzen(quelle, max_zeichen);
     let zeilen = quelle.lines().count();
+    let zeichen = quelle.chars().count();
     let was = match include {
         Some(art) => format!("{name} (Include {art})"),
         None => name.to_string(),
     };
-    let mut text = format!("{was} ({url}, {zeilen} Zeile(n)):\n{gekuerzt}");
+    let mut text = format!("{was} ({url}, {zeilen} Zeile(n), {zeichen} Zeichen):");
     if let Some(weggelassen) = weggelassen {
+        let gezeigt = gekuerzt.chars().count();
         text.push_str(&format!(
-            "\n\n… {weggelassen} Zeichen weggelassen (max_zeichen={max_zeichen})."
+            "\nGEKÜRZT: nur {gezeigt} von {zeichen} Zeichen (max_zeichen={max_zeichen}), \
+             {weggelassen} Zeichen fehlen – die Quelle ist unvollständig. Wer sie so \
+             zurückschreibt, verliert Code; abap_write lehnt das ohne `allow_shrink` ab."
         ));
     }
+    text.push('\n');
+    text.push_str(&gekuerzt);
     text
 }
 
@@ -948,10 +958,16 @@ mod tests {
         let quelle = "REPORT zreport.\nWRITE 'Hallo'.\n";
         let text = quelltext("ZREPORT", "/source/main", quelle, 20);
         assert!(text.contains("2 Zeile(n)"), "{text}");
-        assert!(text.contains("Zeichen weggelassen"), "{text}");
+        assert!(text.contains("Zeichen fehlen"), "{text}");
+        // Der Hinweis steht **vorn** – vor dem Quelltext (Vorgabe B3).
+        let hinweis = text.find("GEKÜRZT").expect("kein Kürzungshinweis");
+        let anfang = text.find("REPORT zreport").expect("kein Quelltext");
+        assert!(hinweis < anfang, "{text}");
+        assert!(text.contains("allow_shrink"), "{text}");
 
         let ungekuerzt = quelltext("ZREPORT", "/source/main", quelle, 1000);
-        assert!(!ungekuerzt.contains("weggelassen"), "{ungekuerzt}");
+        assert!(!ungekuerzt.contains("GEKÜRZT"), "{ungekuerzt}");
+        assert!(ungekuerzt.contains("Zeichen):"), "{ungekuerzt}");
     }
 
     #[test]
@@ -964,7 +980,7 @@ mod tests {
             1000,
         );
         assert!(text.starts_with("ZCL_DEMO (Include testclasses)"), "{text}");
-        assert!(text.contains("1 Zeile(n)"), "{text}");
+        assert!(text.contains("1 Zeile(n), 26 Zeichen"), "{text}");
         assert!(text.contains("CLASS ltc_demo DEFINITION."), "{text}");
 
         let fehlt = kein_include("ZCL_DEMO", "testclasses");

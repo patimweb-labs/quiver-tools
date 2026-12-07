@@ -294,7 +294,9 @@ fn kindprozess_sperrt_schreibt_aktiviert_und_gibt_frei() {
             json!({
                 "name": "ZCL_DEMO",
                 "source": "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\nENDCLASS.",
-                "lockHandle": "LH1"
+                "lockHandle": "LH1",
+                // Absichtlich kürzer als die gespeicherte Demo-Quelle.
+                "allow_shrink": true
             }),
         );
         assert!(!fehler, "{text}");

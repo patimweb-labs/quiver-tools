@@ -74,10 +74,11 @@ Verändernd (`destructive_hint`, brauchen `schreiben`):
 | `devops_pull_request_anlegen` | Quelle, Ziel, Titel, Beschreibung, Work Items, Entwurf |
 | `devops_pull_request_kommentieren` | neuer Thread oder Antwort auf einen Thread |
 | `devops_pull_request_abstimmen` | Vote (approve, approve-with-suggestions, wait, reject, reset) |
+| `devops_pull_request_abschliessen` | `GET …/pullRequests/{id}`, dann `PATCH …/pullRequests/{id}` mit `status: completed`, `lastMergeSourceCommit` und `completionOptions` (Strategie, Quellbranch löschen, Nachricht, Arbeitsitems); danach pollen bis `completed`. Kein `bypassPolicy` |
 | `devops_pipeline_starten` | `POST {projekt}/_apis/pipelines/{id}/runs` mit Branch und Variablen |
 
 Nicht übernommen, sondern in `docs/offen.md`: Testpläne, Kapazität, Board-Spalten, Policies,
-Autocomplete, Läufe abbrechen und wiederholen, Artefakte.
+Läufe abbrechen und wiederholen, Artefakte.
 
 ## Tests (nur Attrappe, nie ein echtes DevOps)
 
@@ -88,7 +89,11 @@ Organisationen, eine davon mit festem Projekt). Fälle:
 - Zugang wählen: einer → optional, zwei → Pflicht, unbekannt → Hinweis
 - Projekt aus dem Zugang oder je Aufruf
 - PAT ungültig (401) und 203 mit HTML → Hinweis, kein zweiter Versuch
-- `schreiben` aus → 0 Anfragen bei allen 8 verändernden Tools
+- `schreiben` aus → 0 Anfragen bei allen 9 verändernden Tools
+- Pull Request abschließen: Erfolg mit kurzem Polling, Entwurf, Konflikt, blockierende
+  Richtlinie (Text von DevOps im Klartext, kein `bypassPolicy`), veralteter Quell-Commit,
+  Standard-Nachricht `Merged PR <id>: <Titel>`, Quellbranch löschen oder behalten,
+  Auto-Complete über `connectionData`
 - JSON-Patch mit richtigem Content-Type
 - 429 beim Lesen wird wiederholt, beim Anlegen nicht
 - WIQL aus den Komfort-Parametern

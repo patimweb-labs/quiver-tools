@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 26 Werkzeuge über stdio (Aufgabe 09).
+//! Der MCP-Server: 27 Werkzeuge über stdio (Aufgabe 09).
 //!
-//! Achtzehn lesende Werkzeuge (`read_only_hint`) und acht verändernde
+//! Achtzehn lesende Werkzeuge (`read_only_hint`) und neun verändernde
 //! (`destructive_hint`, brauchen den Schalter `schreiben`) – dazu aus dem Kern
 //! `devops_profile`. Die Organisationen kommen aus `QUIVER_ACCESS` (mehrere je
 //! Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem Hinweis auf das
@@ -19,6 +19,7 @@
 //! | PAT nur in der Kopfzeile | keine Antwort, kein Fehler und kein Log nennt ihn |
 
 use std::any::Any;
+use std::time::{Duration, Instant};
 
 use quiver_tools_kern::mcp::profile_tool;
 use quiver_tools_kern::{antwort, hinweis_zugang, OhneProfil, Zugang};
@@ -47,6 +48,12 @@ const PROJEKTE: &str = "_apis/projects";
 
 /// Artikel-Link einer Pull-Request-Verknüpfung am Arbeitsitem.
 const ARTEFAKT_LINK: &str = "ArtifactLink";
+
+/// So lange wartet `devops_pull_request_abschliessen` höchstens auf `completed`.
+const ABSCHLUSS_FRIST: Duration = Duration::from_secs(20);
+
+/// Der Abstand zwischen zwei Blicken auf den Pull Request.
+const ABSCHLUSS_TAKT: Duration = Duration::from_secs(1);
 
 /// Was ein Werkzeug zurückgibt.
 type Ergebnis = Result<CallToolResult, McpError>;
@@ -196,7 +203,7 @@ impl DevopsServer {
         ]
     }
 
-    /// Die acht verändernden Werkzeuge (brauchen `schreiben`).
+    /// Die neun verändernden Werkzeuge (brauchen `schreiben`).
     fn schreibende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             schreibend::<AnlegenParam>(
@@ -240,6 +247,17 @@ impl DevopsServer {
                 "Votes on a pull request: `approve`, `approve-with-suggestions`, `wait`, `reject` \
                  or `reset`. The vote counts for the signed-in user.",
             ),
+            schreibend::<AbschliessenParam>(
+                "devops_pull_request_abschliessen",
+                "Complete pull request",
+                "Completes a pull request the way \"Complete\" in the portal does: merges into the \
+                 target branch with the chosen `merge_strategy`, optionally deletes the source \
+                 branch, and leaves work items alone unless `transition_work_items` is set. It \
+                 reads the pull request first and refuses drafts, conflicts, unfinished policies \
+                 and a stand that is no longer current; the answer names what DevOps said. It \
+                 bypasses no policy. With `auto_complete` it only arms auto-complete, so DevOps \
+                 merges once reviewers and builds are green.",
+            ),
             schreibend::<PipelineParam>(
                 "devops_pipeline_starten",
                 "Start pipeline",
@@ -276,6 +294,7 @@ impl DevopsServer {
             "devops_pull_request_anlegen" => self.pull_request_anlegen(argumente).await,
             "devops_pull_request_kommentieren" => self.pull_request_kommentieren(argumente).await,
             "devops_pull_request_abstimmen" => self.pull_request_abstimmen(argumente).await,
+            "devops_pull_request_abschliessen" => self.pull_request_abschliessen(argumente).await,
             "devops_pipeline_starten" => self.pipeline_starten(argumente).await,
             "devops_profile" => self.profile(argumente),
             sonst => Err(McpError::invalid_params(
@@ -1342,18 +1361,7 @@ impl DevopsServer {
         // `connectionData`. Antwortet der Dienst dort mit einem Fehler (400 bei
         // falscher `api-version`), bricht der Aufruf hier ab; der Fehler läuft
         // nie als Benutzer-ID in den Pfad des `PUT`.
-        let daten = client
-            .json(&verbindungsdaten())
-            .await
-            .map_err(fehler_zu_mcp)?;
-        let benutzer = daten::text(&daten, "authenticatedUser.id").ok_or_else(|| {
-            McpError::internal_error(
-                "Die Benutzer-ID fehlt in der Antwort von connectionData – bitte \
-                 `devops_testen` prüfen."
-                    .to_string(),
-                None,
-            )
-        })?;
+        let benutzer = Self::benutzer_id(&client).await?;
 
         client
             .json(
@@ -1375,6 +1383,160 @@ impl DevopsServer {
             p.id,
             format::stimme_anzeige(wert),
         )))
+    }
+
+    /// Einen Pull Request abschließen – wie „Complete“ im Portal.
+    ///
+    /// Drei Blicke vor dem `PATCH` (Status, Entwurf, `mergeStatus`) sparen eine
+    /// Anfrage, die DevOps ohnehin ablehnen würde; der mitgeschickte
+    /// `lastMergeSourceCommit` verhindert, dass ein **veralteter** Stand
+    /// abgeschlossen wird. Danach wird kurz gepollt, bis DevOps `completed`
+    /// meldet. Eine Richtlinie wird nie umgangen: es gibt keinen
+    /// `bypassPolicy`-Parameter, und was DevOps ablehnt, steht im Klartext in
+    /// der Antwort.
+    async fn pull_request_abschliessen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: AbschliessenParam = argumente(roh)?;
+        let organisation = match self.schreiben_erlaubt(p.verbindung.as_deref()) {
+            Ok(organisation) => organisation,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let projekt = match self.projekt(&organisation, p.projekt.as_deref()) {
+            Ok(projekt) => projekt,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        // Die Strategie wird geprüft, bevor eine Anfrage das Haus verlässt.
+        let strategie = zusammenfuehrung(p.zusammenfuehrung.as_deref())?;
+        let quellbranch_loeschen = p.quellbranch_loeschen.unwrap_or(true);
+
+        let client = Self::client(&organisation)?;
+        let pr = Self::pull_request_lesen(&client, &projekt, p.id).await?;
+        pruefe_abschliessbar(p.id, &pr)?;
+
+        // Das Repo steht im Pull Request; ohne Repo gibt es keinen `PATCH`.
+        let repo = p
+            .repo
+            .as_deref()
+            .map(str::trim)
+            .filter(|repo| !repo.is_empty())
+            .map(str::to_string)
+            .or_else(|| daten::repo_von_pull_request(&pr))
+            .ok_or_else(|| {
+                McpError::internal_error(
+                    format!(
+                        "Das Repo von Pull Request #{} fehlt in der Antwort – bitte `repo` \
+                         angeben.",
+                        p.id
+                    ),
+                    None,
+                )
+            })?;
+        let quelle = daten::text(&pr, "lastMergeSourceCommit.commitId").ok_or_else(|| {
+            McpError::internal_error(
+                format!(
+                    "Der Quell-Commit von Pull Request #{} fehlt in der Antwort – ohne ihn \
+                     ließe sich ein veralteter Stand abschließen.",
+                    p.id
+                ),
+                None,
+            )
+        })?;
+
+        let pfad = format!(
+            "{}/_apis/git/repositories/{}/pullRequests/{}",
+            client::kodieren(&projekt),
+            client::kodieren(&repo),
+            p.id
+        );
+        let nachricht = p
+            .commit_nachricht
+            .as_deref()
+            .map(str::trim)
+            .filter(|nachricht| !nachricht.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                // Wie das Portal: „Merged PR 42: Login reparieren“.
+                format!(
+                    "Merged PR {}: {}",
+                    p.id,
+                    daten::text_oder(&pr, "title", "(ohne Titel)")
+                )
+            });
+
+        let mut rumpf = json!({
+            "completionOptions": {
+                "mergeStrategy": strategie,
+                "deleteSourceBranch": quellbranch_loeschen,
+                "mergeCommitMessage": nachricht,
+                "transitionWorkItems": p.arbeitsitems_uebernehmen.unwrap_or(false),
+            }
+        });
+
+        // Auto-Complete: nicht selbst mergen, sondern den Auftrag hinterlegen.
+        if p.auto_complete.unwrap_or(false) {
+            let benutzer = Self::benutzer_id(&client).await?;
+            rumpf["autoCompleteSetBy"] = json!({ "id": benutzer });
+            let geantwortet = client
+                .json(&Anfrage::patch(pfad, rumpf.to_string()))
+                .await
+                .map_err(|fehler| abschluss_fehler(p.id, fehler))?;
+            return Ok(antwort(format::auto_complete_gesetzt(p.id, &geantwortet)));
+        }
+
+        rumpf["status"] = json!("completed");
+        rumpf["lastMergeSourceCommit"] = json!({ "commitId": quelle });
+
+        let mut geantwortet = client
+            .json(&Anfrage::patch(pfad, rumpf.to_string()))
+            .await
+            .map_err(|fehler| abschluss_fehler(p.id, fehler))?;
+
+        // Kurz pollen: DevOps antwortet auf den `PATCH` oft noch mit `active`.
+        let start = Instant::now();
+        while !abgeschlossen(&geantwortet) && start.elapsed() < ABSCHLUSS_FRIST {
+            tokio::time::sleep(ABSCHLUSS_TAKT).await;
+            geantwortet = Self::pull_request_lesen(&client, &projekt, p.id).await?;
+        }
+        if !abgeschlossen(&geantwortet) {
+            return Err(McpError::invalid_params(
+                format::abschluss_haengt(p.id, &geantwortet),
+                None,
+            ));
+        }
+        Ok(antwort(format::pr_abgeschlossen(
+            &geantwortet,
+            quellbranch_loeschen,
+        )))
+    }
+
+    /// Ein Pull Request, wie DevOps ihn liefert (`GET …/pullRequests/{id}`).
+    async fn pull_request_lesen(
+        client: &Client,
+        projekt: &str,
+        id: u64,
+    ) -> Result<Value, McpError> {
+        client
+            .json(&Anfrage::holen(format!(
+                "{}/_apis/git/pullrequests/{id}",
+                client::kodieren(projekt)
+            )))
+            .await
+            .map_err(fehler_zu_mcp)
+    }
+
+    /// Die ID des angemeldeten Benutzers (für `autoCompleteSetBy`).
+    async fn benutzer_id(client: &Client) -> Result<String, McpError> {
+        let daten = client
+            .json(&verbindungsdaten())
+            .await
+            .map_err(fehler_zu_mcp)?;
+        daten::text(&daten, "authenticatedUser.id").ok_or_else(|| {
+            McpError::internal_error(
+                "Die Benutzer-ID fehlt in der Antwort von connectionData – bitte \
+                 `devops_testen` prüfen."
+                    .to_string(),
+                None,
+            )
+        })
     }
 
     async fn pipeline_starten(&self, roh: Option<JsonObject>) -> Ergebnis {
@@ -1524,6 +1686,81 @@ fn link_typ(art: &str) -> Option<&'static str> {
         "kind" | "child" => Some("System.LinkTypes.Hierarchy-Forward"),
         "verwandt" | "related" => Some("System.LinkTypes.Related"),
         _ => None,
+    }
+}
+
+/// Ist der Pull Request fertig zusammengeführt?
+///
+/// DevOps meldet `completed` erst, wenn der Merge-Commit da ist; beides wird
+/// geprüft, damit ein halbfertiger Stand nicht als Erfolg durchgeht.
+fn abgeschlossen(baum: &Value) -> bool {
+    daten::text(baum, "status").as_deref() == Some("completed")
+        && daten::text(baum, "lastMergeCommit.commitId").is_some()
+}
+
+/// Darf dieser Pull Request abgeschlossen werden?
+///
+/// Drei Gründe sprechen dagegen: ein anderer Status, ein Entwurf und eine
+/// Zusammenführung, die nicht steht (Konflikte, Richtlinien). Jeder Grund wird
+/// benannt – abgeschlossen wird trotzdem nicht.
+fn pruefe_abschliessbar(id: u64, pr: &Value) -> Result<(), McpError> {
+    let status = daten::text(pr, "status").unwrap_or_default();
+    if status != "active" {
+        return Err(McpError::invalid_params(
+            format::abschluss_status(id, &status),
+            None,
+        ));
+    }
+    if daten::wahr(pr, "isDraft") {
+        return Err(McpError::invalid_params(
+            format::abschluss_entwurf(id),
+            None,
+        ));
+    }
+    let merge = daten::text(pr, "mergeStatus").unwrap_or_default();
+    if merge != "succeeded" {
+        return Err(McpError::invalid_params(
+            format::abschluss_nicht_bereit(id, &merge),
+            None,
+        ));
+    }
+    Ok(())
+}
+
+/// Die Zusammenführungsstrategie von Azure DevOps aus der Kurzform.
+fn zusammenfuehrung(wahl: Option<&str>) -> Result<&'static str, McpError> {
+    let wahl = wahl
+        .map(str::trim)
+        .filter(|wahl| !wahl.is_empty())
+        .unwrap_or("noFastForward");
+    // `no-ff` und `no fast forward` sind dasselbe; DevOps schreibt es in camelCase.
+    let kurz: String = wahl
+        .chars()
+        .filter(|zeichen| zeichen.is_alphanumeric())
+        .collect::<String>()
+        .to_ascii_lowercase();
+    match kurz.as_str() {
+        "nofastforward" | "nff" | "noff" | "merge" => Ok("noFastForward"),
+        "squash" => Ok("squash"),
+        "rebase" => Ok("rebase"),
+        "rebasemerge" => Ok("rebaseMerge"),
+        _ => Err(McpError::invalid_params(
+            format!(
+                "`merge_strategy` muss noFastForward (Standard), squash, rebase oder rebaseMerge \
+                 sein, nicht „{wahl}“."
+            ),
+            None,
+        )),
+    }
+}
+
+/// Eine Ablehnung beim Abschließen – mit dem Text von DevOps im Klartext.
+fn abschluss_fehler(id: u64, fehler: DevopsFehler) -> McpError {
+    match fehler {
+        DevopsFehler::Http { status, text } => {
+            McpError::invalid_params(format::abschluss_abgelehnt(id, status, &text), None)
+        }
+        sonst => fehler_zu_mcp(sonst),
     }
 }
 
@@ -1955,6 +2192,45 @@ pub struct AbstimmenParam {
     pub stimme: Option<String>,
 }
 
+/// Parameters of `devops_pull_request_abschliessen`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct AbschliessenParam {
+    /// Organisation; with exactly one the name may be left out.
+    #[serde(rename = "connection", alias = "verbindung", default)]
+    pub verbindung: Option<String>,
+    /// Project; without it the project of the access is used.
+    #[serde(rename = "project", alias = "projekt", default)]
+    pub projekt: Option<String>,
+    /// Repository; without it taken from the pull request.
+    #[serde(default)]
+    pub repo: Option<String>,
+    /// Pull request number.
+    pub id: u64,
+    /// `noFastForward` (default), `squash`, `rebase` or `rebaseMerge`.
+    #[serde(rename = "merge_strategy", alias = "zusammenfuehrung", default)]
+    pub zusammenfuehrung: Option<String>,
+    /// Delete the source branch afterwards (default true).
+    #[serde(
+        rename = "delete_source_branch",
+        alias = "quellbranch_loeschen",
+        default
+    )]
+    pub quellbranch_loeschen: Option<bool>,
+    /// Merge commit message; default `Merged PR <id>: <title>`, like the portal.
+    #[serde(rename = "commit_message", alias = "commit_nachricht", default)]
+    pub commit_nachricht: Option<String>,
+    /// Move the linked work items to their next state (default false).
+    #[serde(
+        rename = "transition_work_items",
+        alias = "arbeitsitems_uebernehmen",
+        default
+    )]
+    pub arbeitsitems_uebernehmen: Option<bool>,
+    /// Only arm auto-complete instead of completing now (default false).
+    #[serde(rename = "auto_complete", default)]
+    pub auto_complete: Option<bool>,
+}
+
 /// Parameters of `devops_pipeline_starten`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct PipelineParam {
@@ -2076,7 +2352,7 @@ mod tests {
     fn alle_werkzeuge_tragen_den_richtigen_hinweis() {
         let server = ohne_organisationen();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 27, "26 Werkzeuge plus devops_profile");
+        assert_eq!(werkzeuge.len(), 28, "27 Werkzeuge plus devops_profile");
 
         let schreibend = [
             "devops_workitem_anlegen",
@@ -2086,6 +2362,7 @@ mod tests {
             "devops_pull_request_anlegen",
             "devops_pull_request_kommentieren",
             "devops_pull_request_abstimmen",
+            "devops_pull_request_abschliessen",
             "devops_pipeline_starten",
         ];
 
@@ -2117,8 +2394,9 @@ mod tests {
         assert_eq!(namen[0], "devops_status");
         assert_eq!(namen[17], "devops_lauf_log");
         assert_eq!(namen[18], "devops_workitem_anlegen");
-        assert_eq!(namen[25], "devops_pipeline_starten");
-        assert_eq!(namen[26], "devops_profile");
+        assert_eq!(namen[25], "devops_pull_request_abschliessen");
+        assert_eq!(namen[26], "devops_pipeline_starten");
+        assert_eq!(namen[27], "devops_profile");
     }
 
     #[test]
@@ -2225,6 +2503,7 @@ mod tests {
                 "devops_pull_request_abstimmen",
                 json!({ "repo": "r", "id": 1, "stimme": "approve" }),
             ),
+            ("devops_pull_request_abschliessen", json!({ "id": 1 })),
             ("devops_pipeline_starten", json!({ "pipeline": 7 })),
         ] {
             let text = text_von(aufruf(&server, name, argumente));
@@ -2308,10 +2587,91 @@ mod tests {
         assert_eq!(stimme_wert("reset"), Some(0));
         assert_eq!(stimme_wert("vielleicht"), None);
 
+        assert_eq!(zusammenfuehrung(None), Ok("noFastForward"));
+        assert_eq!(zusammenfuehrung(Some("  ")), Ok("noFastForward"));
+        assert_eq!(zusammenfuehrung(Some("squash")), Ok("squash"));
+        assert_eq!(zusammenfuehrung(Some("Rebase")), Ok("rebase"));
+        assert_eq!(zusammenfuehrung(Some("rebase-merge")), Ok("rebaseMerge"));
+        assert_eq!(zusammenfuehrung(Some("no-ff")), Ok("noFastForward"));
+        assert_eq!(zusammenfuehrung(Some("octopus")).unwrap_err().message, "`merge_strategy` muss noFastForward (Standard), squash, rebase oder rebaseMerge sein, nicht „octopus“.");
+
         assert_eq!(
             patch("add", "/fields/System.Title", json!("x")),
             json!({ "op": "add", "path": "/fields/System.Title", "value": "x" })
         );
+    }
+
+    #[test]
+    fn nur_ein_fertiger_pull_request_darf_abgeschlossen_werden() {
+        let fertig = json!({ "status": "active", "mergeStatus": "succeeded" });
+        assert!(pruefe_abschliessbar(42, &fertig).is_ok());
+        assert!(abgeschlossen(
+            &json!({ "status": "completed", "lastMergeCommit": { "commitId": "abc" } })
+        ));
+        // `completed` ohne Merge-Commit ist kein Erfolg.
+        assert!(!abgeschlossen(&json!({ "status": "completed" })));
+        assert!(!abgeschlossen(&fertig));
+
+        let zu = json!({ "status": "completed", "mergeStatus": "succeeded" });
+        let fehler = pruefe_abschliessbar(42, &zu).unwrap_err();
+        assert!(
+            fehler.message.contains("bereits abgeschlossen"),
+            "{fehler:?}"
+        );
+
+        let weg = json!({ "status": "abandoned" });
+        let fehler = pruefe_abschliessbar(42, &weg).unwrap_err();
+        assert!(fehler.message.contains("verworfen"), "{fehler:?}");
+
+        let entwurf = json!({ "status": "active", "isDraft": true });
+        let fehler = pruefe_abschliessbar(42, &entwurf).unwrap_err();
+        assert!(fehler.message.contains("Entwurf"), "{fehler:?}");
+
+        let konflikt = json!({ "status": "active", "mergeStatus": "conflicts" });
+        let fehler = pruefe_abschliessbar(42, &konflikt).unwrap_err();
+        assert!(fehler.message.contains("Konflikte"), "{fehler:?}");
+
+        let richtlinie = json!({ "status": "active", "mergeStatus": "rejectedByPolicy" });
+        let fehler = pruefe_abschliessbar(42, &richtlinie).unwrap_err();
+        assert!(fehler.message.contains("Richtlinien"), "{fehler:?}");
+
+        let rechnet = json!({ "status": "active", "mergeStatus": "queued" });
+        let fehler = pruefe_abschliessbar(42, &rechnet).unwrap_err();
+        assert!(fehler.message.contains("berechnet"), "{fehler:?}");
+    }
+
+    #[test]
+    fn eine_ablehnung_nennt_den_text_von_devops() {
+        let fehler = abschluss_fehler(
+            42,
+            DevopsFehler::Http {
+                status: 400,
+                text: "TF401185: A policy on the pull request is not satisfied.".into(),
+            },
+        );
+        assert_eq!(
+            fehler.message,
+            format::abschluss_abgelehnt(
+                42,
+                400,
+                "TF401185: A policy on the pull request is not satisfied."
+            )
+        );
+        assert!(fehler.message.contains("TF401185"), "{fehler:?}");
+        assert!(fehler.message.contains("Richtlinien"), "{fehler:?}");
+        assert!(
+            fehler.message.contains("Umgangen wird nichts"),
+            "{fehler:?}"
+        );
+
+        // Ein Netzfehler bleibt ein Netzfehler und nennt keinen PAT.
+        let fehler = abschluss_fehler(
+            42,
+            DevopsFehler::Anmeldung {
+                verbindung: "beispiel".into(),
+            },
+        );
+        assert!(fehler.message.contains("beispiel"), "{fehler:?}");
     }
 
     #[test]

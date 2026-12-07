@@ -67,6 +67,12 @@ pub const ITERATION: &str = "sprint-1";
 /// Absichtlich eine eigene Zeichenkette und **nicht** die Konstante aus dem
 /// Client: sonst würde eine falsche Version im Code nicht auffallen.
 pub const VORSCHAU_VERSION: &str = "7.1-preview.1";
+/// Der Quell-Commit des Pull Requests der Attrappe.
+pub const QUELLE: &str = "abcdef1234567890";
+/// Ein neuerer Quell-Commit (Testfall „veralteter Stand“).
+pub const QUELLE_NEU: &str = "fedcba0987654321";
+/// Der Merge-Commit, den DevOps nach dem Abschließen meldet.
+pub const MERGE_COMMIT: &str = "1a2b3c4d5e6f7a8b9c0d";
 /// Die Meldung, die Azure DevOps für einen Vorschau-Endpunkt mit falscher
 /// `api-version` gibt (`InvalidApiVersionException`).
 pub const VORSCHAU_MELDUNG: &str = "The resource is under preview. Please, use the \
@@ -167,6 +173,44 @@ struct Zustand {
     zu_viele: AtomicUsize,
     /// `connectionData` antwortet mit `400` – auch bei richtiger `api-version`.
     verbindungsdaten_fehler: AtomicBool,
+    /// Was die Attrappe über den Pull Request weiß (Schließen, Entwurf, Konflikt).
+    pr: Mutex<PrZustand>,
+}
+
+/// Der Zustand des Pull Requests der Attrappe.
+#[derive(Debug, Clone)]
+struct PrZustand {
+    /// Der Quell-Commit, den DevOps gerade für aktuell hält.
+    quelle: String,
+    /// Nach dem ersten Lesen wechselt der Quell-Commit (Testfall „veraltet“).
+    quelle_wechselt: bool,
+    /// So viele Blicke nach dem Abschluss meldet DevOps noch `active`.
+    verzoegerung: usize,
+    /// Der Merge-Commit, sobald abgeschlossen ist.
+    abgeschlossen: Option<String>,
+    /// Der Pull Request ist ein Entwurf.
+    entwurf: bool,
+    /// Der `mergeStatus` (`succeeded`, `conflicts`, …).
+    merge_status: String,
+    /// Das `PATCH` wird mit einem Richtlinien-Fehler abgelehnt.
+    richtlinie: bool,
+    /// Wurde der Quellbranch beim Abschluss gelöscht?
+    quellbranch_geloescht: bool,
+}
+
+impl Default for PrZustand {
+    fn default() -> Self {
+        PrZustand {
+            quelle: QUELLE.to_string(),
+            quelle_wechselt: false,
+            verzoegerung: 0,
+            abgeschlossen: None,
+            entwurf: false,
+            merge_status: "succeeded".to_string(),
+            richtlinie: false,
+            quellbranch_geloescht: false,
+        }
+    }
 }
 
 /// Eine laufende Attrappe.
@@ -194,6 +238,7 @@ impl Attrappe {
             anmeldeseite: AtomicBool::new(false),
             zu_viele: AtomicUsize::new(0),
             verbindungsdaten_fehler: AtomicBool::new(false),
+            pr: Mutex::new(PrZustand::default()),
         });
 
         let app = Router::new()
@@ -239,6 +284,31 @@ impl Attrappe {
         self.zustand
             .verbindungsdaten_fehler
             .store(true, Ordering::SeqCst);
+    }
+
+    /// Der Pull Request ist ein Entwurf.
+    pub fn entwurf(&self) {
+        griff(&self.zustand.pr).entwurf = true;
+    }
+
+    /// Die Zusammenführung steht auf `conflicts`.
+    pub fn konflikt(&self) {
+        griff(&self.zustand.pr).merge_status = "conflicts".to_string();
+    }
+
+    /// `PATCH …/pullRequests/{id}` wird mit einem Richtlinien-Fehler abgelehnt.
+    pub fn richtlinie_blockiert(&self) {
+        griff(&self.zustand.pr).richtlinie = true;
+    }
+
+    /// So viele Blicke nach dem Abschluss meldet DevOps noch `active`.
+    pub fn abschluss_verzoegern(&self, blicke: usize) {
+        griff(&self.zustand.pr).verzoegerung = blicke;
+    }
+
+    /// Der Quell-Commit wechselt nach dem ersten Lesen (veralteter Stand).
+    pub fn quelle_wechselt(&self) {
+        griff(&self.zustand.pr).quelle_wechselt = true;
     }
 }
 
@@ -303,7 +373,7 @@ async fn bearbeiten(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Re
         return als_antwort(vorschau_fehler());
     }
 
-    let antwort = beantworten(&muster, &methode, &abfrage, &rumpf);
+    let antwort = beantworten(&muster, &methode, &abfrage, &rumpf, &zustand);
     match antwort {
         Some(antwort) => als_antwort(antwort),
         None => (
@@ -374,6 +444,7 @@ fn beantworten(
     methode: &str,
     abfrage: &BTreeMap<String, String>,
     rumpf: &str,
+    zustand: &Zustand,
 ) -> Option<Antwort> {
     let ist_post = methode.eq_ignore_ascii_case("post");
     let ist_patch = methode.eq_ignore_ascii_case("patch");
@@ -596,16 +667,17 @@ fn beantworten(
             }));
         }
         // Detail (`…/pullrequests/42`) oder Liste (`…/pullrequests`).
-        if pfad
-            .rsplit('/')
-            .next()
-            .is_some_and(|letzte| letzte.chars().all(|zeichen| zeichen.is_ascii_digit()))
-        {
-            return json_wert(pull_request());
+        let nummer = pfad.rsplit('/').next().unwrap_or_default();
+        let einzeln = !nummer.is_empty() && nummer.chars().all(|zeichen| zeichen.is_ascii_digit());
+        if einzeln && ist_patch {
+            return Some(abschliessen(zustand, rumpf));
+        }
+        if einzeln {
+            return json_wert(pull_request_json(zustand));
         }
         return json_wert(json!({
             "count": 2,
-            "value": [ pull_request(), pull_request_von_anna() ]
+            "value": [ pull_request_json(zustand), pull_request_von_anna() ]
         }));
     }
 
@@ -720,18 +792,25 @@ fn item(id: u64) -> Value {
     })
 }
 
-/// Der Pull Request der Attrappe.
-fn pull_request() -> Value {
-    json!({
+/// Der Pull Request der Attrappe, wie DevOps ihn gerade sieht.
+fn pull_request_json(zustand: &Zustand) -> Value {
+    let mut pr = griff(&zustand.pr);
+    pr_json(&mut pr)
+}
+
+/// Derselbe Pull Request ohne eigene Sperre (für Aufrufer, die sie halten).
+fn pr_json(pr: &mut PrZustand) -> Value {
+    let mut wert = json!({
         "pullRequestId": PR,
         "title": "Login reparieren",
         "status": "active",
-        "isDraft": false,
+        "isDraft": pr.entwurf,
         "createdBy": { "displayName": BENUTZER },
         "creationDate": "2026-11-20T09:00:00Z",
         "sourceRefName": "refs/heads/feature/login",
         "targetRefName": "refs/heads/main",
-        "mergeStatus": "succeeded",
+        "mergeStatus": pr.merge_status,
+        "lastMergeSourceCommit": { "commitId": pr.quelle },
         "description": "<div>Bitte prüfen.</div>",
         "repository": { "id": REPO_ID, "name": REPO, "project": { "id": PROJEKT_ID } },
         "reviewers": [
@@ -739,7 +818,78 @@ fn pull_request() -> Value {
             { "displayName": "Ben", "vote": -5 }
         ],
         "_links": { "web": { "href": "https://dev.azure.com/x/pr/42" } }
-    })
+    });
+    if let Some(commit) = pr.abgeschlossen.clone() {
+        // DevOps meldet erst nach kurzer Zeit `completed` – und erst dann steht
+        // der Merge-Commit im Pull Request.
+        if pr.verzoegerung > 0 {
+            pr.verzoegerung -= 1;
+        } else {
+            wert["status"] = json!("completed");
+            wert["lastMergeCommit"] = json!({ "commitId": commit, "comment": "Merged" });
+        }
+    }
+    // Nach dem ersten Lesen wechselt der Quell-Commit (Testfall „veraltet“).
+    if pr.quelle_wechselt {
+        pr.quelle_wechselt = false;
+        pr.quelle = QUELLE_NEU.to_string();
+    }
+    wert
+}
+
+/// `PATCH …/pullRequests/{id}`: abschließen oder Auto-Complete hinterlegen.
+fn abschliessen(zustand: &Zustand, rumpf: &str) -> Antwort {
+    let gelesen = serde_json::from_str::<Value>(rumpf).unwrap_or(Value::Null);
+    let mut pr = griff(&zustand.pr);
+
+    // Richtlinien blockieren: genau der Fall, den das Werkzeug nennen muss.
+    if pr.richtlinie {
+        return Antwort::Fehler {
+            status: StatusCode::BAD_REQUEST,
+            text: json!({
+                "message": "TF401185: A policy on the pull request is not satisfied. The required \
+                            reviewers must approve and the build validation must pass.",
+                "typeKey": "PolicyEvaluationException",
+                "errorCode": 0
+            })
+            .to_string(),
+        };
+    }
+
+    if gelesen.get("status").and_then(Value::as_str) == Some("completed") {
+        // Wie der echte Dienst: ein veralteter Quell-Commit wird abgelehnt.
+        let mitgeschickt = gelesen
+            .get("lastMergeSourceCommit")
+            .and_then(|commit| commit.get("commitId"))
+            .and_then(Value::as_str);
+        if mitgeschickt != Some(pr.quelle.as_str()) {
+            return Antwort::Fehler {
+                status: StatusCode::BAD_REQUEST,
+                text: json!({
+                    "message": format!(
+                        "TF401181: The source branch has been updated since the pull request was \
+                         read. Current commit is {}.",
+                        pr.quelle
+                    ),
+                    "typeKey": "PullRequestSourceBranchUpdatedException",
+                    "errorCode": 0
+                })
+                .to_string(),
+            };
+        }
+        pr.abgeschlossen = Some(MERGE_COMMIT.to_string());
+        pr.quellbranch_geloescht = gelesen
+            .get("completionOptions")
+            .and_then(|optionen| optionen.get("deleteSourceBranch"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    }
+
+    let mut wert = pr_json(&mut pr);
+    if let Some(benutzer) = gelesen.get("autoCompleteSetBy") {
+        wert["autoCompleteSetBy"] = benutzer.clone();
+    }
+    Antwort::Json(wert)
 }
 
 /// Ein Pull Request von jemand anderem (für den Ersteller-Filter).

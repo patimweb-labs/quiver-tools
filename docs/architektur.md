@@ -587,7 +587,7 @@ die Semantik, nicht den Code (SPEC §6). Die Aufrufe sind an der REST-Dokumentat
 | `html` | HTML → Text für Beschreibungen, Kriterien und Kommentare | keiner |
 | `wiql` | WIQL aus den Komfort-Parametern (`text`, `status`, `typ`, `zugewiesen_an_mich`) | keiner |
 | `format` | reine Funktionen: Daten → knapper Text, gekürzt über `mcp::kuerzen` | keiner |
-| `server` | die 26 MCP-Werkzeuge (plus `devops_profile` aus dem Kern) | Organisationen aus der Umgebung |
+| `server` | die 27 MCP-Werkzeuge (plus `devops_profile` aus dem Kern) | Organisationen aus der Umgebung |
 
 Datenfluss eines **lesenden** Aufrufs:
 
@@ -644,6 +644,13 @@ Regeln, die dort gelten:
   Anzeigenamen; `ersteller` filtert darum nach dem Anzeigenamen (Teiltreffer).
 - **`devops_profile` kommt aus dem Kern.** Bei `mehrfach` gibt es kein einzelnes Profil;
   das Werkzeug antwortet mit derselben Liste wie `devops_status` (ohne PAT).
+- **Abschließen ist kein Umgehen.** `devops_pull_request_abschliessen` liest den Pull
+  Request (Status, Entwurf, `mergeStatus`), schickt `status: completed` mit
+  `lastMergeSourceCommit` aus dieser Antwort (ein veralteter Stand wird so abgelehnt) und
+  pollt danach höchstens 20 s bis `completed` **und** Merge-Commit. Einen
+  `bypassPolicy`-Parameter gibt es **nicht**; was DevOps ablehnt, steht wörtlich in der
+  Antwort. `auto_complete: true` setzt stattdessen `autoCompleteSetBy` (eigene ID aus
+  `connectionData`) und merkt nicht selbst.
 - `crates/devops/tests/attrappe` bildet eine Organisation nach: Basic-Anmeldung mit zwei
   gültigen PATs, alle benutzten Endpunkte, auf Wunsch `401`, `203` mit HTML und `429` mit
   `Retry-After`. Jeder Aufruf wird mitgeschrieben (Pfad, Methode, Abfrage, Rumpf,

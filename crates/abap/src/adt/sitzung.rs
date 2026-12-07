@@ -52,6 +52,10 @@ struct Vermerk {
     /// Handles, bevor eine Anfrage hinausgeht.
     name: String,
     url: String,
+    /// Der Auftrag, in dem das Objekt schon steckt (`CORRNR`), leer bei
+    /// lokalen Objekten. Damit schreibt ein zweiter Aufruf mit `lockHandle`
+    /// ohne `transport` in denselben Auftrag.
+    auftrag: String,
 }
 
 /// Eine stateful Sitzung mit ihren Locks.
@@ -119,14 +123,34 @@ impl Sitzung {
 
     /// Einen Handle merken, nachdem das Sperren geklappt hat.
     pub fn merken(&self, objekt_url: &str, objekt_name: &str, handle: &str) {
+        self.merken_mit_auftrag(objekt_url, objekt_name, handle, "");
+    }
+
+    /// Einen Handle samt Transportauftrag merken (`CORRNR` aus der Sperre).
+    pub fn merken_mit_auftrag(
+        &self,
+        objekt_url: &str,
+        objekt_name: &str,
+        handle: &str,
+        auftrag: &str,
+    ) {
         griff(&self.locks).insert(
             objekt_url.to_string(),
             Vermerk {
                 handle: handle.to_string(),
                 name: objekt_name.to_string(),
                 url: objekt_url.to_string(),
+                auftrag: auftrag.trim().to_string(),
             },
         );
+    }
+
+    /// Der Auftrag, den SAP beim Sperren dieses Objekts gemeldet hat.
+    pub fn auftrag_fuer(&self, objekt_url: &str) -> Option<String> {
+        griff(&self.locks)
+            .get(objekt_url)
+            .map(|vermerk| vermerk.auftrag.clone())
+            .filter(|auftrag| !auftrag.is_empty())
     }
 
     /// Einen Handle vergessen (nach dem Entsperren).

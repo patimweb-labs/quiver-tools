@@ -52,6 +52,7 @@ use crate::adt::AdtFehler;
 use crate::format;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
+use crate::teile;
 use crate::werkzeug::{MEHRFACH_EINZAHL, MEHRFACH_TITEL, TITEL};
 
 /// Die Endpunkte, abgelesen bei `abap-adt-api` (`build/api/*.js`).
@@ -234,8 +235,10 @@ impl AbapServer {
             lesend::<LesenParam>(
                 "abap_read",
                 "Read source",
-                "Reads the main source of an object (class, program, function group, interface …). \
-                 Shortened with `max_chars` (default 20000).",
+                "Reads the source of an object (class, program, function group, interface …) as \
+                 plain text. `include` picks a part of a class: `main` (default), `testclasses`, \
+                 `definitions`, `implementations` or `macros`; a class without that include says so \
+                 instead of failing. Shortened with `max_chars` (default 20000).",
             ),
             lesend::<ObjektParam>(
                 "abap_where_used",
@@ -350,7 +353,8 @@ impl AbapServer {
                 "abap_lock",
                 "Lock object",
                 "Locks an object for editing and returns the lock handle. The handle is valid only in \
-                 this session and has to go to abap_write or be released with abap_unlock. Only \
+                 this session and has to go to abap_write or be released with abap_unlock. An \
+                 include address (`…/includes/testclasses`) locks the class it belongs to. Only \
                  objects in the customer namespace (Z*, Y*, /…/); the `write` switch has to be on \
                  for the system.",
             ),
@@ -363,10 +367,13 @@ impl AbapServer {
             schreibend::<SchreibParam>(
                 "abap_write",
                 "Write source",
-                "Writes (saves) the complete source of an object. Without `lockHandle` the object is \
-                 locked, written and unlocked again; with `lockHandle` the lock stays. At most 2 MB, \
-                 customer namespace only, only with `write` switched on. Activate afterwards with \
-                 abap_activate.",
+                "Writes (saves) the complete source of an object: a class include (`include` = \
+                 `main`, `testclasses`, `definitions`, `implementations`, `macros`), a program or \
+                 any other source object. Without `lockHandle` the class or object is locked, \
+                 written and unlocked again; with `lockHandle` the lock stays, so several includes \
+                 of one class go under one lock and are activated once. An empty source empties an \
+                 include – ADT cannot delete one. At most 2 MB, customer namespace only, only with \
+                 `write` switched on. Activate afterwards with abap_activate.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
@@ -564,6 +571,26 @@ impl AbapServer {
             object_url: p.object_url.clone(),
             typ: p.typ.clone(),
         };
+        let mut art = teile::Art::aus_text(p.include.as_deref())
+            .map_err(|text| McpError::invalid_params(text, None))?;
+        // Nennt die Adresse selbst ein Include (`…/includes/testclasses`), gilt
+        // das; gelesen wird dann am Objekt, denn das Include antwortet mit
+        // Quelltext und nicht mit einer Objektstruktur.
+        let mut objekt_param = objekt_param;
+        if let Some(url) = objekt_param
+            .object_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        {
+            let basis = teile::objekt_url(url);
+            if basis != url {
+                if p.include.is_none() {
+                    art = teile::aus_url(url).unwrap_or(art);
+                }
+                objekt_param.object_url = Some(basis);
+            }
+        }
         let object = self.aufloesen(&system, &objekt_param).await?;
         if object.typ.starts_with("DEVC") {
             return Ok(antwort(format!(
@@ -572,23 +599,55 @@ impl AbapServer {
                 object.name, object.name
             )));
         }
+        self.include_pruefen(&object, art)?;
 
+        // Quelltext grundsätzlich als Klartext: mit `*/*` antwortet ADT auf ein
+        // Include mit „Accepted content types: text/plain“ (Vorgabe B2).
+        let url = art.lese_url(&object.objekt_url, &object.quelltext_url);
+        let mut anfrage = Anfrage::holen(&url).mit_annahme("text/plain");
+        if art.ist_haupt() {
+            anfrage = anfrage.mit_abfrage("version", "active");
+        }
         let client = Self::client(&system)?;
-        let quelle = client
-            .holen(
-                &Anfrage::holen(&object.quelltext_url)
-                    .mit_annahme("text/plain")
-                    .mit_abfrage("version", "active"),
-            )
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let quelle = match client.anfrage(&anfrage).await {
+            Ok(geantwortet) => geantwortet.text,
+            // Ein fehlendes Include ist keine Ausnahme, sondern eine Auskunft:
+            // „kein Include“ statt „no inactive version“ (Vorgabe B2).
+            Err(fehler) if !art.ist_haupt() && fehlt_das_ziel(&fehler) => {
+                return Ok(antwort(format::kein_include(&object.name, art.name())))
+            }
+            Err(fehler) => return Err(fehler_zu_mcp(&system, fehler)),
+        };
+
         let max_zeichen = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
-        Ok(antwort(format::quelltext(
+        Ok(antwort(format::quelltext_teil(
             &object.name,
-            &object.quelltext_url,
+            (!art.ist_haupt()).then(|| art.name()),
+            &url,
             &quelle,
             max_zeichen,
         )))
+    }
+
+    /// Includes gibt es nur bei Klassen – der Name allein reicht dafür nicht.
+    fn include_pruefen(&self, objekt: &Objekt, art: teile::Art) -> Result<(), McpError> {
+        if art.ist_haupt() || objekt.typ.to_uppercase().starts_with("CLAS") {
+            return Ok(());
+        }
+        Err(McpError::invalid_params(
+            format!(
+                "{} ist ein {} und hat keine Klassen-Includes – `include` gilt nur für CLAS \
+                 ({}). Ohne `include` wird der Hauptquelltext gelesen bzw. geschrieben.",
+                objekt.name,
+                if objekt.typ.is_empty() {
+                    "Objekt"
+                } else {
+                    objekt.typ.as_str()
+                },
+                teile::namen()
+            ),
+            None,
+        ))
     }
 
     async fn verwendungen(&self, roh: Option<JsonObject>) -> Ergebnis {
@@ -1250,7 +1309,12 @@ impl AbapServer {
             .sperren(&objekt.objekt_url, &modus)
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        sitzung.merken(&objekt.objekt_url, &objekt.name, &sperre.handle);
+        sitzung.merken_mit_auftrag(
+            &objekt.objekt_url,
+            &objekt.name,
+            &sperre.handle,
+            &sperre.auftrag,
+        );
         Ok(antwort(format::sperre(
             &objekt.name,
             &objekt.objekt_url,
@@ -1283,12 +1347,33 @@ impl AbapServer {
     }
 
     /// `abap_write`: Quelltext speichern, Sperre wie `finally` behandeln.
+    ///
+    /// Mit `include` geht der Quelltext in ein Klassen-Include; die Sperre
+    /// liegt auf der **Klasse**, damit mehrere Includes unter **einer** Sperre
+    /// geschrieben werden können (Vorgabe 2, 3, B5). Ohne eigene Sperre wird
+    /// gesperrt und wieder entsperrt – auch wenn das Schreiben scheitert.
     async fn schreiben(&self, roh: Option<JsonObject>) -> Ergebnis {
         let p: SchreibParam = argumente(roh)?;
         let system = match self.schreiben_erlaubt(p.system.as_deref()) {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
+        // `include` steht im Parameter; nennt die Adresse selbst ein Include
+        // (`…/includes/testclasses`), gilt das – sonst schriebe ein Agent, der
+        // die Adresse aus abap_object_structure kopiert, in die Hauptquelle.
+        let mut art = teile::Art::aus_text(p.include.as_deref())
+            .map_err(|text| McpError::invalid_params(text, None))?;
+        if p.include
+            .as_deref()
+            .map(str::trim)
+            .filter(|wert| !wert.is_empty())
+            .is_none()
+        {
+            if let Some(aus_url) = p.object_url.as_deref().and_then(teile::aus_url) {
+                art = aus_url;
+            }
+        }
+
         let objekt_param = p.objekt_param();
         self.namensraum_pruefen(&objekt_param)?;
         if p.source.len() > schreiben::MAX_QUELLE {
@@ -1306,38 +1391,52 @@ impl AbapServer {
         let sitzung = self.sitzung(&system)?;
         let uebergeben = uebergebener_handle(p.lock_handle.as_deref());
         if let Some(handle) = &uebergeben {
-            if !self.ist_bekannter_handle(&sitzung, &p.name, &p.object_url, handle) {
+            if !self.ist_bekannter_handle(
+                &sitzung,
+                &objekt_param.name,
+                &objekt_param.object_url,
+                handle,
+            ) {
                 return Err(unbekannter_handle());
             }
         }
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
-        let (handle, selbst_gesperrt) = self
+        self.include_pruefen(&objekt, art)?;
+
+        let sperrung = self
             .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
             .await?;
         let ergebnis = self
-            .quelle_schreiben(
+            .teil_schreiben(
                 &sitzung,
                 &system,
-                &objekt,
-                &p.source,
+                &Teil {
+                    objekt: &objekt,
+                    art,
+                    quelle: &p.source,
+                },
                 p.transport.as_deref(),
-                &handle,
+                &sperrung,
             )
             .await;
         // Wie `finally` in der Vorlage: auch nach einem gescheiterten Schreiben
         // wird die selbst geholte Sperre freigegeben.
-        let freigegeben = if selbst_gesperrt {
-            self.freigeben(&sitzung, &objekt, &handle).await
+        let freigegeben = if sperrung.selbst_gesperrt {
+            self.freigeben(&sitzung, &objekt, &sperrung.handle).await
         } else {
             false
         };
-        ergebnis?;
-        Ok(antwort(format::geschrieben(
-            &objekt.name,
-            p.source.chars().count(),
+        let geschrieben = ergebnis?;
+        Ok(antwort(format::geschrieben_teil(&format::Geschrieben {
+            name: &objekt.name,
+            include: (!art.ist_haupt()).then(|| art.name()),
+            zeichen: p.source.chars().count(),
             freigegeben,
-        )))
+            angelegt: geschrieben.angelegt,
+            leer: p.source.trim().is_empty(),
+            auftrag: geschrieben.auftrag.as_deref(),
+        })))
     }
 
     /// `abap_activate`: aktivieren und die Meldungen zeigen.
@@ -1405,15 +1504,10 @@ impl AbapServer {
             ));
         }
         let beschreibung = pflicht(&p.description, "description")?;
+        let sprache = system.sprache.clone();
 
-        let rumpf = schreiben::anlege_rumpf(
-            art,
-            name,
-            paket,
-            beschreibung,
-            &system.sprache,
-            &system.benutzer,
-        );
+        let rumpf =
+            schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer);
         let anfrage = mit_transport(
             Anfrage::senden(Methode::Post, schreiben::anlege_pfad(art), rumpf)
                 .mit_annahme("application/*")
@@ -1478,14 +1572,14 @@ impl AbapServer {
             daten::textelemente_url(&objekt.typ, &objekt.name),
             kategorie.name()
         );
-        let (handle, selbst_gesperrt) = self
+        let sperrung = self
             .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
             .await?;
         let anfrage = mit_transport(
             Anfrage::senden(Methode::Put, url, rumpf)
                 .mit_annahme(medientyp.clone())
                 .mit_kopf("Content-Type", format!("{medientyp}; charset=UTF-8"))
-                .mit_abfrage("lockHandle", handle.clone()),
+                .mit_abfrage("lockHandle", sperrung.handle.clone()),
             p.transport.as_deref(),
         );
         let ergebnis = sitzung
@@ -1493,8 +1587,8 @@ impl AbapServer {
             .await
             .map(|_| ())
             .map_err(|fehler| fehler_zu_mcp(&system, fehler));
-        let freigegeben = if selbst_gesperrt {
-            self.freigeben(&sitzung, &objekt, &handle).await
+        let freigegeben = if sperrung.selbst_gesperrt {
+            self.freigeben(&sitzung, &objekt, &sperrung.handle).await
         } else {
             false
         };
@@ -1549,7 +1643,18 @@ impl AbapServer {
         system: &System,
         p: &ObjektParam,
     ) -> Result<Objekt, McpError> {
-        let objekt = self.aufloesen(system, p).await?;
+        // Eine Include- oder Quelltext-Adresse gehört zum Objekt: gesperrt und
+        // geschrieben wird am Objekt, nicht an seinem Include (Vorgabe 2, 7).
+        let mut p = p.clone();
+        if let Some(url) = p
+            .object_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty())
+        {
+            p.object_url = Some(teile::objekt_url(url));
+        }
+        let objekt = self.aufloesen(system, &p).await?;
         let gemeldet = [
             Some(objekt.name.clone()),
             schreiben::name_aus_url(&objekt.objekt_url),
@@ -1581,24 +1686,38 @@ impl AbapServer {
     }
 
     /// Der Handle für einen Schreibvorgang: der bereits geprüfte übergebene
-    /// oder ein frisch geholter. Das zweite Feld sagt, ob **wir** gesperrt haben
-    /// und darum wieder freigeben müssen.
+    /// oder ein frisch geholter. Dazu der Transportauftrag, den SAP beim
+    /// Sperren meldet (`CORRNR`), falls das Objekt schon in einem steckt.
     async fn handle_besorgen(
         &self,
         sitzung: &Sitzung,
         system: &System,
         objekt: &Objekt,
         uebergeben: Option<String>,
-    ) -> Result<(String, bool), McpError> {
+    ) -> Result<Sperrung, McpError> {
         match uebergeben {
-            Some(handle) => Ok((handle, false)),
+            Some(handle) => Ok(Sperrung {
+                auftrag: sitzung.auftrag_fuer(&objekt.objekt_url),
+                handle,
+                selbst_gesperrt: false,
+            }),
             None => {
                 let sperre = sitzung
                     .sperren(&objekt.objekt_url, "MODIFY")
                     .await
                     .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-                sitzung.merken(&objekt.objekt_url, &objekt.name, &sperre.handle);
-                Ok((sperre.handle, true))
+                sitzung.merken_mit_auftrag(
+                    &objekt.objekt_url,
+                    &objekt.name,
+                    &sperre.handle,
+                    &sperre.auftrag,
+                );
+                Ok(Sperrung {
+                    auftrag: Some(sperre.auftrag.clone())
+                        .filter(|auftrag| !auftrag.trim().is_empty()),
+                    handle: sperre.handle,
+                    selbst_gesperrt: true,
+                })
             }
         }
     }
@@ -1633,14 +1752,102 @@ impl AbapServer {
         }
     }
 
-    /// Den Quelltext in den Hauptinclude schreiben (`setObjectSource`).
-    async fn quelle_schreiben(
+    /// Eine gespeicherte Quelle lesen, um sie mit der neuen zu vergleichen.
+    ///
+    /// Kein Fehler, wenn es sie nicht gibt (ein Include entsteht erst): dann
+    /// gibt es auch nichts zu verlieren.
+    async fn gespeicherte_quelle(&self, system: &System, url: &str) -> Option<String> {
+        let client = Self::client(system).ok()?;
+        match client
+            .anfrage(&Anfrage::holen(url).mit_annahme("text/plain"))
+            .await
+        {
+            Ok(geantwortet) => Some(geantwortet.text),
+            Err(fehler) => {
+                tracing::debug!(
+                    system = %system.name,
+                    ziel = %url,
+                    "gespeicherte Quelle nicht gelesen: {fehler}"
+                );
+                None
+            }
+        }
+    }
+
+    /// Den Quelltext schreiben – Hauptquelle oder Klassen-Include (Vorgabe 2, 3).
+    ///
+    /// Für `testclasses` wird das Include vorher angelegt, wenn es fehlt; ein
+    /// zweiter Anlauf auf ein vorhandenes Include scheitert bei SAP. Der
+    /// Transport geht als `corrNr` mit – und zwar der **Auftrag**, nicht die
+    /// Aufgabe (Aufgabe → `E070-STRKORR`).
+    async fn teil_schreiben(
         &self,
         sitzung: &Sitzung,
         system: &System,
-        objekt: &Objekt,
-        quelle: &str,
+        teil: &Teil<'_>,
         transport: Option<&str>,
+        sperrung: &Sperrung,
+    ) -> Result<Geschriebenes, McpError> {
+        let Teil {
+            objekt,
+            art,
+            quelle,
+        } = *teil;
+        let auftrag = self
+            .auftrag(system, transport, sperrung.auftrag.as_deref())
+            .await;
+        let ziel = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
+        let mut angelegt = false;
+
+        // Das Test-Include gibt es erst, wenn es angelegt ist. Ein POST auf ein
+        // vorhandenes Include lehnt ADT ab, deshalb immer erst lesen.
+        if art == teile::Art::Testclasses
+            && self
+                .gespeicherte_quelle(
+                    system,
+                    &art.lese_url(&objekt.objekt_url, &objekt.quelltext_url),
+                )
+                .await
+                .is_none()
+        {
+            let anfrage = mit_transport(
+                Anfrage::senden(
+                    Methode::Post,
+                    teile::anlege_url(&objekt.objekt_url),
+                    teile::anlege_rumpf(art),
+                )
+                .mit_annahme("application/*")
+                .mit_kopf("Content-Type", "application/*")
+                .mit_abfrage("lockHandle", sperrung.handle.clone()),
+                auftrag.as_deref(),
+            );
+            sitzung
+                .anfrage(&anfrage)
+                .await
+                .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+            angelegt = true;
+        }
+
+        self.put_quelle(
+            sitzung,
+            system,
+            &ziel,
+            quelle,
+            auftrag.as_deref(),
+            &sperrung.handle,
+        )
+        .await?;
+        Ok(Geschriebenes { angelegt, auftrag })
+    }
+
+    /// `PUT <url>?lockHandle=…&corrNr=…` mit normalisierten Zeilenenden.
+    async fn put_quelle(
+        &self,
+        sitzung: &Sitzung,
+        system: &System,
+        url: &str,
+        quelle: &str,
+        auftrag: Option<&str>,
         handle: &str,
     ) -> Result<(), McpError> {
         // XML-Quelltexte (z. B. CDS) gehen als `application/*`, alles andere als
@@ -1651,17 +1858,80 @@ impl AbapServer {
             "text/plain; charset=utf-8"
         };
         let anfrage = mit_transport(
-            Anfrage::senden(Methode::Put, &objekt.quelltext_url, quelle)
+            Anfrage::senden(Methode::Put, url, quelle)
                 .mit_annahme("text/plain")
                 .mit_kopf("Content-Type", typ)
                 .mit_abfrage("lockHandle", handle),
-            transport,
+            auftrag,
         );
         sitzung
             .anfrage(&anfrage)
             .await
             .map(|_| ())
             .map_err(|fehler| fehler_zu_mcp(system, fehler))
+    }
+
+    /// Der Auftrag (nicht die Aufgabe) für `corrNr`.
+    ///
+    /// Wird eine Aufgabe übergeben („already locked in request“), geht der Weg
+    /// über `E070-STRKORR` zum Auftrag hoch. Gibt der Sperrvermerk einen Auftrag
+    /// her und wurde keiner übergeben, gilt dieser (Regel 3 der Vorgabe).
+    async fn auftrag(
+        &self,
+        system: &System,
+        transport: Option<&str>,
+        aus_sperre: Option<&str>,
+    ) -> Option<String> {
+        let gewaehlt = transport
+            .map(str::trim)
+            .filter(|wert| !wert.is_empty())
+            .or_else(|| aus_sperre.map(str::trim).filter(|wert| !wert.is_empty()))?;
+        let mut aktuell = gewaehlt.to_uppercase();
+        // Eine Aufgabe zeigt auf ihren Auftrag; mehr als ein Schritt ist
+        // unwahrscheinlich, eine Schleife wäre eine Endlosschleife.
+        for _ in 0..3 {
+            let Some(oben) = self.auftrag_darueber(system, &aktuell).await else {
+                break;
+            };
+            if oben.eq_ignore_ascii_case(&aktuell) {
+                break;
+            }
+            aktuell = oben.to_uppercase();
+        }
+        Some(aktuell)
+    }
+
+    /// Der Auftrag zu einer Aufgabe über `E070-STRKORR`; `None`, wenn die Nummer
+    /// schon ein Auftrag ist oder die Tabelle nicht lesbar.
+    async fn auftrag_darueber(&self, system: &System, nummer: &str) -> Option<String> {
+        if !nummer
+            .chars()
+            .all(|zeichen| zeichen.is_ascii_alphanumeric())
+        {
+            return None;
+        }
+        let client = Self::client(system).ok()?;
+        let xml = client
+            .holen(
+                &Anfrage::senden(
+                    Methode::Post,
+                    DATENVORSCHAU_DDIC,
+                    format!("WHERE TRKORR = '{nummer}'"),
+                )
+                .mit_annahme("application/*")
+                .mit_kopf("Content-Type", "text/plain")
+                .mit_abfrage("rowNumber", "1")
+                .mit_abfrage("ddicEntityName", "E070"),
+            )
+            .await
+            .ok()?;
+        let abfrage = daten::abfrage(&xml).ok()?;
+        let spalte = abfrage
+            .spalten
+            .iter()
+            .position(|name| name.eq_ignore_ascii_case("STRKORR"))?;
+        let oben = abfrage.zeilen.first()?.get(spalte)?.trim().to_string();
+        (!oben.is_empty()).then_some(oben)
     }
 
     // ------------------------------------------------------------- intern
@@ -1728,6 +1998,51 @@ impl AbapServer {
 
 // ---------------------------------------------------------------- Helfer
 
+/// Eine Sperre, mit der in diesem Aufruf geschrieben wird.
+struct Sperrung {
+    /// Der Handle, den jedes Schreiben in dieser Sitzung mitgeben muss.
+    handle: String,
+    /// Haben **wir** gesperrt? Dann geben wir auch wieder frei.
+    selbst_gesperrt: bool,
+    /// Der Auftrag aus der Sperre (`CORRNR`), falls SAP einen gemeldet hat.
+    auftrag: Option<String>,
+}
+
+/// Wohin ein Quelltext geschrieben wird.
+struct Teil<'a> {
+    objekt: &'a Objekt,
+    art: teile::Art,
+    quelle: &'a str,
+}
+
+/// Was ein Schreibvorgang zurückmeldet.
+struct Geschriebenes {
+    /// Das Include wurde in diesem Aufruf angelegt.
+    angelegt: bool,
+    /// Der Auftrag, der als `corrNr` mitging.
+    auftrag: Option<String>,
+}
+
+/// Fehlt das Ziel – 404, oder SAPs irreführendes „kein inaktives Objekt“?
+///
+/// Bei einem Include, das es nicht gibt, antworten echte Systeme nicht immer
+/// mit `404`, sondern mit einer Ausnahme über eine fehlende inaktive Version
+/// (Vorgabe B2). Beides heißt: das Include ist nicht da.
+fn fehlt_das_ziel(fehler: &AdtFehler) -> bool {
+    match fehler {
+        AdtFehler::Http { status, .. } => *status == 404,
+        AdtFehler::Ausnahme { typ, nachricht } => {
+            typ.contains("NotFound") || {
+                let text = nachricht.to_ascii_lowercase();
+                text.contains("inactive version")
+                    || text.contains("ccau")
+                    || text.contains("not found")
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Ein Werkzeug, das nichts ändert (`read_only_hint`, AGENTS.md §8).
 fn lesend<P: JsonSchema + Any>(
     name: &'static str,
@@ -1781,13 +2096,19 @@ fn schreibend<P: JsonSchema + Any>(
 }
 
 /// Der Objektname aus `name` oder `objectUrl` – **ohne** Anfrage an SAP.
+///
+/// Eine Include-Adresse (`…/includes/testclasses`) wird vorher auf das Objekt
+/// zurückgeführt: sonst stünde „testclasses“ als Objektname da und die
+/// Namensraum-Regel schlüge zu.
 fn namen_ohne_anfrage(name: Option<&str>, object_url: Option<&str>) -> Vec<String> {
     let mut namen = Vec::new();
     if let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) {
         namen.push(name.to_string());
     }
-    if let Some(name) = object_url.and_then(schreiben::name_aus_url) {
-        namen.push(name);
+    if let Some(url) = object_url.map(str::trim).filter(|url| !url.is_empty()) {
+        if let Some(name) = schreiben::name_aus_url(&teile::objekt_url(url)) {
+            namen.push(name);
+        }
     }
     namen
 }
@@ -1941,6 +2262,9 @@ pub struct LesenParam {
     /// Kind as a hint for the search, e.g. `CLAS/OC`.
     #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
+    /// `main` (default), `testclasses`, `definitions`, `implementations` or `macros`.
+    #[serde(default)]
+    pub include: Option<String>,
     /// Shorten the source after this many characters. Default 20000.
     #[serde(rename = "max_chars", alias = "max_zeichen", default)]
     pub max_zeichen: Option<u32>,
@@ -2335,6 +2659,9 @@ pub struct SchreibParam {
     /// Handle aus `abap_lock`. Ohne Angabe wird gesperrt und wieder entsperrt.
     #[serde(default, rename = "lockHandle")]
     pub lock_handle: Option<String>,
+    /// `main` (Standard), `testclasses`, `definitions`, `implementations` oder `macros`.
+    #[serde(default)]
+    pub include: Option<String>,
 }
 
 impl SchreibParam {

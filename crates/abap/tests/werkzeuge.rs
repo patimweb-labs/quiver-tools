@@ -1662,3 +1662,414 @@ async fn nur_ein_select_geht_an_die_datenvorschau() {
     }
     assert_eq!(attrappe.aufzeichnung.anzahl("datapreview/ddic"), 0);
 }
+
+// ------------------------------------------- Klassen-Includes (Paket A1)
+
+/// Das Include `testclasses`, wie ein Agent es schreiben würde.
+const TESTQUELLE: &str = "CLASS ltc_demo DEFINITION FINAL FOR TESTING.\n  PRIVATE SECTION.\n    METHODS test_run FOR TESTING.\nENDCLASS.\n\nCLASS ltc_demo IMPLEMENTATION.\n  METHOD test_run.\n    cl_abap_unit_assert=>assert_equals( exp = 1 act = 1 ).\n  ENDMETHOD.\nENDCLASS.";
+
+#[tokio::test]
+async fn ein_include_wird_als_klartext_gelesen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // `definitions` gibt es.
+    let text = antwort(
+        &server,
+        "abap_read",
+        json!({ "name": "ZCL_DEMO", "include": "definitions" }),
+    )
+    .await;
+    assert!(text.starts_with("ZCL_DEMO (Include definitions)"), "{text}");
+    assert!(text.contains("CLASS lcl_helper DEFINITION."), "{text}");
+    let gelesen = attrappe
+        .aufzeichnung
+        .zu("/includes/definitions")
+        .pop()
+        .expect("kein GET auf das Include");
+    assert_eq!(gelesen.methode, "GET");
+    // B2: Quelltext-GETs gehen mit `text/plain` hinaus – sonst antwortet ADT
+    // mit „Accepted content types: text/plain“.
+    assert_eq!(gelesen.annahme().as_deref(), Some("text/plain"));
+
+    // `macros` gibt es nicht: das ist eine Auskunft, kein Fehler (B2).
+    let text = antwort(
+        &server,
+        "abap_read",
+        json!({ "name": "ZCL_DEMO", "include": "macros" }),
+    )
+    .await;
+    assert!(text.contains("ZCL_DEMO hat kein Include macros"), "{text}");
+    assert!(!text.contains("inaktive"), "{text}");
+    assert!(!text.contains("inactive"), "{text}");
+
+    // Ein unbekanntes Include wird vor jeder Anfrage abgelehnt.
+    let fehler = aufruf(
+        &server,
+        "abap_read",
+        json!({ "name": "ZCL_DEMO", "include": "localtypes" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("main"), "{}", fehler.message);
+    assert!(fehler.message.contains("testclasses"), "{}", fehler.message);
+
+    // Ohne `include` bleibt es beim Hauptquelltext.
+    let text = antwort(&server, "abap_read", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("CLASS zcl_demo DEFINITION"), "{text}");
+    assert!(!text.contains("Include"), "{text}");
+}
+
+#[tokio::test]
+async fn includes_gibt_es_nur_bei_klassen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let fehler = aufruf(
+        &server,
+        "abap_read",
+        json!({ "name": "ZREPORT", "include": "implementations" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("keine Klassen-Includes"),
+        "{}",
+        fehler.message
+    );
+    // Die Objektstruktur wurde gelesen, das Include aber nie angefragt.
+    assert_eq!(attrappe.aufzeichnung.anzahl("/includes/"), 0);
+}
+
+#[tokio::test]
+async fn ein_testklassen_include_wird_erst_geprueft_dann_angelegt() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // 1) Sperre auf die **Klasse**.
+    let text = antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("Lock-Handle: LH1"), "{text}");
+
+    // 2) Das Include gibt es noch nicht – es wird angelegt und geschrieben.
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": TESTQUELLE,
+            "lockHandle": "LH1"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: ZCL_DEMO (Include testclasses)"),
+        "{text}"
+    );
+    assert!(text.contains("wurde angelegt"), "{text}");
+    assert!(text.contains("Lock bleibt"), "{text}");
+    assert!(attrappe.include_da("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses"));
+
+    // Gelesen wird vorher (sonst legt SAP das Include nicht an), und zwar als
+    // Klartext.
+    let pruefung = attrappe
+        .aufzeichnung
+        .zu("/includes/testclasses")
+        .into_iter()
+        .find(|aufruf| aufruf.methode == "GET")
+        .expect("kein GET vor dem Anlegen");
+    assert_eq!(pruefung.annahme().as_deref(), Some("text/plain"));
+
+    // Angelegt wird mit Sperre und Auftrag.
+    let anlegen = attrappe
+        .aufzeichnung
+        .zu_mit("/includes", "POST")
+        .pop()
+        .expect("kein POST zum Anlegen");
+    assert_eq!(anlegen.pfad, "/sap/bc/adt/oo/classes/zcl_demo/includes");
+    assert_eq!(anlegen.feld("lockHandle"), Some("LH1"));
+    // ZCL_DEMO liegt in `$TMP`: die Sperre meldet keinen Auftrag, also geht
+    // auch keiner mit.
+    assert_eq!(anlegen.feld("corrNr"), None);
+    assert!(
+        anlegen.rumpf.contains("class:includeType=\"testclasses\""),
+        "{}",
+        anlegen.rumpf
+    );
+
+    // Geschrieben wird auf `/source/main` des Includes, in derselben Sitzung.
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .pop()
+        .expect("kein PUT auf das Include");
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert!(put.ist_stateful());
+    assert_eq!(put.cookie, anlegen.cookie, "dieselbe Sitzung");
+    let angekommen = attrappe
+        .geschrieben("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses/source/main")
+        .expect("kein Rumpf angekommen");
+    assert_eq!(angekommen, TESTQUELLE);
+
+    // 3) Ein zweites Schreiben legt nichts mehr an (SAP würde es ablehnen).
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": TESTQUELLE,
+            "lockHandle": "LH1"
+        }),
+    )
+    .await;
+    assert!(!text.contains("wurde angelegt"), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/includes", "POST"), 1);
+
+    // 4) Freigeben.
+    let text = antwort(
+        &server,
+        "abap_unlock",
+        json!({ "name": "ZCL_DEMO", "lockHandle": "LH1" }),
+    )
+    .await;
+    assert!(text.contains("ist freigegeben"), "{text}");
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn mehrere_includes_gehen_unter_einer_sperre() {
+    // B5: Hauptquelle und Testklassen unter **einem** Lock-Handle, danach
+    // einmal aktivieren. Der Handle und die Sitzung überleben die Tool-Aufrufe.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+
+    let haupt = antwort(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT, "lockHandle": "LH1" }),
+    )
+    .await;
+    assert!(haupt.contains("Lock bleibt"), "{haupt}");
+
+    let test = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": TESTQUELLE,
+            "lockHandle": "LH1"
+        }),
+    )
+    .await;
+    assert!(test.contains("Lock bleibt"), "{test}");
+
+    // Genau eine Sperre, kein zweites LOCK.
+    let sperren: Vec<_> = attrappe
+        .aufzeichnung
+        .zu_mit("oo/classes/zcl_demo", "POST")
+        .into_iter()
+        .filter(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .collect();
+    assert_eq!(sperren.len(), 1, "eine Sperre für beide Includes");
+    assert_eq!(attrappe.offene_locks(), 1);
+
+    // Beide PUTs liefen in derselben Sitzung wie die Sperre.
+    let puts = attrappe.aufzeichnung.zu_mit("oo/classes/zcl_demo", "PUT");
+    assert_eq!(puts.len(), 2);
+    assert_eq!(puts[0].cookie, sperren[0].cookie);
+    assert_eq!(puts[1].cookie, sperren[0].cookie);
+    assert!(puts.iter().all(|aufruf| aufruf.ist_stateful()));
+
+    // Einmal aktivieren genügt.
+    let text = antwort(&server, "abap_activate", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("Aktivierung von ZCL_DEMO"), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl("adt/activation"), 1);
+}
+
+#[tokio::test]
+async fn ein_leerer_quelltext_leert_das_include_und_sagt_es() {
+    // Löschen kann ADT ein Include nicht: leerer Quelltext ist der Weg, und die
+    // Antwort sagt das (Vorgabe 2).
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": "",
+            "lockHandle": "LH1",
+            "allow_shrink": true
+        }),
+    )
+    .await;
+    assert!(text.contains("Include testclasses"), "{text}");
+    assert!(text.contains("leer stehen"), "{text}");
+    assert!(text.contains("nicht löschen"), "{text}");
+    // Kein DELETE – ADT lehnt das ab.
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/includes", "DELETE"), 0);
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/includes/testclasses/source/main", "PUT"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn ein_include_das_es_gibt_wird_nicht_doppelt_angelegt() {
+    // Ein POST auf ein vorhandenes Include scheitert bei SAP – die Attrappe
+    // antwortet dann mit genau diesem Fehler. Das Werkzeug darf ihn nie auslösen.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Der erste Aufruf legt es an …
+    antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": TESTQUELLE,
+            "allow_shrink": true
+        }),
+    )
+    .await;
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/includes", "POST"), 1);
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": TESTQUELLE,
+            "allow_shrink": true
+        }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben"), "{text}");
+    assert!(!text.contains("wurde angelegt"), "{text}");
+    assert_eq!(
+        attrappe.aufzeichnung.anzahl_mit("/includes", "POST"),
+        1,
+        "kein zweiter Anlauf"
+    );
+    // Die Sperre wurde selbst geholt und wieder freigegeben.
+    assert_eq!(attrappe.unlocks(), 2);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+#[tokio::test]
+async fn ein_gescheitertes_schreiben_eines_includes_gibt_die_sperre_frei() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    attrappe.put_scheitert();
+    let fehler = aufruf(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "include": "definitions", "source": TESTQUELLE }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("nicht speichern"),
+        "{}",
+        fehler.message
+    );
+    // Wie `finally`: entsperrt, obwohl das Schreiben scheiterte.
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+#[tokio::test]
+async fn eine_include_adresse_geht_auf_die_klasse_und_ihr_include() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Die Adresse aus abap_object_structure nennt das Include selbst: gesperrt
+    // wird die Klasse, geschrieben das Include.
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses",
+            "source": TESTQUELLE,
+            "allow_shrink": true
+        }),
+    )
+    .await;
+    assert!(text.contains("Include testclasses"), "{text}");
+    // Gesperrt wurde die Klasse, nicht das Include.
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("oo/classes/zcl_demo", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre auf der Klasse");
+    assert_eq!(sperre.pfad, "/sap/bc/adt/oo/classes/zcl_demo");
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .pop()
+        .expect("kein PUT");
+    assert_eq!(put.cookie, sperre.cookie, "dieselbe Sitzung");
+    // Danach ist die Sperre wieder weg (selbst geholt, selbst freigegeben).
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn eine_aufgabe_wird_ueber_e070_zum_auftrag() {
+    // `corrNr` muss der Auftrag sein, nicht die Aufgabe – sonst meldet SAP
+    // „already locked in request“ (Vorgabe 2).
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "ZCL_DEMO",
+            "include": "testclasses",
+            "source": TESTQUELLE,
+            "transport": "DEVK900124",
+            "allow_shrink": true
+        }),
+    )
+    .await;
+    assert!(text.contains("Include testclasses"), "{text}");
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+
+    // Nachgeschlagen wurde in E070, und geschrieben wurde mit dem Auftrag.
+    let nachschlag = attrappe
+        .aufzeichnung
+        .zu("datapreview/ddic")
+        .into_iter()
+        .find(|aufruf| aufruf.rumpf.contains("DEVK900124"))
+        .expect("E070 nicht befragt");
+    assert_eq!(nachschlag.feld("ddicEntityName"), Some("E070"));
+    assert!(
+        nachschlag.rumpf.contains("TRKORR = 'DEVK900124'"),
+        "{}",
+        nachschlag.rumpf
+    );
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .pop()
+        .expect("kein PUT");
+    assert_eq!(
+        put.feld("corrNr"),
+        Some("DEVK900123"),
+        "der Auftrag, nicht die Aufgabe"
+    );
+}

@@ -9,7 +9,10 @@
 
 mod attrappe;
 
-use attrappe::{Attrappe, ITEM, LAUF, LOG, PAT_A, PAT_B, PIPELINE, PR, PROJEKT, REPO, TEAM};
+use attrappe::{
+    Attrappe, ITEM, LAUF, LOG, MERGE_COMMIT, PAT_A, PAT_B, PIPELINE, PR, PROJEKT, QUELLE, REPO,
+    TEAM,
+};
 use quiver_devops::organisationen::Sammlung;
 use quiver_devops::{Devops, DevopsServer};
 use quiver_tools_kern::zugaenge::Zugang as Eintrag;
@@ -697,7 +700,7 @@ async fn pipelines_laeufe_und_logs_werden_gelesen() {
 // -------------------------------------------------------------- Schreiben
 
 #[tokio::test]
-async fn schreiben_aus_macht_bei_allen_acht_werkzeugen_keine_anfrage() {
+async fn schreiben_aus_macht_bei_allen_neun_werkzeugen_keine_anfrage() {
     let attrappe = Attrappe::starte().await;
     let server = eine_ohne_schreiben(&attrappe.adresse);
 
@@ -730,6 +733,7 @@ async fn schreiben_aus_macht_bei_allen_acht_werkzeugen_keine_anfrage() {
             "devops_pull_request_abstimmen",
             json!({ "repo": REPO, "id": PR, "stimme": "approve" }),
         ),
+        ("devops_pull_request_abschliessen", json!({ "id": PR })),
         ("devops_pipeline_starten", json!({ "pipeline": PIPELINE })),
     ] {
         let text = antwort(&server, name, argumente).await;
@@ -1073,6 +1077,308 @@ async fn eine_abstimmung_bricht_bei_400_auf_connectiondata_ab() {
     for aufruf in attrappe.aufzeichnung.alle() {
         assert!(!aufruf.pfad.contains("400"), "{}", aufruf.pfad);
     }
+}
+
+// ------------------------------------------------------ PR abschließen
+
+#[tokio::test]
+async fn ein_pull_request_wird_abgeschlossen() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    // Ohne `repo`: es kommt aus dem Pull Request.
+    let text = antwort(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR }),
+    )
+    .await;
+    assert!(text.contains("Pull Request #42 abgeschlossen."), "{text}");
+    assert!(
+        text.contains(&format!("- Merge-Commit: {}", &MERGE_COMMIT[..7])),
+        "{text}"
+    );
+    assert!(text.contains("- Ziel: main"), "{text}");
+    assert!(
+        text.contains("- Quellbranch: feature/login gelöscht"),
+        "{text}"
+    );
+    ohne_pat(&text);
+
+    let aufruf = attrappe
+        .aufzeichnung
+        .zu_mit("pullrequests", "PATCH")
+        .pop()
+        .expect("kein PATCH");
+    assert!(
+        aufruf
+            .pfad
+            .ends_with(&format!("/repositories/{REPO}/pullRequests/{PR}")),
+        "{}",
+        aufruf.pfad
+    );
+    let rumpf = aufruf.json();
+    assert_eq!(rumpf["status"], json!("completed"));
+    // Der aktuelle Quell-Commit: ein veralteter Stand wird so nicht abgeschlossen.
+    assert_eq!(rumpf["lastMergeSourceCommit"]["commitId"], json!(QUELLE));
+    assert_eq!(
+        rumpf["completionOptions"]["mergeStrategy"],
+        json!("noFastForward")
+    );
+    assert_eq!(
+        rumpf["completionOptions"]["deleteSourceBranch"],
+        json!(true)
+    );
+    assert_eq!(
+        rumpf["completionOptions"]["transitionWorkItems"],
+        json!(false)
+    );
+    // Standard-Nachricht wie im Portal.
+    assert_eq!(
+        rumpf["completionOptions"]["mergeCommitMessage"],
+        json!("Merged PR 42: Login reparieren")
+    );
+    // Richtlinien werden nie umgangen: kein `bypassPolicy`, nichts dergleichen.
+    assert!(rumpf.get("bypassPolicy").is_none(), "{rumpf}");
+    assert!(!aufruf.rumpf.contains("bypass"), "{}", aufruf.rumpf);
+}
+
+#[tokio::test]
+async fn der_abschluss_wartet_kurz_auf_completed() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    // DevOps meldet nach dem `PATCH` noch `active` – das Werkzeug pollt kurz.
+    attrappe.abschluss_verzoegern(2);
+    let text = antwort(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR }),
+    )
+    .await;
+    assert!(text.contains("Pull Request #42 abgeschlossen."), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("pullrequests", "PATCH"), 1);
+    // Der erste Blick steckt im `PATCH`, danach zwei lesende.
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("pullrequests", "GET"), 3);
+}
+
+#[tokio::test]
+async fn ein_entwurf_wird_nicht_abgeschlossen() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    attrappe.entwurf();
+    let fehler = aufruf(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Entwurf"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("Publish draft"),
+        "{}",
+        fehler.message
+    );
+    ohne_pat(&fehler.message);
+    // Kein `PATCH`: ein Entwurf wird gar nicht erst geschickt.
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("pullrequests", "PATCH"), 0);
+}
+
+#[tokio::test]
+async fn ein_konflikt_wird_als_ursache_genannt() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    attrappe.konflikt();
+    let fehler = aufruf(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Konflikte"), "{}", fehler.message);
+    assert!(fehler.message.contains("conflicts"), "{}", fehler.message);
+    ohne_pat(&fehler.message);
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("pullrequests", "PATCH"), 0);
+}
+
+#[tokio::test]
+async fn eine_richtlinie_wird_genannt_und_nicht_umgangen() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    attrappe.richtlinie_blockiert();
+    let fehler = aufruf(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR }),
+    )
+    .await
+    .unwrap_err();
+    // Der Text von DevOps steht im Klartext da – und ein Hinweis darauf, dass
+    // Prüfer und Build zuerst zustimmen müssen.
+    assert!(fehler.message.contains("TF401185"), "{}", fehler.message);
+    assert!(fehler.message.contains("HTTP 400"), "{}", fehler.message);
+    assert!(fehler.message.contains("Richtlinien"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("Umgangen wird nichts"),
+        "{}",
+        fehler.message
+    );
+    ohne_pat(&fehler.message);
+
+    // Genau ein Versuch, und nichts, was eine Richtlinie umgeht.
+    let versuche = attrappe.aufzeichnung.zu_mit("pullrequests", "PATCH");
+    assert_eq!(versuche.len(), 1);
+    assert!(
+        !versuche[0].rumpf.contains("bypass"),
+        "{}",
+        versuche[0].rumpf
+    );
+}
+
+#[tokio::test]
+async fn ein_veralteter_quell_commit_wird_genannt() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    // Der Quellbranch bekommt nach dem Lesen einen neuen Commit: der Stand ist
+    // veraltet, DevOps lehnt ab – und das Werkzeug wiederholt nicht blind.
+    attrappe.quelle_wechselt();
+    let fehler = aufruf(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("TF401181"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("source branch has been updated"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler
+            .message
+            .contains(&format!("Current commit is {}", attrappe::QUELLE_NEU)),
+        "{}",
+        fehler.message
+    );
+    ohne_pat(&fehler.message);
+    // Der `PATCH` trägt den gelesenen Stand – und wird nicht wiederholt.
+    let versuche = attrappe.aufzeichnung.zu_mit("pullrequests", "PATCH");
+    assert_eq!(versuche.len(), 1);
+    assert_eq!(
+        versuche[0].json()["lastMergeSourceCommit"]["commitId"],
+        json!(QUELLE)
+    );
+}
+
+#[tokio::test]
+async fn der_quellbranch_bleibt_und_die_nachricht_ist_eigene_wahl() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({
+            "id": PR,
+            "repo": REPO,
+            "merge_strategy": "squash",
+            "delete_source_branch": false,
+            "commit_message": "Login reparieren (#42)",
+            "transition_work_items": true
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("- Quellbranch: feature/login bleibt"),
+        "{text}"
+    );
+
+    let rumpf = attrappe
+        .aufzeichnung
+        .zu_mit("pullrequests", "PATCH")
+        .pop()
+        .unwrap()
+        .json();
+    assert_eq!(rumpf["completionOptions"]["mergeStrategy"], json!("squash"));
+    assert_eq!(
+        rumpf["completionOptions"]["deleteSourceBranch"],
+        json!(false)
+    );
+    assert_eq!(
+        rumpf["completionOptions"]["mergeCommitMessage"],
+        json!("Login reparieren (#42)")
+    );
+    assert_eq!(
+        rumpf["completionOptions"]["transitionWorkItems"],
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn auto_complete_setzt_nur_den_auftrag() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR, "auto_complete": true }),
+    )
+    .await;
+    assert!(
+        text.contains("Auto-Complete für Pull Request #42 gesetzt"),
+        "{text}"
+    );
+    assert!(text.contains("Prüfer und Build"), "{text}");
+
+    // Die eigene Identität kommt aus `connectionData`.
+    assert_eq!(attrappe.aufzeichnung.anzahl("connectionData"), 1);
+    let rumpf = attrappe
+        .aufzeichnung
+        .zu_mit("pullrequests", "PATCH")
+        .pop()
+        .unwrap()
+        .json();
+    assert_eq!(
+        rumpf["autoCompleteSetBy"]["id"],
+        json!(attrappe::BENUTZER_ID)
+    );
+    // Nicht selbst abschließen: kein `status`, kein `lastMergeSourceCommit`.
+    assert!(rumpf.get("status").is_none(), "{rumpf}");
+    assert!(rumpf.get("lastMergeSourceCommit").is_none(), "{rumpf}");
+}
+
+#[tokio::test]
+async fn eine_unbekannte_strategie_ist_ein_parameterfehler_ohne_anfrage() {
+    let attrappe = Attrappe::starte().await;
+    let server = eine(&attrappe.adresse);
+
+    let fehler = aufruf(
+        &server,
+        "devops_pull_request_abschliessen",
+        json!({ "id": PR, "merge_strategy": "octopus" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("noFastForward"),
+        "{}",
+        fehler.message
+    );
+    assert!(fehler.message.contains("octopus"), "{}", fehler.message);
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "trotz falscher Strategie gab es Anfragen: {:?}",
+        attrappe::aufruf_pfade(&attrappe.aufzeichnung)
+    );
 }
 
 #[tokio::test]

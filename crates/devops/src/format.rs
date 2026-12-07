@@ -830,6 +830,149 @@ pub fn abgestimmt(pull_request: u64, stimme: &str) -> String {
     format!("Stimme für PR #{pull_request} gesetzt: {stimme}.")
 }
 
+/// Der Merge-Commit eines abgeschlossenen Pull Requests, kurz (sieben Zeichen).
+fn merge_commit(baum: &Value) -> String {
+    match daten::text(baum, "lastMergeCommit.commitId") {
+        Some(commit) => commit.chars().take(7).collect(),
+        None => "?".to_string(),
+    }
+}
+
+/// `devops_pull_request_abschliessen` bei einem PR, der nicht `active` ist.
+pub fn abschluss_status(pull_request: u64, status: &str) -> String {
+    match status {
+        "completed" => {
+            format!("Pull Request #{pull_request} ist bereits abgeschlossen – nichts zu tun.")
+        }
+        "abandoned" => format!(
+            "Pull Request #{pull_request} wurde verworfen – ein verworfener Pull Request lässt \
+             sich nicht abschließen."
+        ),
+        sonst => format!(
+            "Pull Request #{pull_request} steht auf „{sonst}“ – abschließen geht nur bei \
+             `active`."
+        ),
+    }
+}
+
+/// `devops_pull_request_abschliessen` bei einem Entwurf.
+pub fn abschluss_entwurf(pull_request: u64) -> String {
+    format!(
+        "Pull Request #{pull_request} ist ein Entwurf („Draft“) – im Portal erst „Publish \
+         draft“ wählen, dann abschließen. Ein Entwurf wird nicht abgeschlossen."
+    )
+}
+
+/// `devops_pull_request_abschliessen`, wenn die Zusammenführung nicht steht.
+pub fn abschluss_nicht_bereit(pull_request: u64, merge_status: &str) -> String {
+    let grund = match merge_status {
+        "conflicts" => "Es gibt Konflikte mit dem Zielbranch – im Portal auflösen, dann erneut \
+                        abschließen."
+            .to_string(),
+        "rejectedByPolicy" => "Richtlinien sind nicht erfüllt (Prüfer, Build) – sie werden \
+                               nicht umgangen."
+            .to_string(),
+        "failure" => {
+            "Die Zusammenführung ist fehlgeschlagen – Einzelheiten zeigt das Portal unter \
+             „Merge“."
+                .to_string()
+        }
+        "" | "notSet" | "queued" | "evaluating" => format!(
+            "DevOps berechnet die Zusammenführung noch („{merge_status}“) – kurz warten und \
+             erneut versuchen."
+        ),
+        sonst => format!("Die Zusammenführung steht auf „{sonst}“."),
+    };
+    let mut text = format!("Pull Request #{pull_request} lässt sich nicht abschließen: {grund}");
+    // Den Wert von DevOps nennen, damit ein Agent ihn wiedererkennen kann.
+    if !merge_status.is_empty() && !text.contains(merge_status) {
+        text.push_str(&format!(" (mergeStatus „{merge_status}“)"));
+    }
+    text
+}
+
+/// `devops_pull_request_abschliessen`: was DevOps beim Abschließen abgelehnt hat.
+///
+/// Der Text von DevOps steht wörtlich darin – nennt er eine Richtlinie, sagt der
+/// Hinweis, dass Prüfer und Build zuerst zustimmen müssen. Umgangen wird nie
+/// etwas: ein `bypassPolicy` schickt dieses Werkzeug nicht.
+pub fn abschluss_abgelehnt(pull_request: u64, status: u16, text: &str) -> String {
+    let mut ergebnis =
+        format!("Pull Request #{pull_request} wurde nicht abgeschlossen (HTTP {status}): {text}");
+    // Nur bei einer Ablehnung sagt ein Hinweis etwas; ein Serverfehler nicht.
+    if matches!(status, 400 | 403 | 409) {
+        if nennt_richtlinie(text) {
+            ergebnis.push_str(
+                "\nRichtlinien sind nicht erfüllt – Prüfer und Build müssen zuerst zustimmen. \
+                 Umgangen wird nichts.",
+            );
+        } else {
+            ergebnis.push_str("\nUmgangen wird nichts.");
+        }
+    }
+    ergebnis
+}
+
+/// Spricht die Meldung von einer Richtlinie, einem Prüfer oder einem Build?
+fn nennt_richtlinie(text: &str) -> bool {
+    let klein = text.to_lowercase();
+    [
+        "polic",
+        "richtlinie",
+        "required reviewer",
+        "build validation",
+        "autocomplete",
+        "auto-complete",
+    ]
+    .iter()
+    .any(|wort| klein.contains(wort))
+}
+
+/// `devops_pull_request_abschliessen`: der PR steht auf `completed`.
+pub fn pr_abgeschlossen(baum: &Value, quellbranch_geloescht: bool) -> String {
+    let quelle = branch_kurz(&daten::text_oder(baum, "sourceRefName", "?"));
+    let mut text = format!(
+        "Pull Request #{} abgeschlossen.\n- Merge-Commit: {}\n- Ziel: {}\n- Quellbranch: {quelle} {}",
+        daten::text_oder(baum, "pullRequestId", "?"),
+        merge_commit(baum),
+        branch_kurz(&daten::text_oder(baum, "targetRefName", "?")),
+        if quellbranch_geloescht {
+            "gelöscht"
+        } else {
+            "bleibt"
+        }
+    );
+    if let Some(url) = daten::text(baum, "_links.web.href") {
+        text.push_str(&format!("\n{url}"));
+    }
+    text
+}
+
+/// `devops_pull_request_abschliessen`: Auto-Complete gesetzt, statt selbst zu mergen.
+pub fn auto_complete_gesetzt(pull_request: u64, baum: &Value) -> String {
+    let mut text = format!(
+        "Auto-Complete für Pull Request #{pull_request} gesetzt – DevOps schließt ab, sobald \
+         Prüfer und Build zustimmen."
+    );
+    if let Some(ziel) = daten::text(baum, "targetRefName") {
+        text.push_str(&format!("\n- Ziel: {}", branch_kurz(&ziel)));
+    }
+    if let Some(url) = daten::text(baum, "_links.web.href") {
+        text.push_str(&format!("\n{url}"));
+    }
+    text
+}
+
+/// `devops_pull_request_abschliessen`, wenn der PR nach der Frist nicht `completed` meldet.
+pub fn abschluss_haengt(pull_request: u64, baum: &Value) -> String {
+    format!(
+        "Pull Request #{pull_request} meldet nach dem Abschluss noch status {} und mergeStatus \
+         {} – bitte `devops_pull_request` prüfen.",
+        daten::text_oder(baum, "status", "?"),
+        daten::text_oder(baum, "mergeStatus", "?")
+    )
+}
+
 /// `devops_pipeline_starten`.
 pub fn lauf_gestartet(baum: &Value) -> String {
     let mut text = format!(
@@ -1135,6 +1278,86 @@ mod tests {
         assert!(pr_kommentiert(42, Some("7".into()), true).contains("Antwort im Thread 7"));
         assert!(pr_kommentiert(42, Some("7".into()), false).contains("Neuer Thread 7"));
         assert!(pr_kommentiert(42, None, false).contains("Kommentar an PR #42"));
+    }
+
+    #[test]
+    fn der_abschluss_hat_seine_eigenen_saetze() {
+        assert!(abschluss_status(42, "completed").contains("bereits abgeschlossen"));
+        assert!(abschluss_status(42, "abandoned").contains("verworfen"));
+        assert!(abschluss_status(42, "active").contains("nur bei"));
+
+        let entwurf = abschluss_entwurf(42);
+        assert!(entwurf.contains("Entwurf"), "{entwurf}");
+        assert!(entwurf.contains("Publish draft"), "{entwurf}");
+
+        let konflikt = abschluss_nicht_bereit(42, "conflicts");
+        assert!(konflikt.contains("Konflikte"), "{konflikt}");
+        assert!(konflikt.contains("mergeStatus „conflicts“"), "{konflikt}");
+        assert!(abschluss_nicht_bereit(42, "rejectedByPolicy").contains("Richtlinien"));
+        assert!(abschluss_nicht_bereit(42, "failure").contains("fehlgeschlagen"));
+        assert!(abschluss_nicht_bereit(42, "queued").contains("berechnet"));
+        assert!(abschluss_nicht_bereit(42, "gibtsnicht").contains("gibtsnicht"));
+        // Ein leerer Wert steht nicht in Klammern.
+        assert!(!abschluss_nicht_bereit(42, "").contains("mergeStatus"));
+
+        let abgelehnt = abschluss_abgelehnt(
+            42,
+            400,
+            "TF401185: A policy on the pull request is not satisfied.",
+        );
+        assert!(abgelehnt.contains("HTTP 400"), "{abgelehnt}");
+        assert!(abgelehnt.contains("TF401185"), "{abgelehnt}");
+        assert!(
+            abgelehnt.contains("Richtlinien sind nicht erfüllt"),
+            "{abgelehnt}"
+        );
+        assert!(abgelehnt.contains("Umgangen wird nichts"), "{abgelehnt}");
+        // Ohne Richtlinien-Hinweis bleibt der Satz trotzdem stehen.
+        let abgelehnt = abschluss_abgelehnt(42, 409, "Etwas anderes klemmt.");
+        assert!(abgelehnt.contains("Etwas anderes klemmt."), "{abgelehnt}");
+        assert!(abgelehnt.contains("Umgangen wird nichts"), "{abgelehnt}");
+        // Ein Serverfehler bekommt keinen Hinweis.
+        let abgelehnt = abschluss_abgelehnt(42, 500, "kaputt");
+        assert!(!abgelehnt.contains("Umgangen"), "{abgelehnt}");
+
+        let fertig = json!({
+            "pullRequestId": 42,
+            "status": "completed",
+            "sourceRefName": "refs/heads/feature/login",
+            "targetRefName": "refs/heads/main",
+            "lastMergeCommit": { "commitId": "1a2b3c4d5e6f7a8b9c0d" },
+            "_links": { "web": { "href": "https://dev.azure.com/x/pr/42" } }
+        });
+        let text = pr_abgeschlossen(&fertig, true);
+        assert!(
+            text.starts_with("Pull Request #42 abgeschlossen."),
+            "{text}"
+        );
+        assert!(text.contains("- Merge-Commit: 1a2b3c4"), "{text}");
+        assert!(text.contains("- Ziel: main"), "{text}");
+        assert!(
+            text.contains("- Quellbranch: feature/login gelöscht"),
+            "{text}"
+        );
+        assert!(text.contains("https://dev.azure.com/x/pr/42"), "{text}");
+        assert!(
+            pr_abgeschlossen(&fertig, false).contains("feature/login bleibt"),
+            "{text}"
+        );
+        // Ohne Merge-Commit bleibt das Feld sichtbar leer statt zu fehlen.
+        assert!(pr_abgeschlossen(&json!({ "pullRequestId": 42 }), true).contains("Merge-Commit: ?"));
+
+        let auto = auto_complete_gesetzt(42, &fertig);
+        assert!(
+            auto.contains("Auto-Complete für Pull Request #42"),
+            "{auto}"
+        );
+        assert!(auto.contains("- Ziel: main"), "{auto}");
+
+        let haengt = abschluss_haengt(42, &json!({ "status": "active", "mergeStatus": "queued" }));
+        assert!(haengt.contains("status active"), "{haengt}");
+        assert!(haengt.contains("mergeStatus queued"), "{haengt}");
+        assert!(haengt.contains("devops_pull_request"), "{haengt}");
     }
 
     #[test]

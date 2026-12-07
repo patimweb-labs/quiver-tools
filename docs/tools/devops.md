@@ -3,8 +3,8 @@
 `quiver-devops` works with Azure DevOps over its REST API (version 7.1): it reads
 work items, comments, iterations, repositories, branches, pull requests,
 pipelines and runs, and it changes work items, comments, links, pull requests,
-votes and pipeline runs — per organisation, and only after the user allowed
-writing for that organisation.
+votes, pull request completion and pipeline runs — per organisation, and only
+after the user allowed writing for that organisation.
 
 ## Access
 
@@ -22,7 +22,7 @@ German one.
 | `pat` | password, required | Personal access token; the entry links to the token page of that organisation |
 | `unverschluesselt_erlauben` | switch, default off | Allow plain `http` |
 | `ca_zertifikat` | text | PEM file of the company CA |
-| `schreiben` | switch, default off | Allows the eight writing tools |
+| `schreiben` | switch, default off | Allows the nine writing tools |
 
 Every tool takes `connection`; with exactly one organisation the name may be left
 out. `projekt` may also be given per call; if neither the access nor the call names
@@ -30,7 +30,7 @@ a project, the tool answers with a hint and sends **no** request.
 
 ## Tools
 
-Nineteen tools are read-only (`readOnlyHint`), eight change something
+Nineteen tools are read-only (`readOnlyHint`), nine change something
 (`destructiveHint`).
 
 | Tool | Kind | What it does | Parameters |
@@ -61,6 +61,7 @@ Nineteen tools are read-only (`readOnlyHint`), eight change something
 | `devops_pull_request_anlegen` | write | Create a pull request, optionally linking work items as `ArtifactLink` | `connection`, `project`, `repo`, `source`, `target`, `title`, `description`, `draft`, `work_items` |
 | `devops_pull_request_kommentieren` | write | A new comment thread, or a reply in an existing one | `connection`, `project`, `repo`, `id`, `text`, `thread` |
 | `devops_pull_request_abstimmen` | write | Vote as the signed-in user: `approve`, `approve-with-suggestions`, `wait`, `reject`, `reset` | `connection`, `project`, `repo`, `id`, `vote` |
+| `devops_pull_request_abschliessen` | write | Complete a pull request like “Complete” in the portal: merge strategy (default `noFastForward`), delete the source branch (default), merge commit message (default `Merged PR <id>: <title>`), move work items (default off). With `auto_complete` it only arms auto-complete. Refuses drafts, conflicts, unfinished policies and a stale source commit; it bypasses no policy | `connection`, `project`, `repo`, `id`, `merge_strategy`, `delete_source_branch`, `commit_message`, `transition_work_items`, `auto_complete` |
 | `devops_pipeline_starten` | write | Queue a pipeline run with branch, variables and template parameters | `connection`, `project`, `pipeline`, `branch`, `variables`, `parameters` |
 
 Work item fields, descriptions and comments are HTML; the tools turn them into
@@ -71,7 +72,7 @@ dropped.
 
 **Schreiben erlauben** (`schreiben` → `DEVOPS_SCHREIBEN`, English `write` →
 `DEVOPS_WRITE`), **per organisation**, default off. While it is off, each of the
-eight writing tools answers “Schreiben ist für <connection> aus – im quiver-Fenster
+nine writing tools answers “Schreiben ist für <connection> aus – im quiver-Fenster
 einschalten.” and **no request goes to DevOps**. A customer organisation stays
 read-only until someone switches it on in the quiver window.
 
@@ -109,5 +110,33 @@ cause and remedy in the first line on stderr (certificate → the `ca_certificat
 field, `401` → user, password or token, DNS or timeout → address and VPN). No
 password, token or header appears in any line. Background:
 [connection test](../verbindung.md).
+
+## Completing a pull request
+
+`devops_pull_request_abschliessen` does what “Complete” does in the portal, and
+nothing beyond it:
+
+1. It **reads** the pull request (`GET …/pullRequests/{id}`) and refuses three
+   cases with a plain sentence instead of a request: the status is not `active`
+   (already completed, or abandoned), the pull request is a **draft**, or the
+   `mergeStatus` is not `succeeded` — then the cause is named: conflicts,
+   `rejectedByPolicy`, `failure`, or DevOps still computing after a merge.
+2. It sends `PATCH …/repositories/{repo}/pullRequests/{id}` with
+   `status: completed`, `lastMergeSourceCommit` set to the commit it just read
+   (so a stand that went stale in between is **not** completed) and
+   `completionOptions`: `mergeStrategy`, `deleteSourceBranch`,
+   `mergeCommitMessage`, `transitionWorkItems`.
+3. It polls the pull request for at most about 20 seconds until DevOps reports
+   `completed` **and** a merge commit. The answer is short: merge commit, target
+   branch, and whether the source branch was deleted.
+
+There is **no `bypass_policy` parameter** and no other way to jump over a policy.
+When DevOps refuses — a required reviewer, a build validation, an unfinished
+policy — its own message is quoted in plain text and a line says that nothing was
+bypassed. Nothing is retried: a failed `PATCH` stays failed.
+
+With `auto_complete: true` the tool arms auto-complete instead of merging:
+`autoCompleteSetBy` is set to the signed-in user (from `_apis/connectionData`) and
+DevOps completes the pull request once reviewers and builds are green.
 
 Decision record: [ADR 0007](../adr/0007-devops-mit-pat.md).

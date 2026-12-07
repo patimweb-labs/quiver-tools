@@ -50,6 +50,8 @@ pub enum Methode {
     Get,
     Post,
     Put,
+    /// Nur `abap_delete` löscht (`DELETE <objekt-url>?lockHandle=…`).
+    Delete,
 }
 
 impl Methode {
@@ -58,6 +60,7 @@ impl Methode {
             Methode::Get => Method::GET,
             Methode::Post => Method::POST,
             Methode::Put => Method::PUT,
+            Methode::Delete => Method::DELETE,
         }
     }
 }
@@ -588,6 +591,13 @@ mod tests {
         let ohne = Anfrage::ohne_inhalt(Methode::Post, "/sap/bc/adt/oo/classes/zcl_demo");
         assert_eq!(ohne.methode, Methode::Post);
         assert!(ohne.inhalt.is_none());
+
+        // Löschen: kein Rumpf, nur Adresse und Sperre.
+        let loeschen = Anfrage::ohne_inhalt(Methode::Delete, "/sap/bc/adt/oo/classes/zcl_demo")
+            .mit_abfrage("lockHandle", "LH1");
+        assert_eq!(loeschen.methode, Methode::Delete);
+        assert!(loeschen.inhalt.is_none());
+        assert_eq!(loeschen.abfrage, vec![("lockHandle".into(), "LH1".into())]);
     }
 
     #[test]

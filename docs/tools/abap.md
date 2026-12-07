@@ -2,9 +2,10 @@
 
 `quiver-abap` works with ABAP objects over the SAP ADT REST service. It reads
 objects, table contents, syntax messages, unit tests, ATC findings, short dumps
-(ST22), traces and transports; it writes source code, activates, creates objects
-and maintains text elements — but only in the customer namespace and only after the user
-allowed writing for that system.
+(ST22), traces and transports; it writes source code, activates, creates and
+deletes objects and maintains text elements — but only in the customer namespace
+and only after the user allowed writing for that system. `abap_classrun` runs
+your own ABAP code and has a switch of its own.
 
 ## Access
 
@@ -44,7 +45,7 @@ with the reason instead.
 
 Twenty-one tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other five writing tools carry
+read-only nor destructive; the other six writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -77,6 +78,7 @@ read-only nor destructive; the other five writing tools carry
 | `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
+| `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 
 ## Running a class
 
@@ -115,6 +117,33 @@ CLASS ycl_demo_run IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 ```
+
+## Deleting
+
+`abap_delete` deletes an object for good. The order matters:
+
+1. `POST <objectUrl>?_action=LOCK&accessMode=MODIFY` in the stateful session.
+2. Read the source once more and keep it as `backup` (default on; `backup: false`
+   skips the read). For a class that is the main source — definitions and test
+   classes are **not** part of it.
+3. `DELETE <objectUrl>?lockHandle=<h>&corrNr=<tr>`. Without `transport` the
+   request from the lock (`CORRNR`) is used, and a task number is walked up
+   `E070-STRKORR` to its request.
+4. Read `TADIR` (`WHERE OBJ_NAME = '<n>'`, `DELFLAG`). Only `DELFLAG = 'X'` or no
+   entry at all counts as deleted — a `200` alone does not. Anything else is
+   reported as a failure, naming what TADIR still holds.
+5. The lock is gone with the object (SAP drops it); if the `DELETE` fails, the
+   lock the tool took itself is released anyway, like `finally`.
+
+Three things ADT cannot do, so the tool does not pretend to:
+
+- **A class's `testclasses` include** cannot be deleted; write an empty source
+  instead (`abap_write` with `include: "testclasses"`).
+- **A single T100 message** cannot be deleted through the message class; ADT
+  refuses `DELETE …/messages/<nr>` with “invalid lock handle”. That stays in SE91.
+- **An ENHO BAdI implementation** cannot be deleted or changed; a POST even
+  leaves an empty TADIR entry behind. `abap_delete` refuses ENHO before any
+  request — delete it in SE19.
 
 ## Class includes
 

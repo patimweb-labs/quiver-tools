@@ -1206,6 +1206,7 @@ async fn ohne_schreiben_antworten_alle_schreibenden_werkzeuge_ohne_anfrage() {
                 "elements": [{ "id": "001", "text": "Anzahl" }]
             }),
         ),
+        ("abap_delete", json!({ "name": "ZCL_DEMO" })),
     ];
     for (name, argumente) in faelle {
         let text = antwort(&server, name, argumente).await;
@@ -2413,6 +2414,221 @@ async fn classrun_bleibt_im_kundennamensraum() {
     assert!(attrappe.aufzeichnung.alle().is_empty());
 }
 
+// ---------------------------------------------- Löschen (Paket A2, Punkt 12)
+
+#[tokio::test]
+async fn loeschen_sperrt_loescht_und_prueft_tadir() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
+    assert!(text.contains("TADIR bestätigt"), "{text}");
+    // Die Sperre auf ZCL_DEMO ist ein lokales Objekt: kein Transport.
+    assert!(!text.contains("Transport:"), "{text}");
+    // Der Quelltext wurde vorher gesichert und steht in der Antwort.
+    assert!(
+        text.contains("Quelltext vor dem Löschen gesichert"),
+        "{text}"
+    );
+    assert!(text.contains("CLASS zcl_demo DEFINITION"), "{text}");
+
+    // Sperre, Löschen und Prüfung laufen in einer Sitzung.
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("oo/classes/zcl_demo", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre");
+    assert!(sperre.ist_stateful(), "die Sperre braucht eine Sitzung");
+
+    let loeschen = attrappe
+        .aufzeichnung
+        .zu_mit("oo/classes/zcl_demo", "DELETE")
+        .pop()
+        .expect("kein DELETE");
+    assert_eq!(loeschen.pfad, "/sap/bc/adt/oo/classes/zcl_demo");
+    assert_eq!(loeschen.feld("lockHandle"), Some("LH1"));
+    assert_eq!(loeschen.cookie, sperre.cookie, "andere Sitzung");
+    assert!(loeschen.rumpf.is_empty(), "{:?}", loeschen.rumpf);
+
+    // Die Quelltextsicherung liest den Hauptquelltext als Klartext.
+    let quelle = attrappe
+        .aufzeichnung
+        .zu_mit("/includes/implementations", "GET")
+        .pop()
+        .expect("keine Sicherung gelesen");
+    assert_eq!(quelle.annahme().as_deref(), Some("text/plain"));
+
+    // Erst TADIR macht aus dem 200 ein belegtes Löschen.
+    let tadir = attrappe
+        .aufzeichnung
+        .zu_mit("datapreview/ddic", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("ddicEntityName") == Some("TADIR"))
+        .expect("TADIR nicht geprüft");
+    assert!(
+        tadir.rumpf.contains("OBJ_NAME = 'ZCL_DEMO'"),
+        "{}",
+        tadir.rumpf
+    );
+
+    // SAP gibt die Sperre mit dem Löschen frei; die Attrappe auch.
+    assert_eq!(attrappe.unlocks(), 0, "nach dem Löschen nicht entsperren");
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert!(attrappe.ist_geloescht("ZCL_DEMO"));
+}
+
+#[tokio::test]
+async fn loeschen_meldet_einen_tadir_eintrag_der_das_objekt_noch_hat() {
+    // HTTP 200 heißt bei SAP nicht „gelöscht“ – erst TADIR entscheidet.
+    let attrappe = Attrappe::starte().await;
+    attrappe.tadir_bleibt();
+    let server = server(&attrappe.adresse);
+
+    let fehler = aufruf(&server, "abap_delete", json!({ "name": "ZCL_DEMO" }))
+        .await
+        .unwrap_err();
+    assert!(
+        fehler.message.contains("TADIR führt „ZCL_DEMO“ weiter"),
+        "{}",
+        fehler.message
+    );
+    assert!(fehler.message.contains("DELFLAG"), "{}", fehler.message);
+    assert!(!fehler.message.contains(PASSWORT), "{}", fehler.message);
+}
+
+#[tokio::test]
+async fn loeschen_gilt_auch_wenn_der_tadir_eintrag_ganz_weg_ist() {
+    // $TMP-Objekte verschwinden aus TADIR, statt ein DELFLAG zu bekommen.
+    let attrappe = Attrappe::starte().await;
+    attrappe.tadir_weg();
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
+    assert!(text.contains("kein Eintrag mehr"), "{text}");
+}
+
+#[tokio::test]
+async fn loeschen_sichert_auf_wunsch_nicht_und_nennt_die_grenze() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_delete",
+        json!({ "name": "ZCL_DEMO", "backup": false }),
+    )
+    .await;
+    assert!(text.contains("Kein Quelltext gesichert"), "{text}");
+    // Ohne Backup geht kein lesender Aufruf auf den Quelltext.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/includes/implementations", "GET"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn ein_gescheitertes_loeschen_gibt_die_sperre_trotzdem_frei() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    attrappe.delete_scheitert();
+    let fehler = aufruf(&server, "abap_delete", json!({ "name": "ZCL_DEMO" }))
+        .await
+        .unwrap_err();
+    assert!(
+        fehler.message.contains("nicht löschen"),
+        "{}",
+        fehler.message
+    );
+    // Wie `finally`: die selbst geholte Sperre geht zurück.
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert!(!attrappe.ist_geloescht("ZCL_DEMO"));
+}
+
+#[tokio::test]
+async fn loeschen_bleibt_im_kundennamensraum_und_lehnt_enhos_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // SAP-Standard: keine Anfrage.
+    let fehler = aufruf(
+        &server,
+        "abap_delete",
+        json!({ "name": "CL_ABAP_TYPEDESCR" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum"),
+        "{}",
+        fehler.message
+    );
+
+    // Eine BAdI-Implementierung: ADT kann ENHO nicht löschen.
+    for argumente in [
+        json!({ "name": "ZENHO_DEMO", "type": "ENHO/XH" }),
+        json!({ "objectUrl": "/sap/bc/adt/enhancements/enhoxhb/zenho_demo" }),
+    ] {
+        let fehler = aufruf(&server, "abap_delete", argumente.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("BAdI-Implementierung"),
+            "{argumente}: {}",
+            fehler.message
+        );
+        assert!(
+            fehler.message.contains("SE19"),
+            "{argumente}: {}",
+            fehler.message
+        );
+    }
+    // Nichts davon hat SAP erreicht.
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+#[tokio::test]
+async fn loeschen_ohne_schreiben_antwortet_ohne_anfrage() {
+    let attrappe = Attrappe::starte().await;
+    let server = server_ohne_schreiben(&attrappe.adresse);
+
+    let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("Schreiben ist für dev-100 aus"), "{text}");
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+#[tokio::test]
+async fn loeschen_eines_programms_sichert_die_programmquelle() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_delete",
+        json!({ "name": "ZREPORT", "type": "PROG/P" }),
+    )
+    .await;
+    assert!(text.contains("ZREPORT (PROG/P) ist gelöscht"), "{text}");
+    // ZREPORT liegt in $TMP … die Attrappe meldet für alles außer ZCL_DEMO
+    // einen Auftrag; der geht als `corrNr` mit.
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+    assert!(text.contains("REPORT zreport."), "{text}");
+
+    let loeschen = attrappe
+        .aufzeichnung
+        .zu_mit("/programs/programs/zreport", "DELETE")
+        .pop()
+        .expect("kein DELETE auf das Programm");
+    assert_eq!(loeschen.feld("corrNr"), Some("DEVK900123"));
+    assert!(attrappe.ist_geloescht("ZREPORT"));
+}
+
 #[tokio::test]
 async fn die_beschreibungen_nennen_die_grenzen() {
     let server = server("http://127.0.0.1:1");
@@ -2458,4 +2674,14 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(lauf.contains("customer namespace"), "{lauf}");
     assert!(lauf.contains("discovery"), "{lauf}");
     assert!(lauf.contains("runtime error"), "{lauf}");
+
+    // Punkt 12: die Grenzen des Löschens stehen in der Beschreibung.
+    let loeschen = beschreibung("abap_delete");
+    assert!(loeschen.contains("TADIR"), "{loeschen}");
+    assert!(loeschen.contains("DELFLAG"), "{loeschen}");
+    assert!(loeschen.contains("testclasses"), "{loeschen}");
+    assert!(loeschen.contains("T100"), "{loeschen}");
+    assert!(loeschen.contains("ENHO"), "{loeschen}");
+    assert!(loeschen.contains("backup"), "{loeschen}");
+    assert!(loeschen.contains("final"), "{loeschen}");
 }

@@ -824,6 +824,53 @@ pub fn geschrieben_teil(was: &Geschrieben<'_>) -> String {
     text
 }
 
+/// Was `abap_delete` gelöscht hat.
+#[derive(Debug, Clone)]
+pub struct Geloescht<'a> {
+    pub name: &'a str,
+    /// ADT-Typ, z. B. `CLAS/OC`; leer, wenn SAP keinen nennt.
+    pub typ: &'a str,
+    pub url: &'a str,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+    /// Der vor dem Löschen gelesene Quelltext.
+    pub quelle: Option<&'a str>,
+    /// Wurde ein Backup verlangt? Trennt „nicht verlangt“ von „nicht möglich“.
+    pub backup: bool,
+}
+
+/// `abap_delete`: was weg ist, womit es belegt ist und die gesicherte Quelle.
+///
+/// Gelöscht ist gelöscht – darum steht der Quelltext, den `backup` gelesen hat,
+/// mit in der Antwort. Er ist das Einzige, was von dem Objekt übrig bleibt.
+pub fn geloescht(was: &Geloescht<'_>) -> String {
+    let typ = if was.typ.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", was.typ)
+    };
+    let mut text = format!(
+        "{}{typ} ist gelöscht ({}). TADIR bestätigt: DELFLAG = 'X' oder kein Eintrag mehr.",
+        was.name, was.url
+    );
+    if let Some(auftrag) = was.auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    match (was.quelle, was.backup) {
+        (Some(quelle), _) => text.push_str(&format!(
+            "\nQuelltext vor dem Löschen gesichert ({} Zeichen):\n--- Anfang ---\n{quelle}\n--- \
+             Ende ---",
+            quelle.chars().count()
+        )),
+        // Kein Quelltext: Tabellen, Nachrichtenklassen und Pakete haben keinen.
+        (None, true) => text.push_str(
+            "\nZur Sicherung gelesen: zu diesem Objekt gibt es keinen Quelltext, es war also              nichts zu sichern.",
+        ),
+        (None, false) => text.push_str("\nKein Quelltext gesichert (`backup: false`)."),
+    }
+    text
+}
+
 /// `abap_read`: die Klasse hat dieses Include nicht (Vorgabe B2).
 pub fn kein_include(name: &str, include: &str) -> String {
     format!(

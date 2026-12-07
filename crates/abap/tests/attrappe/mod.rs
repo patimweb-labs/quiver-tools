@@ -151,6 +151,23 @@ pub struct Lage {
     pub includes: BTreeMap<String, String>,
     /// Pfad → Rumpf des letzten erfolgreichen `PUT` (was wirklich ankam).
     pub geschrieben: BTreeMap<String, String>,
+    /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
+    pub geloescht: BTreeMap<String, Tadir>,
+}
+
+/// Wie TADIR ein Objekt führt – nach einem `DELETE` und für ein Objekt, an dem
+/// nichts geschah.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tadir {
+    /// Der Eintrag steht ohne `DELFLAG`: das Objekt ist noch da.
+    Steht,
+    /// `DELFLAG = 'X'`: gelöscht.
+    Geloescht,
+    /// Der Eintrag ist ganz weg (`$TMP`-Objekte): auch gelöscht.
+    EintragWeg,
+    /// `200` auf `DELETE`, aber TADIR weiß nichts davon: der Fehlerfall, den
+    /// `abap_delete` nicht als Erfolg melden darf.
+    GeloeschtAberSteht,
 }
 
 struct Zustand {
@@ -167,6 +184,14 @@ struct Zustand {
     /// Steht `/sap/bc/adt/oo/classrun` im Discovery-Dokument? Aus heißt: das
     /// System kennt den Dienst nicht (Release ohne `IF_OO_ADT_CLASSRUN`).
     klassenlauf_im_discovery: AtomicBool,
+    /// Der nächste `DELETE` scheitert mit `500` – prüft, ob der Client trotzdem
+    /// entsperrt.
+    delete_scheitert: AtomicBool,
+    /// TADIR führt ein gelöschtes Objekt weiter ohne `DELFLAG` – so sieht ein
+    /// Löschen aus, das SAP mit `200` beantwortet und nicht ausführt.
+    tadir_bleibt: AtomicBool,
+    /// TADIR streicht den Eintrag ganz (so verschwinden `$TMP`-Objekte).
+    tadir_weg: AtomicBool,
 }
 
 /// Eine laufende Attrappe.
@@ -196,6 +221,9 @@ impl Attrappe {
             put_scheitert: AtomicBool::new(false),
             sitzung_ablaufen: AtomicBool::new(false),
             klassenlauf_im_discovery: AtomicBool::new(true),
+            delete_scheitert: AtomicBool::new(false),
+            tadir_bleibt: AtomicBool::new(false),
+            tadir_weg: AtomicBool::new(false),
         });
 
         let app = Router::new().fallback(adt).with_state(zustand.clone());
@@ -250,6 +278,31 @@ impl Attrappe {
         self.zustand
             .klassenlauf_im_discovery
             .store(false, Ordering::SeqCst);
+    }
+
+    /// Der nächste `DELETE` scheitert mit `500`.
+    pub fn delete_scheitert(&self) {
+        self.zustand.delete_scheitert.store(true, Ordering::SeqCst);
+    }
+
+    /// TADIR führt gelöschte Objekte weiter ohne `DELFLAG` – der Fall, in dem
+    /// `abap_delete` das Löschen **nicht** bestätigen darf.
+    pub fn tadir_bleibt(&self) {
+        self.zustand.tadir_bleibt.store(true, Ordering::SeqCst);
+    }
+
+    /// TADIR streicht den Eintrag eines gelöschten Objekts ganz (wie bei
+    /// lokalen Objekten).
+    pub fn tadir_weg(&self) {
+        self.zustand.tadir_weg.store(true, Ordering::SeqCst);
+    }
+
+    /// Hat die Attrappe dieses Objekt gelöscht?
+    pub fn ist_geloescht(&self, name: &str) -> bool {
+        griff(&self.zustand.lage)
+            .geloescht
+            .get(&name.to_ascii_uppercase())
+            .is_some_and(|stand| *stand != Tadir::Steht)
     }
 
     /// Wie oft ein CSRF-Token (und damit eine Sitzung) geholt wurde.
@@ -414,6 +467,12 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
+    // 8b) Löschen (`DELETE <objekt-url>?lockHandle=…`). Wie bei SAP gilt:
+    //     nur mit der Sperre dieser Sitzung, und danach ist sie weg.
+    if methode == "DELETE" {
+        return loeschen(&zustand, &pfad, &abfrage, &sitzung);
+    }
+
     // 9) Ein neues Klassen-Include anlegen (`POST …/includes`). Ein zweiter
     //    Anlauf auf ein vorhandenes Include lehnt ADT ab.
     if methode == "POST" && pfad.ends_with("/includes") {
@@ -489,6 +548,11 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "application/xml".to_string())],
             PROGRAMM,
         ),
+        "/sap/bc/adt/programs/programs/zreport/source/main" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            PROGRAMM_QUELLE,
+        ),
         "/sap/bc/adt/ddic/tables/ztable" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
@@ -519,6 +583,27 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             // verlangt – so antworten echte Systeme manchmal. Fragt jemand nach
             // der Aufgabe DEVK900124, steht dort ihr Auftrag (STRKORR).
             let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
+            if tabelle == Some("TADIR") {
+                // Gelöscht: `DELFLAG = 'X'` (oder der Eintrag ist ganz weg, wie
+                // bei lokalen Objekten). Ein Objekt, an dem nichts geschah,
+                // steht ohne Flag da.
+                let name = where_wert(&rumpf).unwrap_or_default().to_ascii_uppercase();
+                let zustand_tadir = griff(&zustand.lage)
+                    .geloescht
+                    .get(&name)
+                    .copied()
+                    .unwrap_or(Tadir::Steht);
+                let inhalt = match zustand_tadir {
+                    Tadir::Geloescht => tadir(&name, "X"),
+                    Tadir::EintragWeg => TADIR_OHNE_ZEILE.to_string(),
+                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, ""),
+                };
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    &inhalt,
+                );
+            }
             let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
                 E070_AUFGABE
             } else if tabelle == Some("E070") {
@@ -814,6 +899,78 @@ fn schreiben(
     antwort(StatusCode::OK, "Gespeichert.")
 }
 
+/// Ein Objekt löschen (`DELETE <objekt-url>?lockHandle=…`).
+///
+/// Wie bei SAP: nur mit der Sperre **dieser** Sitzung, und danach ist die
+/// Sperre weg. Merkt sich, wie TADIR das Objekt danach führt.
+fn loeschen(
+    zustand: &Zustand,
+    pfad: &str,
+    abfrage: &BTreeMap<String, String>,
+    sitzung: &str,
+) -> Response {
+    let handle = abfrage.get("lockHandle").cloned().unwrap_or_default();
+    let mut lage = griff(&zustand.lage);
+    let Some(sperre) = lage.locks.get(pfad).cloned() else {
+        return antwort(StatusCode::LOCKED, "Das Objekt ist nicht gesperrt.");
+    };
+    if sperre.sitzung != sitzung || sperre.handle != handle {
+        return antwort(
+            StatusCode::LOCKED,
+            "Die Sperre gehört zu einer anderen Sitzung oder der Handle stimmt nicht.",
+        );
+    }
+    if zustand.delete_scheitert.swap(false, Ordering::SeqCst) {
+        return antwort(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Das Objekt ließ sich nicht löschen.",
+        );
+    }
+    // SAP gibt die Sperre mit dem Löschen frei.
+    lage.locks.remove(pfad);
+    let name = pfad
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let stand = if zustand.tadir_bleibt.load(Ordering::SeqCst) {
+        Tadir::GeloeschtAberSteht
+    } else if zustand.tadir_weg.load(Ordering::SeqCst) {
+        Tadir::EintragWeg
+    } else {
+        Tadir::Geloescht
+    };
+    lage.geloescht.insert(name, stand);
+    antwort(StatusCode::OK, "Gelöscht.")
+}
+
+/// Eine TADIR-Zeile für die Datenvorschau: Name und `DELFLAG`.
+fn tadir(name: &str, delflag: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<dataPreview:tableData xmlns:dataPreview=\"http://www.sap.com/adt/dataPreview\">\n\
+  <dataPreview:columns>\n\
+    <dataPreview:metadata dataPreview:name=\"OBJ_NAME\" dataPreview:type=\"C\"/>\n\
+    <dataPreview:dataSet><dataPreview:data>{name}</dataPreview:data></dataPreview:dataSet>\n\
+  </dataPreview:columns>\n\
+  <dataPreview:columns>\n\
+    <dataPreview:metadata dataPreview:name=\"DELFLAG\" dataPreview:type=\"C\"/>\n\
+    <dataPreview:dataSet><dataPreview:data>{delflag}</dataPreview:data></dataPreview:dataSet>\n\
+  </dataPreview:columns>\n\
+</dataPreview:tableData>"
+    )
+}
+
+/// Der Wert hinter `OBJ_NAME = '` aus einem `WHERE` der Datenvorschau.
+fn where_wert(rumpf: &str) -> Option<String> {
+    rumpf
+        .split("OBJ_NAME = '")
+        .nth(1)?
+        .split('\'')
+        .next()
+        .map(str::to_string)
+}
+
 /// Ein Klassen-Include lesen: nur als Klartext, und nur wenn es da ist.
 fn include_lesen(zustand: &Zustand, pfad: &str, kopf: &HeaderMap) -> Response {
     if abfrage_annahme(kopf).as_deref() != Some("text/plain") {
@@ -1042,6 +1199,22 @@ const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <adtcore:packageRef adtcore:name="$TMP"/>
   <program:sourceUri>/sap/bc/adt/programs/programs/zreport/source/main</program:sourceUri>
 </program:abapProgram>"#;
+
+/// Der Quelltext des Demo-Reports.
+const PROGRAMM_QUELLE: &str = "REPORT zreport.\n\nWRITE: / 'Hallo Attrappe'.\n";
+
+/// TADIR ohne jede Zeile: der Eintrag ist weg (so verschwinden `$TMP`-Objekte).
+const TADIR_OHNE_ZEILE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="OBJ_NAME" dataPreview:type="C"/>
+    <dataPreview:dataSet/>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DELFLAG" dataPreview:type="C"/>
+    <dataPreview:dataSet/>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
 
 /// So antwortet SAP, wenn ein Include schon da ist und noch einmal angelegt
 /// werden soll – genau dieser Fehler soll nie passieren.

@@ -8,7 +8,7 @@
 //! Ordner (Pflicht) und ob geschrieben werden darf (Standard: an).
 
 use quiver_diagramm::ablage::Ablage;
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::datei::ENDUNG;
 
@@ -65,6 +65,12 @@ impl Werkzeug for Excalidraw {
         ]
     }
 
+    /// Kein Knopf „Verbindung testen“: Excalidraw-Dateien liegen in einem
+    /// Ordner dieses Geräts, ohne Adresse, Konto oder Zertifikat.
+    fn verbindungstest(&self) -> bool {
+        false
+    }
+
     /// `quiver-excalidraw testen`: den Arbeitsordner öffnen und zählen.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
         let ordner = ordner(profil).ok_or_else(|| {
@@ -75,11 +81,15 @@ impl Werkzeug for Excalidraw {
         })?;
         let ablage = Ablage::neu(ordner, ENDUNG)?;
         let dateien = ablage.liste()?;
-        let schalter = if schreiben_an(profil) { "an" } else { "aus" };
+        let mut bericht = Bericht::neu();
+        bericht.ok(
+            format!("Arbeitsordner {}", ablage.wurzel().display()),
+            format!("{} .{ENDUNG}-Datei(en)", dateien.len()),
+        );
         Ok(format!(
-            "Arbeitsordner {} ist bereit: {} Datei(en) mit .{ENDUNG}, Schreiben ist {schalter}.",
-            ablage.wurzel().display(),
-            dateien.len()
+            "{}\n- Schreiben ist {}.",
+            bericht.text(),
+            if schreiben_an(profil) { "an" } else { "aus" }
         ))
     }
 }

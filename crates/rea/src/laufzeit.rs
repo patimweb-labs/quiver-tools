@@ -28,6 +28,8 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use quiver_tools_kern::Bericht;
+
 use serde_json::Value;
 
 use crate::ablage::Orte;
@@ -425,7 +427,13 @@ fn alte_staende_entfernen(orte: &Orte, behalten: &str) {
 }
 
 /// `quiver-rea testen`: Baum entpacken und die eingebettete Laufzeit fragen.
+///
+/// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+/// `OK · rea 1.5.0 · Node v22.9.0 · 4200 ms`. Der Knopf „Verbindung testen“
+/// erscheint bei diesem Werkzeug nicht (`verbindungstest` = `false`); der
+/// Aufruf bleibt für die Kommandozeile da.
 pub fn testen() -> anyhow::Result<String> {
+    let mut bericht = Bericht::neu();
     if !eingebettet::eingebettet() {
         anyhow::bail!("kein Archiv eingebettet — quiver-rea mit verteilung/rea-bauen.sh bauen");
     }
@@ -447,11 +455,14 @@ pub fn testen() -> anyhow::Result<String> {
         anyhow::bail!("die eingebettete Node-Laufzeit startet nicht");
     }
     let node = String::from_utf8_lossy(&ausgabe.stdout).trim().to_string();
+    bericht.ok(
+        format!("rea {}", eingebettet::rea_version()),
+        format!("Node {node}"),
+    );
 
     Ok(format!(
-        "quiver-rea ist bereit: Node {node}, rea {} (entpackt in {}).\n\
-         Kein Zugang nötig: rea arbeitet nur auf Dateien dieses Geräts.",
-        eingebettet::rea_version(),
+        "{}\n- Kein Zugang nötig: rea arbeitet nur auf Dateien dieses Geräts (entpackt in {}).",
+        bericht.text(),
         laufzeit.display()
     ))
 }

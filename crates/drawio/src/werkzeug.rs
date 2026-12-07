@@ -12,7 +12,7 @@
 //! [`Ablage`]: quiver_diagramm::ablage::Ablage
 
 use quiver_diagramm::ablage::Ablage;
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 /// Kurzname: Teil der Werkzeugnamen (`drawio_status`) und des Programms.
 pub const NAME: &str = "drawio";
@@ -91,17 +91,29 @@ impl Werkzeug for Drawio {
         ]
     }
 
+    /// Kein Knopf „Verbindung testen“: draw.io-Dateien liegen in einem Ordner
+    /// dieses Geräts. Es gibt keine Adresse, kein Konto und kein Zertifikat –
+    /// ein grüner Knopf verspräche eine Verbindung, die es nicht gibt.
+    fn verbindungstest(&self) -> bool {
+        false
+    }
+
     /// `quiver-drawio testen`: Arbeitsordner öffnen, Dateien zählen.
     ///
     /// Es gibt keine Verbindung zu prüfen – draw.io läuft lokal, ohne Konto.
+    /// Der Test prüft trotzdem das Einzige, was schiefgehen kann: ob der
+    /// Arbeitsordner eingetragen und lesbar ist.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
         let ablage = Ablage::neu(ordner(profil), ENDUNG)?;
         let dateien = ablage.liste()?;
+        let mut bericht = Bericht::neu();
+        bericht.ok(
+            format!("Arbeitsordner {}", ablage.wurzel().display()),
+            format!("{} .{ENDUNG}-Datei(en)", dateien.len()),
+        );
         Ok(format!(
-            "Arbeitsordner {} ist bereit ({} .drawio-Datei(en)), Schreiben ist {}. Keine \
-             Anmeldung nötig: draw.io-Dateien liegen lokal.",
-            ablage.wurzel().display(),
-            dateien.len(),
+            "{}\n- Schreiben ist {}; keine Anmeldung nötig, die Dateien liegen lokal.",
+            bericht.text(),
             if schreiben_erlaubt(profil) {
                 "an"
             } else {

@@ -1566,7 +1566,10 @@ impl AbapServer {
         if !self.tadir_weg(&system, &objekt.name).await? {
             return Err(McpError::internal_error(
                 format!(
-                    "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ weiter                      ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit                      abap_object_structure und abap_table auf TADIR prüfen (Grund oft: falscher                      Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
+                    "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
+                     weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
+                     abap_object_structure und abap_table auf TADIR prüfen (Grund oft: falscher \
+                     Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
                     system.name, objekt.name
                 ),
                 None,
@@ -2352,7 +2355,9 @@ fn enho_pfad(wert: &str) -> bool {
 /// Die Meldung zu einer BAdI-Implementierung, die nicht gelöscht wird.
 fn enho_nicht_loeschbar() -> McpError {
     McpError::invalid_params(
-        "Eine BAdI-Implementierung (ENHO) löscht dieses Werkzeug nicht: ADT kann ENHO nicht          ändern oder löschen, und ein Anlegeversuch hinterlässt einen leeren TADIR-Eintrag.          Bitte in der SE19 löschen."
+        "Eine BAdI-Implementierung (ENHO) löscht dieses Werkzeug nicht: ADT kann ENHO nicht \
+         ändern oder löschen, und ein Anlegeversuch hinterlässt einen leeren TADIR-Eintrag. \
+         Bitte in der SE19 löschen."
             .to_string(),
         None,
     )
@@ -3279,7 +3284,7 @@ mod tests {
             let lesend = !destruktiv && !allein_aendernd;
             assert_eq!(hinweise.read_only_hint, Some(lesend), "{name}");
             assert_eq!(hinweise.destructive_hint, Some(destruktiv), "{name}");
-            // Alle Werkzeuge dieses Tools tragen einen Titel – die 26 eigenen
+            // Alle Werkzeuge dieses Tools tragen einen Titel – die 28 eigenen
             // direkt, `abap_profile` aus dem Kern in den Hinweisen.
             if name == "abap_profile" {
                 assert!(hinweise.title.is_some(), "{name} hat keinen Titel");

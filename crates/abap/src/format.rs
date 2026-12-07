@@ -862,9 +862,11 @@ pub fn geloescht(was: &Geloescht<'_>) -> String {
              Ende ---",
             quelle.chars().count()
         )),
-        // Kein Quelltext: Tabellen, Nachrichtenklassen und Pakete haben keinen.
+        // Kein Quelltext: Nachrichtenklassen, Pakete und Funktionsgruppen
+        // haben keine Quelle, die dieser Weg lesen könnte.
         (None, true) => text.push_str(
-            "\nZur Sicherung gelesen: zu diesem Objekt gibt es keinen Quelltext, es war also              nichts zu sichern.",
+            "\nZur Sicherung gelesen: zu diesem Objekt gibt es keinen Quelltext, es war also \
+             nichts zu sichern.",
         ),
         (None, false) => text.push_str("\nKein Quelltext gesichert (`backup: false`)."),
     }

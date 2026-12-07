@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 30 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–A3).
+//! Der MCP-Server: 34 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–A3).
 //!
-//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und acht schreibende (Teil 2, Paket A2) –
+//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und elf schreibende (Teil 2, Pakete A2/A3) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -53,6 +53,7 @@ use crate::adt::xml::attribut_wert as xml_attribut;
 use crate::adt::AdtFehler;
 use crate::ddic;
 use crate::format;
+use crate::meldungen;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
 use crate::teile;
@@ -362,10 +363,17 @@ impl AbapServer {
                  one writes past the object. Shortened with `max_chars` (default 20000), the cut \
                  announced at the start.",
             ),
+            lesend::<MeldungsklasseParam>(
+                "abap_messageclass_read",
+                "Read message class",
+                "Reads a message class (`MSAG/N`) with description, package and its messages: \
+                 number, text and whether the message is self-explanatory. A class that does not \
+                 exist says so instead of failing.",
+            ),
         ]
     }
 
-    /// Die acht schreibenden Werkzeuge (Teil 2, Aufgabe 08, Paket A2).
+    /// Die elf schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2/A3).
     fn schreibende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             aendernd::<SperrParam>(
@@ -461,6 +469,26 @@ impl AbapServer {
                  in the customer namespace (Z*, Y*, /…/). Table types are not offered (see \
                  abap_ddic_get).",
             ),
+            schreibend::<MeldungsklasseAnlegenParam>(
+                "abap_messageclass_create",
+                "Create message class",
+                "Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its \
+                 address. `language` is the original language (default `EN`). Only with `write` \
+                 switched on and only in the customer namespace (Z*, Y*, /…/). Messages are set \
+                 afterwards with abap_messages_set.",
+            ),
+            schreibend::<MeldungenSetzenParam>(
+                "abap_messages_set",
+                "Set messages",
+                "Adds or changes messages of a message class: `number` (three digits, padded), \
+                 `text` (at most 73 characters, XML-escaped), `selfExplanatory`. Without a \
+                 `lockHandle` it runs in a **fresh session**, because SAP answers “currently \
+                 editing” in the session that created the class; with a `lockHandle` from \
+                 abap_lock it works in the session that holds the lock and leaves the lock in \
+                 place. **No deleting**: a `PUT` changes and adds, but a message left out stays; \
+                 ADT rejects deleting a single message (“invalid lock handle”), so delete in \
+                 SE91. Only with `write` switched on and only in the customer namespace.",
+            ),
         ]
     }
 
@@ -495,6 +523,9 @@ impl AbapServer {
             "abap_set_text_elements" => self.textelemente_schreiben(argumente).await,
             "abap_ddic_get" => self.ddic_lesen(argumente).await,
             "abap_ddic_put" => self.ddic_schreiben(argumente).await,
+            "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
+            "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
+            "abap_messages_set" => self.nachrichten_setzen(argumente).await,
             "abap_classrun" => self.klassenlauf(argumente).await,
             "abap_delete" => self.loeschen(argumente).await,
             "abap_profile" => self.profile(argumente),
@@ -1947,6 +1978,195 @@ impl AbapServer {
         )))
     }
 
+    /// `abap_messageclass_read`: eine Nachrichtenklasse mit ihren Nachrichten.
+    async fn meldungsklasse_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: MeldungsklasseParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        let url = meldungen::url(&name);
+
+        let client = Self::client(&system)?;
+        let gelesen = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme(meldungen::MEDIENTYP))
+            .await;
+        let inhalt = match gelesen {
+            Ok(geantwortet) => geantwortet.text,
+            // Eine fehlende Klasse ist eine Auskunft, kein Fehler.
+            Err(fehler) if fehlt_das_ziel(&fehler) => {
+                return Ok(antwort(format::meldungsklasse_fehlt(&name)))
+            }
+            Err(fehler) => return Err(fehler_zu_mcp(&system, fehler)),
+        };
+        let klasse =
+            daten::meldungsklasse(&inhalt).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        Ok(antwort(format::meldungsklasse(&klasse)))
+    }
+
+    /// `abap_messageclass_create`: eine Nachrichtenklasse anlegen (Punkt 9).
+    async fn meldungsklasse_anlegen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: MeldungsklasseAnlegenParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        if !schreiben::im_kundennamensraum(&name) {
+            return Err(McpError::invalid_params(format::namensraum(&name), None));
+        }
+        let paket = pflicht(&p.package, "package")?;
+        if !schreiben::paket_erlaubt(paket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                     Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+        let beschreibung = pflicht(&p.description, "description")?;
+        let sprache = sprache(p.language.as_deref())?;
+
+        let rumpf = meldungen::anlege_rumpf(&name, paket, beschreibung, &sprache);
+        let anfrage = mit_transport(
+            Anfrage::senden(Methode::Post, meldungen::PFAD, rumpf)
+                .mit_annahme(meldungen::MEDIENTYP)
+                .mit_kopf("Content-Type", meldungen::MEDIENTYP),
+            p.transport.as_deref(),
+        );
+
+        // Eigene Sitzung: sie wird gleich für `abap_messages_set` durch eine
+        // frische ersetzt, damit SAP nicht „currently editing“ meldet.
+        let sitzung = self.meldungssitzung(&system).await?;
+        let geantwortet = sitzung
+            .anfrage(&anfrage)
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let url = geantwortet
+            .ort
+            .filter(|ort| !ort.trim().is_empty())
+            .unwrap_or_else(|| meldungen::url(&name));
+        Ok(antwort(format::meldungsklasse_angelegt(&name, paket, &url)))
+    }
+
+    /// `abap_messages_set`: Nachrichten anlegen oder ändern (Punkt 9).
+    ///
+    /// Reihenfolge der Vorgabe: **neue** stateful Sitzung → XML lesen →
+    /// Nachrichten einsetzen → Sperre → `PUT` → entsperren. Ein Löschen gibt es
+    /// nicht: `PUT` ergänzt und ändert, was fehlt bleibt stehen.
+    async fn nachrichten_setzen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: MeldungenSetzenParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        if !schreiben::im_kundennamensraum(&name) {
+            return Err(McpError::invalid_params(format::namensraum(&name), None));
+        }
+        if p.messages.is_empty() {
+            return Err(McpError::invalid_params(
+                "Es wurde keine Nachricht übergeben (`messages` ist leer).".to_string(),
+                None,
+            ));
+        }
+        // Vor jeder Anfrage: Nummer dreistellig, Text höchstens 73 Zeichen.
+        let mut nachrichten = Vec::with_capacity(p.messages.len());
+        for eintrag in &p.messages {
+            nachrichten.push(daten::Nachricht {
+                nummer: meldungen::nummer(&eintrag.number)
+                    .map_err(|text| McpError::invalid_params(text, None))?,
+                text: meldungen::text(&eintrag.text)
+                    .map_err(|text| McpError::invalid_params(text, None))?,
+                selbsterklaerend: eintrag.self_explanatory.unwrap_or(false),
+            });
+        }
+
+        let url = meldungen::url(&name);
+        let objekt = Objekt {
+            name: name.clone(),
+            typ: "MSAG/N".to_string(),
+            objekt_url: url.clone(),
+            ..Objekt::default()
+        };
+        // Mit übergebenem Handle wird in der **Schreibsitzung** gearbeitet, denn
+        // dort liegt die Sperre aus `abap_lock`. Ohne Handle in einer frischen
+        // Sitzung: in der Sitzung, die die Klasse angelegt hat, antwortet SAP mit
+        // „currently editing“.
+        let uebergeben = uebergebener_handle(p.lock_handle.as_deref());
+        let sitzung = match &uebergeben {
+            Some(handle) => {
+                let sitzung = self.sitzung(&system)?;
+                let (name_opt, url_opt) = (Some(name.clone()), Some(url.clone()));
+                if !self.ist_bekannter_handle(&sitzung, &name_opt, &url_opt, handle) {
+                    return Err(unbekannter_handle());
+                }
+                sitzung
+            }
+            None => self.meldungssitzung(&system).await?,
+        };
+
+        let gelesen = sitzung
+            .anfrage(&Anfrage::holen(&url).mit_annahme(meldungen::MEDIENTYP))
+            .await;
+        let xml = match gelesen {
+            Ok(geantwortet) => geantwortet.text,
+            Err(fehler) if fehlt_das_ziel(&fehler) => {
+                return Ok(antwort(format::meldungsklasse_fehlt(&name)))
+            }
+            Err(fehler) => return Err(fehler_zu_mcp(&system, fehler)),
+        };
+        let neu = meldungen::setzen(&xml, &nachrichten)
+            .map_err(|text| McpError::invalid_params(text, None))?;
+
+        let sperrung = self
+            .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
+            .await?;
+        let auftrag = self
+            .auftrag(&system, p.transport.as_deref(), sperrung.auftrag.as_deref())
+            .await;
+        let anfrage = mit_transport(
+            Anfrage::senden(Methode::Put, url.clone(), neu)
+                .mit_annahme(meldungen::MEDIENTYP)
+                .mit_kopf("Content-Type", meldungen::MEDIENTYP)
+                .mit_abfrage("lockHandle", sperrung.handle.clone()),
+            auftrag.as_deref(),
+        );
+        let ergebnis = sitzung
+            .anfrage(&anfrage)
+            .await
+            .map(|_| ())
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler));
+        let freigegeben = if sperrung.selbst_gesperrt {
+            self.freigeben(&sitzung, &objekt, &sperrung.handle).await
+        } else {
+            false
+        };
+        ergebnis?;
+        Ok(antwort(format::meldungen_gesetzt(
+            &name,
+            &nachrichten,
+            freigegeben,
+            auftrag.as_deref(),
+        )))
+    }
+
+    /// Eine **frische** Sitzung für die Nachrichtenklasse (Vorgabe 9).
+    ///
+    /// In derselben Sitzung, in der die Klasse angelegt wurde, antwortet SAP
+    /// mit „currently editing“. Darum liegt dieser Ablauf unter einem eigenen
+    /// Schlüssel neben der Schreibsitzung des Systems, und jede Anfrage holt
+    /// sich eine neue; die vorige wird entsorgt (ihre Locks gibt sie frei).
+    async fn meldungssitzung(&self, system: &System) -> Result<Arc<Sitzung>, McpError> {
+        let schluessel = format!("{}#meldungen", system.name);
+        self.sitzungen
+            .frische(&schluessel, system)
+            .await
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))
+    }
+
     /// `abap_classrun`: eigenen ABAP-Code ausführen (Punkt 1 der Vorgabe).
     ///
     /// Der Lauf hängt am **eigenen** Schalter „Ausführen“ und nicht an
@@ -3364,6 +3584,67 @@ pub struct DdicPutParam {
     pub lock_handle: Option<String>,
 }
 
+/// Parameter von `abap_messageclass_read`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct MeldungsklasseParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der Nachrichtenklasse, z. B. `ZDEMO_MSG`.
+    pub name: String,
+}
+
+/// Parameter von `abap_messageclass_create`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct MeldungsklasseAnlegenParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der neuen Nachrichtenklasse, z. B. `ZDEMO_MSG`.
+    pub name: String,
+    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/).
+    #[serde(rename = "package", alias = "parentName")]
+    pub package: String,
+    /// Beschreibung der Nachrichtenklasse.
+    pub description: String,
+    /// Originalsprache als zweistelliger Schlüssel (`DE`, `EN`). Standard `EN`.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Transportauftrag.
+    #[serde(default)]
+    pub transport: Option<String>,
+}
+
+/// Eine Nachricht, wie der Agent sie übergibt.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+pub struct NachrichtParam {
+    /// Nummer, dreistellig (`001`) – `1` und `01` werden aufgeführt.
+    pub number: String,
+    /// Text, höchstens 73 Zeichen.
+    pub text: String,
+    /// Selbsterklärend (`mc:selfexplainatory`). Standard `false`.
+    #[serde(default, rename = "selfExplanatory")]
+    pub self_explanatory: Option<bool>,
+}
+
+/// Parameter von `abap_messages_set`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct MeldungenSetzenParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der Nachrichtenklasse, z. B. `ZDEMO_MSG`.
+    pub name: String,
+    /// Die zu setzenden Nachrichten; vorhandene Nummern werden geändert.
+    pub messages: Vec<NachrichtParam>,
+    /// Transportauftrag; ohne Angabe gilt der Auftrag aus der Sperre.
+    #[serde(default)]
+    pub transport: Option<String>,
+    /// Handle aus `abap_lock`. Ohne Angabe wird gesperrt und wieder entsperrt.
+    #[serde(default, rename = "lockHandle")]
+    pub lock_handle: Option<String>,
+}
+
 // -------------------------------------------------------------- MCP-Anker
 
 impl ServerHandler for AbapServer {
@@ -3459,7 +3740,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 31, "30 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 34, "33 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -3469,6 +3750,8 @@ mod tests {
             "abap_classrun",
             "abap_delete",
             "abap_ddic_put",
+            "abap_messageclass_create",
+            "abap_messages_set",
         ];
         let aendernd = ["abap_lock", "abap_unlock"];
 
@@ -3506,12 +3789,15 @@ mod tests {
         // Die Namen stehen in einer festen Reihenfolge: erst lesend, dann
         // schreibend, zuletzt das Profil.
         let namen: Vec<&str> = werkzeuge.iter().map(|w| w.name.as_ref()).collect();
-        assert_eq!(namen[21], "abap_lock");
-        assert_eq!(namen[26], "abap_set_text_elements");
-        assert_eq!(namen[27], "abap_classrun");
-        assert_eq!(namen[28], "abap_delete");
-        assert_eq!(namen[29], "abap_ddic_put");
-        assert_eq!(namen[30], "abap_profile");
+        assert_eq!(namen[21], "abap_messageclass_read");
+        assert_eq!(namen[22], "abap_lock");
+        assert_eq!(namen[27], "abap_set_text_elements");
+        assert_eq!(namen[28], "abap_classrun");
+        assert_eq!(namen[29], "abap_delete");
+        assert_eq!(namen[30], "abap_ddic_put");
+        assert_eq!(namen[31], "abap_messageclass_create");
+        assert_eq!(namen[32], "abap_messages_set");
+        assert_eq!(namen[33], "abap_profile");
     }
 
     #[test]

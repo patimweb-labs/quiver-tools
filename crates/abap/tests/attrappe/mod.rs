@@ -155,6 +155,11 @@ pub struct Lage {
     pub geschrieben: BTreeMap<String, String>,
     /// DDIC-Objektadresse → XML, wie es zuletzt geschrieben wurde.
     pub ddic: BTreeMap<String, String>,
+    /// Nachrichtenklasse (Adresse) → XML, wie es zuletzt geschrieben wurde.
+    pub meldungsklassen: BTreeMap<String, String>,
+    /// Die Sitzung, in der eine Nachrichtenklasse angelegt wurde. Ein `PUT` in
+    /// **derselben** Sitzung scheitert wie bei SAP mit „currently editing“.
+    pub in_bearbeitung: Option<(String, String)>,
     /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
     pub geloescht: BTreeMap<String, Tadir>,
 }
@@ -347,10 +352,109 @@ impl Attrappe {
         griff(&self.zustand.lage).ddic.get(pfad).cloned()
     }
 
+    /// Das XML, das ein `PUT` auf diese Nachrichtenklasse zuletzt geschickt hat.
+    pub fn meldungsklasse_xml(&self, pfad: &str) -> Option<String> {
+        griff(&self.zustand.lage).meldungsklassen.get(pfad).cloned()
+    }
+
     /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
     pub fn include_da(&self, pfad: &str) -> bool {
         griff(&self.zustand.lage).includes.contains_key(pfad)
     }
+}
+
+/// Eine Nachrichtenklasse: anlegen, lesen, Nachrichten setzen.
+///
+/// Wie bei SAP gilt: `PUT` nur mit der Sperre dieser Sitzung, und in der
+/// Sitzung, die die Klasse angelegt hat, antwortet das System mit „currently
+/// editing“ – der Grund, warum `abap_messages_set` eine frische Sitzung braucht.
+fn meldungsklasse(
+    zustand: &Zustand,
+    methode: &str,
+    pfad: &str,
+    abfrage: &BTreeMap<String, String>,
+    rumpf: &str,
+    sitzung: &str,
+) -> Response {
+    if pfad == "/sap/bc/adt/messageclass" {
+        if methode != "POST" {
+            return antwort(StatusCode::NOT_FOUND, "Keine Nachrichtenklasse genannt.");
+        }
+        let name = attribut_wert(rumpf, "adtcore:name").unwrap_or_else(|| "ZMSGNEU".to_string());
+        let beschreibung = attribut_wert(rumpf, "adtcore:description").unwrap_or_default();
+        let sprache = attribut_wert(rumpf, "adtcore:language").unwrap_or_else(|| "EN".to_string());
+        let neu = format!("/sap/bc/adt/messageclass/{}", name.to_lowercase());
+        let mut lage = griff(&zustand.lage);
+        if lage.meldungsklassen.contains_key(&neu) {
+            return antwort(StatusCode::CONFLICT, "Die Nachrichtenklasse gibt es schon.");
+        }
+        lage.meldungsklassen.insert(
+            neu.clone(),
+            meldungsklasse_geruest(&name, &beschreibung, &sprache),
+        );
+        lage.in_bearbeitung = Some((neu.clone(), sitzung.to_string()));
+        return mit_kopfzeilen(StatusCode::CREATED, vec![("location", neu)], "");
+    }
+
+    if methode == "PUT" {
+        // Dieselbe Sitzung, die angelegt hat, darf nicht schreiben.
+        let in_bearbeitung = griff(&zustand.lage).in_bearbeitung.clone();
+        if let Some((klasse, angelegt_von)) = in_bearbeitung {
+            if klasse == pfad && angelegt_von == sitzung {
+                return antwort(
+                    StatusCode::BAD_REQUEST,
+                    "Die Nachrichtenklasse ist in dieser Sitzung noch in Bearbeitung \
+                 (currently editing).",
+                );
+            }
+        }
+        if let Some(abweisung) = schreib_sperre(zustand, pfad, abfrage, sitzung) {
+            return abweisung;
+        }
+        griff(&zustand.lage)
+            .meldungsklassen
+            .insert(pfad.to_string(), rumpf.to_string());
+        return antwort(StatusCode::OK, "Gespeichert.");
+    }
+
+    let bekannt = griff(&zustand.lage)
+        .meldungsklassen
+        .get(pfad)
+        .cloned()
+        .or_else(|| meldungsklasse_vorlage(pfad));
+    match bekannt {
+        Some(xml) => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![(
+                "content-type",
+                "application/vnd.sap.adt.mc.messageclass+xml".to_string(),
+            )],
+            &xml,
+        ),
+        None => mit_kopfzeilen(
+            StatusCode::NOT_FOUND,
+            vec![("content-type", "application/xml".to_string())],
+            MELDUNGSKLASSE_FEHLT,
+        ),
+    }
+}
+
+/// Ein leeres Gerüst einer Nachrichtenklasse – so, wie ADT es anlegt.
+fn meldungsklasse_geruest(name: &str, beschreibung: &str, sprache: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<mc:messageClass xmlns:mc=\"http://www.sap.com/adt/MessageClass\" \
+xmlns:adtcore=\"http://www.sap.com/adt/core\"\n\
+  adtcore:name=\"{name}\" adtcore:type=\"MSAG/N\" adtcore:description=\"{beschreibung}\"\n\
+  adtcore:language=\"{sprache}\" adtcore:masterLanguage=\"{sprache}\">\n\
+  <adtcore:packageRef adtcore:name=\"$TMP\"/>\n\
+</mc:messageClass>"
+    )
+}
+
+/// Die Nachrichtenklasse, die die Attrappe von sich aus kennt.
+fn meldungsklasse_vorlage(pfad: &str) -> Option<String> {
+    (pfad == "/sap/bc/adt/messageclass/zmsg").then(|| MELDUNGSKLASSE.to_string())
 }
 
 // ------------------------------------------------------------------ Ablauf
@@ -472,9 +576,9 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         None => {}
     }
 
-    // 8) DDIC-Objekte als XML (`GET`/`PUT` auf `/ddic/domains/…` und
-    //    `/ddic/dataelements/…`). Die Quelltext-Adressen darunter
-    //    (`…/source/main`) gehen weiter den generischen Weg.
+    // 8c) DDIC-Objekte als XML (`GET`/`PUT` auf `/ddic/domains/…` und
+    //     `/ddic/dataelements/…`). Die Quelltext-Adressen darunter
+    //     (`…/source/main`) gehen weiter den generischen Weg.
     if pfad.starts_with("/sap/bc/adt/ddic/domains/")
         || pfad.starts_with("/sap/bc/adt/ddic/dataelements/")
     {
@@ -482,6 +586,12 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             return ddic_schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
         }
         return ddic_lesen(&zustand, &pfad);
+    }
+
+    // 8d) Nachrichtenklassen: anlegen (`POST` auf die Liste), lesen (`GET`) und
+    //     Nachrichten setzen (`PUT` auf die Klasse).
+    if pfad == "/sap/bc/adt/messageclass" || pfad.starts_with("/sap/bc/adt/messageclass/") {
+        return meldungsklasse(&zustand, &methode, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
     // 8a) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
@@ -1653,6 +1763,24 @@ const TRANSPORTDETAIL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     </tm:task>
   </tm:request>
 </tm:root>"#;
+
+/// Die Nachrichtenklasse, die die Attrappe kennt: zwei Nachrichten, eine mit
+/// Entity und Platzhalter – so, wie ADT sie liefert.
+const MELDUNGSKLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<mc:messageClass xmlns:mc="http://www.sap.com/adt/MessageClass" xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZMSG" adtcore:type="MSAG/N" adtcore:description="Demo-Nachrichten"
+  adtcore:language="DE" adtcore:masterLanguage="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+  <mc:messages mc:msgno="001" mc:msgtext="Erster Text" mc:selfexplainatory="true" mc:documented="false" adtcore:name=""/>
+  <mc:messages mc:msgno="002" mc:msgtext="Text mit &amp;1" mc:selfexplainatory="false" mc:documented="false" adtcore:name=""/>
+</mc:messageClass>"#;
+
+/// So antwortet ADT, wenn es die Nachrichtenklasse nicht gibt.
+const MELDUNGSKLASSE_FEHLT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <exc:type id="ExceptionResourceNotFound"/>
+  <exc:message lang="DE">Die Nachrichtenklasse existiert nicht.</exc:message>
+</exc:exception>"#;
 
 const TEXTELEMENTE: &str = "@MaxLength:30\n001=Anzahl\n002=Summe\n";
 

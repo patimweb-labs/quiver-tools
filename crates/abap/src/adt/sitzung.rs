@@ -282,7 +282,6 @@ impl Sitzungen {
     pub fn vorhandene(&self, system_name: &str) -> Option<Arc<Sitzung>> {
         griff(&self.sitzungen).get(system_name).cloned()
     }
-
     /// Alle Sitzungen, die noch Locks halten.
     pub fn mit_locks(&self) -> Vec<Arc<Sitzung>> {
         griff(&self.sitzungen)
@@ -290,6 +289,28 @@ impl Sitzungen {
             .filter(|sitzung| !sitzung.offene_locks().is_empty())
             .cloned()
             .collect()
+    }
+
+    /// Eine **frische** Sitzung unter einem eigenen Schlüssel (Paket A3).
+    ///
+    /// `abap_messages_set` braucht sie: in derselben Sitzung, in der eine
+    /// Nachrichtenklasse angelegt wurde, antwortet SAP mit „currently editing“.
+    /// Die Sitzung liegt darum unter einem eigenen Schlüssel neben der
+    /// Schreibsitzung des Systems. Eine frühere Sitzung unter diesem Schlüssel
+    /// wird entsorgt; ihre Locks werden vorher freigegeben, damit keine Sperre
+    /// stehen bleibt.
+    pub async fn frische(
+        &self,
+        schluessel: &str,
+        system: &System,
+    ) -> Result<Arc<Sitzung>, AdtFehler> {
+        let alt = griff(&self.sitzungen).remove(schluessel);
+        if let Some(alt) = alt {
+            alt.alle_entsperren().await;
+        }
+        let sitzung = Arc::new(Sitzung::neu(system)?);
+        griff(&self.sitzungen).insert(schluessel.to_string(), sitzung.clone());
+        Ok(sitzung)
     }
 }
 
@@ -408,6 +429,32 @@ mod tests {
         assert!(sitzungen.mit_locks().is_empty());
         sitzung.merken("/sap/bc/adt/oo/classes/zcl_demo", "ZCL_DEMO", "LH4711");
         assert_eq!(sitzungen.mit_locks().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn eine_frische_sitzung_ersetzt_die_alte_unter_ihrem_schluessel() {
+        let sitzungen = Sitzungen::default();
+        // Die Schreibsitzung des Systems bleibt unberuehrt.
+        let schreiben = sitzungen.hole(&system()).unwrap();
+        schreiben.merken("/sap/bc/adt/oo/classes/zcl_demo", "ZCL_DEMO", "LH1");
+
+        let erste = sitzungen
+            .frische("dev-100#meldungen", &system())
+            .await
+            .unwrap();
+        let zweite = sitzungen
+            .frische("dev-100#meldungen", &system())
+            .await
+            .unwrap();
+        // Eine neue Sitzung – ohne deren Lock-Tabelle.
+        assert!(!Arc::ptr_eq(&erste, &zweite));
+        assert_eq!(zweite.handle_fuer(Some("ZMSG"), None), None);
+        // Die Schreibsitzung und ihr Lock sind unveraendert.
+        assert!(Arc::ptr_eq(&schreiben, &sitzungen.hole(&system()).unwrap()));
+        assert_eq!(
+            schreiben.handle_fuer(Some("ZCL_DEMO"), None).as_deref(),
+            Some("LH1")
+        );
     }
 
     #[test]

@@ -10,8 +10,8 @@ use quiver_tools_kern::kuerzen;
 
 use crate::adt::daten::{
     Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, DumpKopf, DumpSeite,
-    Hotspot, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement, Transport, Transportdetail,
-    Treffer, Verwendung,
+    Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement,
+    Transport, Transportdetail, Treffer, Verwendung,
 };
 use crate::systeme::System;
 use crate::werkzeug::TITEL;
@@ -1016,6 +1016,90 @@ pub fn ddic_geschrieben(was: &DdicGeschrieben<'_>) -> String {
         )),
         (None, None) => {}
     }
+    text
+}
+
+/// `abap_messageclass_read`: die Nachrichten einer Nachrichtenklasse.
+pub fn meldungsklasse(klasse: &Meldungsklasse) -> String {
+    let mut text = format!("Nachrichtenklasse {}", klasse.name);
+    if !klasse.beschreibung.is_empty() {
+        text.push_str(&format!(" – {}", klasse.beschreibung));
+    }
+    text.push_str(&format!(
+        " (MSAG/N{}, {} Nachricht(en)):",
+        if klasse.paket.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", klasse.paket)
+        },
+        klasse.nachrichten.len()
+    ));
+    if klasse.nachrichten.is_empty() {
+        text.push_str("\n(keine) – die Klasse hat noch keine Nachricht.");
+        return text;
+    }
+    for nachricht in &klasse.nachrichten {
+        text.push_str(&format!(
+            "\n  {}  {}{}",
+            nachricht.nummer,
+            nachricht.text,
+            if nachricht.selbsterklaerend {
+                "  [selbsterklärend]"
+            } else {
+                ""
+            }
+        ));
+    }
+    text
+}
+
+/// `abap_messageclass_read`/`abap_messages_set`: die Klasse gibt es nicht.
+pub fn meldungsklasse_fehlt(name: &str) -> String {
+    format!(
+        "Die Nachrichtenklasse {name} gibt es in diesem System nicht (ADT meldet „nicht \
+         gefunden“). Mit abap_messageclass_create anlegen – nötig sind Name, Paket und \
+         Beschreibung."
+    )
+}
+
+/// `abap_messageclass_create`: die Adresse der neuen Nachrichtenklasse.
+pub fn meldungsklasse_angelegt(name: &str, paket: &str, url: &str) -> String {
+    format!(
+        "Nachrichtenklasse {name} (MSAG/N) in {paket} angelegt: {url}\nMit abap_messages_set \
+         Nachrichten anlegen oder ändern; ein Wechsel der Sitzung ist dafür nötig, das Werkzeug \
+         macht ihn selbst."
+    )
+}
+
+/// `abap_messages_set`: was gesetzt wurde und was `PUT` nicht kann.
+pub fn meldungen_gesetzt(
+    name: &str,
+    nachrichten: &[Nachricht],
+    freigegeben: bool,
+    auftrag: Option<&str>,
+) -> String {
+    let sperre = if freigegeben {
+        "Lock freigegeben"
+    } else {
+        "Lock bleibt"
+    };
+    let nummern: Vec<&str> = nachrichten
+        .iter()
+        .map(|nachricht| nachricht.nummer.as_str())
+        .collect();
+    let mut text = format!(
+        "{} Nachricht(en) von {name} gesetzt: {}. {sperre}.",
+        nachrichten.len(),
+        nummern.join(", ")
+    );
+    if let Some(auftrag) = auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    text.push_str(
+        "\nEin PUT ändert und ergänzt nur: fehlende Nachrichten bleiben im System stehen. \
+         Einzelne Nachrichten löscht dieses Werkzeug nicht (ADT lehnt das mit „invalid lock \
+         handle“ ab) – löschen geht nur in der SE91.",
+    );
     text
 }
 

@@ -279,6 +279,26 @@ pub struct Aktivierung {
     pub inaktiv: usize,
 }
 
+/// Eine Nachricht einer Nachrichtenklasse (Paket A3, Vorgabe 9).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Nachricht {
+    /// Dreistellig, z. B. `001`.
+    pub nummer: String,
+    pub text: String,
+    /// `mc:selfexplainatory` – SAP schreibt das Attribut so.
+    pub selbsterklaerend: bool,
+}
+
+/// Eine Nachrichtenklasse (`MSAG/N`) mit ihren Nachrichten.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Meldungsklasse {
+    pub name: String,
+    pub beschreibung: String,
+    pub sprache: String,
+    pub paket: String,
+    pub nachrichten: Vec<Nachricht>,
+}
+
 // -------------------------------------------------------------- Zugriff
 
 /// `text` in einen Baum lesen.
@@ -1405,6 +1425,40 @@ pub fn aktivierung(xml: &str) -> Result<Aktivierung, AdtFehler> {
     })
 }
 
+/// Eine Nachrichtenklasse lesen (`GET /sap/bc/adt/messageclass/<n>`).
+///
+/// Jede Nachricht ist ein Element `mc:messages` mit den Attributen `msgno`,
+/// `msgtext` und `selfexplainatory` (Vorgabe 9).
+pub fn meldungsklasse(xml: &str) -> Result<Meldungsklasse, AdtFehler> {
+    let baum = baum(xml)?;
+    let wurzel = baum.kinder.first().ok_or_else(|| AdtFehler::Antwort {
+        text: "Die Antwort auf die Nachrichtenklasse enthielt kein Element.".to_string(),
+    })?;
+    Ok(Meldungsklasse {
+        name: attr(wurzel, "name"),
+        beschreibung: attr(wurzel, "description"),
+        sprache: attr(wurzel, "language"),
+        paket: wurzel
+            .kind("packageRef")
+            .map(|paket| attr(paket, "name"))
+            .unwrap_or_default(),
+        nachrichten: baum
+            .alle("messages")
+            .into_iter()
+            .map(|knoten| Nachricht {
+                nummer: attr(knoten, "msgno"),
+                text: attr(knoten, "msgtext"),
+                selbsterklaerend: matches!(
+                    attr(knoten, "selfexplainatory")
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "x" | "true"
+                ),
+            })
+            .collect(),
+    })
+}
+
 /// Die Titel der Bereiche aus der Core-Discovery (`/core/discovery`).
 pub fn discovery_titel(xml: &str) -> Result<Vec<String>, AdtFehler> {
     let baum = baum(xml)?;
@@ -2274,5 +2328,42 @@ mod tests {
         let ergebnis = aktivierung(inaktiv).unwrap();
         assert!(!ergebnis.erfolg);
         assert_eq!(ergebnis.inaktiv, 1);
+    }
+
+    #[test]
+    fn eine_nachrichtenklasse_liest_kopf_und_nachrichten() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+        <mc:messageClass xmlns:mc="http://www.sap.com/adt/MessageClass"
+          xmlns:adtcore="http://www.sap.com/adt/core"
+          adtcore:name="ZMSG" adtcore:type="MSAG/N" adtcore:description="Demo-Nachrichten"
+          adtcore:language="DE" adtcore:masterLanguage="DE">
+          <adtcore:packageRef adtcore:name="$TMP"/>
+          <mc:messages mc:msgno="001" mc:msgtext="Erster Text" mc:selfexplainatory="true"
+            mc:documented="false" adtcore:name=""/>
+          <mc:messages mc:msgno="002" mc:msgtext="Mit &amp;1" mc:selfexplainatory="false"
+            mc:documented="false" adtcore:name=""/>
+        </mc:messageClass>"#;
+        let klasse = meldungsklasse(xml).unwrap();
+        assert_eq!(klasse.name, "ZMSG");
+        assert_eq!(klasse.beschreibung, "Demo-Nachrichten");
+        assert_eq!(klasse.sprache, "DE");
+        assert_eq!(klasse.paket, "$TMP");
+        assert_eq!(klasse.nachrichten.len(), 2);
+        assert_eq!(klasse.nachrichten[0].nummer, "001");
+        assert_eq!(klasse.nachrichten[0].text, "Erster Text");
+        assert!(klasse.nachrichten[0].selbsterklaerend);
+        // Das Entity kommt aufgelöst an, das Flag in SAP-Schreibweise gelesen.
+        assert_eq!(klasse.nachrichten[1].text, "Mit &1");
+        assert!(!klasse.nachrichten[1].selbsterklaerend);
+
+        // Eine Klasse ohne Nachricht ist gültig und leer.
+        let leer = meldungsklasse(
+            r#"<mc:messageClass xmlns:mc="m" xmlns:adtcore="a" adtcore:name="ZLEER"><adtcore:packageRef adtcore:name="$TMP"/></mc:messageClass>"#,
+        )
+        .unwrap();
+        assert_eq!(leer.name, "ZLEER");
+        assert!(leer.nachrichten.is_empty());
+        // Ohne Element gibt es nichts zu lesen.
+        assert!(meldungsklasse("").is_err());
     }
 }

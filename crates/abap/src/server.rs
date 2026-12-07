@@ -1833,12 +1833,24 @@ impl AbapServer {
     ///
     /// Fehlt der Dienst (Release ohne `IF_OO_ADT_CLASSRUN`, oder in der SICF
     /// gesperrt), sagt die Antwort das – statt eines nackten `404` mitten im
-    /// Lauf.
+    /// Lauf. Gelesen wird das vollständige Discovery-Dokument; antwortet es
+    /// nicht, ist die Core-Discovery die Rückfallebene (ältere Releases führen
+    /// nur die).
     async fn klassenlauf_pruefen(&self, client: &Client, system: &System) -> Result<(), McpError> {
-        let xml = client
-            .holen(&Anfrage::holen(ADT_DISCOVERY))
-            .await
-            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        let (pfad, xml) = match client.holen(&Anfrage::holen(ADT_DISCOVERY)).await {
+            Ok(xml) => (ADT_DISCOVERY, xml),
+            Err(fehler) => {
+                tracing::debug!(
+                    system = %system.name,
+                    "Discovery nicht gelesen, Rückfallebene: {fehler}"
+                );
+                let xml = client
+                    .holen(&Anfrage::holen(DISCOVERY))
+                    .await
+                    .map_err(|zweiter| fehler_zu_mcp(system, zweiter))?;
+                (DISCOVERY, xml)
+            }
+        };
         let vorhanden = daten::discovery_hat(&xml, KLASSENLAUF)
             .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
         if vorhanden {
@@ -1847,9 +1859,8 @@ impl AbapServer {
         Err(McpError::internal_error(
             format!(
                 "{} bietet `{KLASSENLAUF}` nicht an: der Dienst fehlt im Discovery-Dokument \
-                 ({ADT_DISCOVERY}). Das System kennt `IF_OO_ADT_CLASSRUN` dann nicht, oder der \
-                 Dienst ist in der SICF gesperrt – bitte auf dem System prüfen. Es geht keine \
-                 Klasse verloren: es wurde nichts ausgeführt.",
+                 ({pfad}). Das System kennt `IF_OO_ADT_CLASSRUN` dann nicht, oder der Dienst ist \
+                 in der SICF gesperrt – bitte auf dem System prüfen. Es wurde nichts ausgeführt.",
                 system.name
             ),
             None,

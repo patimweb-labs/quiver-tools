@@ -2271,6 +2271,9 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(schreiben.contains("maintenance view"), "{schreiben}");
     assert!(schreiben.contains("allow_shrink"), "{schreiben}");
     assert!(schreiben.contains("include"), "{schreiben}");
+    // `\r\n` steht als Text in der Beschreibung, nicht als echter Umbruch.
+    assert!(schreiben.contains(r"\r\n"), "{schreiben}");
+    assert!(schreiben.lines().all(|zeile| !zeile.is_empty()));
 
     // B2/B3: Lesen als Klartext, Kürzung vorn.
     let lesen = beschreibung("abap_read");

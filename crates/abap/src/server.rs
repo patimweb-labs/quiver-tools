@@ -933,7 +933,10 @@ impl AbapServer {
         if let Some(alt) = p.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
             return Err(McpError::invalid_params(
                 format!(
-                    "`query` gibt es nicht mehr: der Dump-Feed erwartet in `$query` SAP-Syntax                      (`and ( equals ( user , NAME ) )`), ein freier Text wie „{alt}“ ergab dort                      „Data is invalid“. Bitte die Felder `user`, `runtime_error`, `exception`,                      `package`, `component`, `responsible` oder `object_name` verwenden."
+                    "`query` gibt es nicht mehr: der Dump-Feed erwartet in `$query` SAP-Syntax \
+                      (`and ( equals ( user , NAME ) )`), ein freier Text wie „{alt}“ ergab dort \
+                      „Data is invalid“. Bitte die Felder `user`, `runtime_error`, `exception`, \
+                      `package`, `component`, `responsible` oder `object_name` verwenden."
                 ),
                 None,
             ));
@@ -961,7 +964,8 @@ impl AbapServer {
         {
             if !from.chars().all(|zeichen| zeichen.is_ascii_digit()) {
                 return Err(McpError::invalid_params(
-                    "`from` ist ein Zeitstempel aus der Antwort (nur Ziffern, z. B.                      `20261106000000`)."
+                    "`from` ist ein Zeitstempel aus der Antwort (nur Ziffern, z. B. \
+                     `20261106000000`)."
                         .to_string(),
                     None,
                 ));

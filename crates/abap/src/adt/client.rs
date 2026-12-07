@@ -470,6 +470,7 @@ mod tests {
             zertifikat_pruefen: true,
             zertifikat_warnung: None,
             schreiben: true,
+            ausfuehren: true,
             ca_zertifikat: None,
             hindernis: None,
         }

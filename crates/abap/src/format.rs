@@ -693,6 +693,19 @@ pub fn schreiben_aus(system: &str) -> String {
     )
 }
 
+/// Der Hinweis, wenn „Ausführen“ für ein System aus ist (Paket A2).
+///
+/// Wird **vor** jeder Anfrage an SAP geantwortet. Der Schalter hängt nicht an
+/// „schreiben“: `abap_classrun` führt fremden Code aus, auch wenn niemand
+/// Quelltext schreiben darf.
+pub fn ausfuehren_aus(system: &str) -> String {
+    format!(
+        "Ausführen ist für {system} aus – im quiver-Fenster unter Tools → {TITEL} → Systeme → \
+         {system} ‚Ausführen erlauben‘ einschalten. Der Schalter ‚Schreiben erlauben‘ genügt \
+         dafür nicht; abap_classrun führt eigenen ABAP-Code mit den Rechten des Benutzers aus."
+    )
+}
+
 /// Die Ablehnung eines Objekts außerhalb des Kundennamensraums.
 pub fn namensraum(name: &str) -> String {
     format!(
@@ -881,6 +894,7 @@ mod tests {
             zertifikat_pruefen: true,
             zertifikat_warnung: None,
             schreiben: false,
+            ausfuehren: false,
             ca_zertifikat: None,
             hindernis: None,
         }

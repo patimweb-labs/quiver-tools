@@ -160,6 +160,8 @@ pub const HARMLOSE_FELDER: &[&str] = &[
     "verify_certificate",
     "allow_insecure",
     "ca_certificate",
+    // Ein Schalter wie `write`, kein Geheimnis: er darf im Profil stehen.
+    "execute",
     // Die deutschen Namen aus 0.4.0 und früher: ein Zugang, den ein alter
     // Client noch so schickt, soll im Profil nicht plötzlich fehlen.
     "adresse",
@@ -277,6 +279,7 @@ mod tests {
         assert!(feld_harmlos("url"));
         assert!(feld_harmlos("host"));
         assert!(feld_harmlos("schreiben"));
+        assert!(feld_harmlos("execute"));
         assert!(!feld_harmlos("api_key"));
         assert!(!feld_harmlos("zertifikat_datei"));
         // Ein Tippfehler in der Feldart hilft nicht: der Name verrät es.

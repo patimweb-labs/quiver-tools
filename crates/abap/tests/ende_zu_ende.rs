@@ -399,7 +399,7 @@ fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
 }
 
 #[test]
-fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
+fn eintrag_enthaelt_mehrfach_mit_zehn_feldern() {
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
         .args(["eintrag", "--befehl", "/pfad/quiver-abap"])
         .output()
@@ -426,12 +426,12 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         "{eintrag}"
     );
 
-    // … sondern eine Liste von Systemen mit neun Feldern.
+    // … sondern eine Liste von Systemen mit zehn Feldern.
     let mehrfach = &eintrag["mehrfach"];
     assert_eq!(mehrfach["titel"], json!("Systeme"));
     assert_eq!(mehrfach["einzahl"], json!("System"));
     let felder = mehrfach["felder"].as_array().unwrap();
-    assert_eq!(felder.len(), 9, "{mehrfach}");
+    assert_eq!(felder.len(), 10, "{mehrfach}");
     let namen: Vec<&str> = felder
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
@@ -449,7 +449,8 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
             "zertifikat_pruefen",
             "ca_zertifikat",
             "unverschluesselt_erlauben",
-            "schreiben"
+            "schreiben",
+            "execute"
         ]
     );
     assert_eq!(felder[0]["quelle"], json!("client"));
@@ -497,6 +498,17 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         .as_str()
         .unwrap()
         .contains("Schreiben erlauben –"));
+    // Der Schalter „Ausführen erlauben“ ist ein eigener Schalter, im Zweifel
+    // aus, und sagt, dass er nicht an „Schreiben“ hängt (Paket A2).
+    assert_eq!(felder[9]["name"], json!("execute"));
+    assert_eq!(felder[9]["art"], json!("schalter"));
+    assert_eq!(felder[9]["standard"], json!("aus"));
+    assert_eq!(felder[9]["pflicht"], json!(false));
+    assert_eq!(felder[9]["titel"], json!("Ausführen erlauben"));
+    let ausfuehren = felder[9]["beschreibung"].as_str().unwrap();
+    assert!(ausfuehren.contains("abap_classrun"), "{ausfuehren}");
+    assert!(ausfuehren.contains("Rechten des Benutzers"), "{ausfuehren}");
+    assert!(ausfuehren.contains("Unabhängig"), "{ausfuehren}");
 }
 
 #[test]

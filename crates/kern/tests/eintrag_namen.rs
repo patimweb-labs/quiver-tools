@@ -52,6 +52,9 @@ const PROGRAMME: &[Programm] = &[
             "ca_zertifikat",
             "unverschluesselt_erlauben",
             "schreiben",
+            // Neu in Paket A2: ein eigener Schalter neben „schreiben“. Ein neuer
+            // Name verdrängt keinen alten – der Client legt ihn neu an.
+            "execute",
         ],
         umgebung: None,
     },

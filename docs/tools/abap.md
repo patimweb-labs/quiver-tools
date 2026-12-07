@@ -25,7 +25,8 @@ the field names below; the tool reads the English key first (`user`, `client`,
 | `zertifikat_pruefen` | switch, default on | Check the server certificate. Off applies to **every** host (see below) |
 | `ca_zertifikat` | text | PEM file of the company CA |
 | `unverschluesselt_erlauben` | switch, default off | Allow plain `http` |
-| `schreiben` | switch, default off | Allows locking, writing, activating and creating |
+| `schreiben` | switch, default off | Allows locking, writing, activating, deleting and creating |
+| `execute` | switch, default off | Allows `abap_classrun`: runs your own ABAP code with the rights of the user. Independent of `schreiben`; off is the safe answer |
 
 Every tool takes `system`; with exactly one system the name may be left out.
 `abap_status` lists the systems without a password, `abap_test_connection` logs on
@@ -214,6 +215,16 @@ Three guards stand in front of every change:
    must be `$TMP` or a customer package as well. Everything else is rejected
    without a request.
 3. **`source` up to 2 MB**, otherwise an error without a request.
+
+## Execute switch
+
+**Ausführen erlauben** (`ausfuehren` → `ABAP_EXECUTE`, English `execute`),
+**per system**, default off. It does **not** hang on `schreiben`: `abap_classrun`
+runs foreign code, and a system where nobody may write source is exactly the
+system where that matters. While it is off, `abap_classrun` answers “Ausführen
+ist für <system> aus – … ‚Ausführen erlauben‘ einschalten” and **no request goes
+to SAP**. `abap_status` and `abap_profile` show both switches per system
+(`Schreiben an|aus · Ausführen an|aus`).
 
 ## Original language
 

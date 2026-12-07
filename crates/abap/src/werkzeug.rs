@@ -14,8 +14,8 @@ use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
 use crate::adt::client::{Anfrage, Client};
 use crate::adt::daten;
 use crate::systeme::{
-    Sammlung, BENUTZER, CA_ZERTIFIKAT, MANDANT, PASSWORT, SCHREIBEN, SPRACHE, UNVERSCHLUESSELT,
-    URL, ZERTIFIKAT_PRUEFEN,
+    Sammlung, AUSFUEHREN, BENUTZER, CA_ZERTIFIKAT, MANDANT, PASSWORT, SCHREIBEN, SPRACHE,
+    UNVERSCHLUESSELT, URL, ZERTIFIKAT_PRUEFEN,
 };
 
 /// Kurzname: Teil der Werkzeugnamen (`abap_search`) und des Programms.
@@ -43,8 +43,9 @@ impl Werkzeug for Abap {
     fn beschreibung(&self) -> &'static str {
         "ABAP über SAP ADT: Objekte suchen und lesen, Tabellen abfragen, Syntax, Unit-Tests, ATC, \
          Dumps, Traces und Transporte ansehen. Schreibende Werkzeuge (Sperren, Quelltext \
-         schreiben, Aktivieren, Anlegen, Textelemente) nur, wenn der Schalter „Schreiben \
-         erlauben“ im quiver-Fenster für das System an ist."
+         schreiben, Aktivieren, Anlegen, Löschen, Textelemente) nur, wenn der Schalter „Schreiben \
+         erlauben“ im quiver-Fenster für das System an ist. abap_classrun führt eigenen ABAP-Code \
+         aus und braucht dafür den eigenen Schalter „Ausführen erlauben“."
     }
 
     fn felder(&self) -> Vec<Feld> {
@@ -136,9 +137,20 @@ impl Werkzeug for Abap {
                 pflicht: false,
                 standard: Some("aus"),
                 hilfe:
-                    "Erlaubt abap_write, abap_activate, abap_create_object, \
+                    "Erlaubt abap_write, abap_activate, abap_create_object, abap_delete, \
                         abap_set_text_elements und Locks auf diesem System. Für Produktivsysteme aus \
                         lassen.",
+                link: None,
+            },
+            Feld {
+                name: AUSFUEHREN,
+                titel: "Ausführen erlauben",
+                art: FeldArt::Schalter,
+                pflicht: false,
+                standard: Some("aus"),
+                hilfe:
+                    "Erlaubt abap_classrun: führt eigenen ABAP-Code mit den Rechten des Benutzers \
+                        aus und kann Daten ändern. Unabhängig von ‚Schreiben erlauben‘.",
                 link: None,
             },
         ]
@@ -202,7 +214,8 @@ mod tests {
                 "verify_certificate",
                 "ca_certificate",
                 "allow_insecure",
-                "write"
+                "write",
+                "execute"
             ]
         );
         // Reihenfolge und Art wie in der Aufgabe vorgegeben.
@@ -234,7 +247,18 @@ mod tests {
         assert!(!felder[8].pflicht);
         assert_eq!(felder[8].standard, Some("aus"));
         assert!(felder[8].hilfe.contains("abap_write"));
+        assert!(felder[8].hilfe.contains("abap_delete"));
         assert!(felder[8].hilfe.contains("Produktivsysteme"));
+        // Der Schalter „Ausführen“ ist ein eigener, ebenfalls im Zweifel aus,
+        // und hängt ausdrücklich nicht an „Schreiben“.
+        assert_eq!(felder[9].name, AUSFUEHREN);
+        assert_eq!(felder[9].art, FeldArt::Schalter);
+        assert!(!felder[9].pflicht);
+        assert_eq!(felder[9].standard, Some("aus"));
+        assert_eq!(felder[9].titel, "Ausführen erlauben");
+        assert!(felder[9].hilfe.contains("abap_classrun"));
+        assert!(felder[9].hilfe.contains("Rechten des Benutzers"));
+        assert!(felder[9].hilfe.contains("Unabhängig"));
         // Alle Hilfe-Texte erklären das Feld, keiner ist leer.
         assert!(felder.iter().all(|feld| !feld.hilfe.is_empty()));
     }

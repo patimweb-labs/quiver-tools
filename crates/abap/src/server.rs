@@ -2923,6 +2923,7 @@ mod tests {
             zertifikat_pruefen: true,
             zertifikat_warnung: None,
             schreiben: true,
+            ausfuehren: true,
             ca_zertifikat: None,
             hindernis: None,
         }
@@ -2987,6 +2988,7 @@ mod tests {
         let text = text_von(aufruf(&server, "abap_profile", json!({})).unwrap());
         assert!(text.contains("dev-100"), "{text}");
         assert!(text.contains("Schreiben aus"), "{text}");
+        assert!(text.contains("Ausführen aus"), "{text}");
         assert!(!text.contains("geheim-4711"), "{text}");
 
         // Ohne Systeme bleibt es beim Hinweis, kein Fehler.

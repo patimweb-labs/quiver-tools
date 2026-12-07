@@ -462,8 +462,8 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 
 | Modul | Aufgabe | Zustand |
 |---|---|---|
-| `werkzeug` | `Abap` (sieben Felder, `mehrfach` = „Systeme“, `testen`) | keiner |
-| `systeme` | `QUIVER_ACCESS` → geprüfte `System`e, Auswahl (`waehlen`), Schalter `write` | Umgebungsvariable |
+| `werkzeug` | `Abap` (zehn Felder, `mehrfach` = „Systeme“, `testen`) | keiner |
+| `systeme` | `QUIVER_ACCESS` → geprüfte `System`e, Auswahl (`waehlen`), Schalter `write` und `execute` | Umgebungsvariable |
 | `adt::client` | der **einzige** Ort mit Netzverkehr: Basic-Auth, `sap-client`/`sap-language`, Cookies je System, CSRF, 401, `stateful` | Token + Cookies je Client |
 | `adt::sitzung` | die stateful Sitzung je System: Lock-Tabelle, Sitzungsablauf, Freigabe beim Ende | Cookies, Token, Locks |
 | `adt::xml` | `quick-xml` → `Knoten`, Namensräume fallen weg | keiner |
@@ -471,7 +471,7 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 | `adt::fehler` | `AdtFehler`: Ausnahme, HTTP, 401, abgelaufene Sitzung – nie mit Geheimnis | keiner |
 | `schreiben` | Schutzregeln und Rümpfe der schreibenden Werkzeuge | keiner |
 | `format` | reine Funktionen: Daten → knapper Text, gekürzt über `mcp::kuerzen` | keiner |
-| `server` | die 25 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
+| `server` | die 28 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
 
 Datenfluss eines **lesenden** Aufrufs (zustandslos):
 
@@ -513,19 +513,29 @@ Regeln, die dort gelten:
 - **Cookies je Client.** `SAP_SESSIONID_*` liegt im Client, nicht im Prozess; zwei
   Systeme teilen sich nichts.
 - **Eine Sitzung je System.** `abap_lock`, `abap_write`, `abap_unlock`,
-  `abap_activate` und `abap_set_text_elements` laufen über dieselbe stateful Sitzung
-  (`X-sap-adt-sessiontype: stateful`), weil SAP einen Lock-Handle nur dort kennt.
-  Lesende Werkzeuge arbeiten weiter zustandslos.
+  `abap_activate`, `abap_set_text_elements` und `abap_delete` laufen über dieselbe
+  stateful Sitzung (`X-sap-adt-sessiontype: stateful`), weil SAP einen Lock-Handle nur
+  dort kennt. Lesende Werkzeuge arbeiten weiter zustandslos; `abap_classrun` auch – ein
+  Lauf braucht keine Sperre.
 - **Kein stilles Wiederholen.** Läuft die Sitzung ab (`400`/`401` mit „Session timed
   out“), wird sie samt Lock-Tabelle verworfen und der Aufruf endet mit
   `AdtFehler::SitzungAbgelaufen`. Ein Schreibvorgang wird nie nachgeschoben.
-- **Locks werden freigegeben.** Selbst geholte Sperren gibt `abap_write`/
-  `abap_set_text_elements` auch nach einem Fehler frei (wie `finally` in der Vorlage).
+- **Locks werden freigegeben.** Selbst geholte Sperren geben `abap_write`,
+  `abap_set_text_elements` und `abap_delete` auch nach einem Fehler frei (wie `finally`
+  in der Vorlage). Nach einem **gelungenen** Löschen vergisst die Sitzung die Sperre:
+  SAP gibt sie mit dem Objekt frei, ein `UNLOCK` danach wäre ein Fehler.
   Beim Prozessende (stdin zu, normales Ende) gibt `Drop` des Servers alle bekannten Locks
   frei, auf Unix zusätzlich der SIGTERM-Wächter – höchstens 5 s, Fehler nur ins Log.
 - **Drei Schutzregeln vor jeder Anfrage.** `schreiben` je System (Standard aus),
   Kundennamensraum (`Z*`, `Y*`, `/…/`, Paket `$TMP` oder Kundenpaket) und `source` bis
   2 MB. Verstöße enden als Text bzw. Parameterfehler, **ohne** Anfrage an SAP.
+  `abap_classrun` ersetzt die erste Regel durch den **eigenen** Schalter `execute`
+  (ebenfalls Standard aus): der Lauf führt fremden Code mit den Rechten des Benutzers
+  aus, auch wenn niemand Quelltext schreiben darf. Vorher fragt er
+  `/sap/bc/adt/discovery`, ob das System `…/oo/classrun` überhaupt anbietet.
+- **Löschen wird belegt.** `abap_delete` schickt `DELETE <objektUrl>?lockHandle=…` und
+  liest danach `TADIR` (`DELFLAG = 'X'` oder kein Eintrag); ein `200` allein gilt nicht
+  als Erfolg. Den Quelltext liest es vorher einmal und gibt ihn als `backup` mit.
 - **Zertifikate.** `reqwest` mit rustls und den Wurzeln des System-Zertifikatsspeichers
   (`rustls-native-certs`); `zertifikat_pruefen = aus` schaltet die Prüfung für jeden
   Host ab (ADR 0018) – Status und `abap_test_connection` nennen den Grund.
@@ -538,8 +548,10 @@ Regeln, die dort gelten:
   100, höchstens 1000) bei `abap_table`/`abap_query`, 50 Aktivierungsmeldungen.
 - `crates/abap/tests/attrappe` bildet einen ADT-Server nach: CSRF-Token mit
   `403 Required`, Cookies je Sitzung, Basic-Auth, Sperren, Quelltext-PUT, Aktivierung,
-  Anlegen und je Endpunkt eine Antwort. Sperren, Schreiben und Entsperren gehen dort nur
-  mit dem Keks der Sitzung, die gesperrt hat; eine andere Sitzung bekommt `423`. Kein
+  Anlegen, einen Klassenlauf (Ausgabe, leere Ausgabe, Dump-Seite) und Löschen samt
+  `TADIR`-Antwort (`DELFLAG`, kein Eintrag, oder – für den Fehlerfall – ohne Flag).
+  Sperren, Schreiben, Löschen und Entsperren gehen dort nur mit dem Keks der Sitzung, die
+  gesperrt hat; eine andere Sitzung bekommt `423`, und ein `DELETE` gibt die Sperre frei. Kein
   Test spricht mit einem echten SAP-System; das Passwort der Attrappe ist erfunden.
 
 ## Ein sechstes Tool: `crates/devops`

@@ -352,4 +352,5 @@ valid in the session that obtained it.
   at most 5 s; errors only to the log.
 
 Decision records: [ADR 0005](../adr/0005-adt-client-in-rust.md),
-[ADR 0006](../adr/0006-abap-schreiben.md).
+[ADR 0006](../adr/0006-abap-schreiben.md),
+[ADR 0019](../adr/0019-abap-ausfuehren-und-loeschen.md).

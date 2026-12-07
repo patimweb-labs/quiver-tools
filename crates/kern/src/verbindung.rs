@@ -210,6 +210,14 @@ pub fn fehlerzeile(fehler: &anyhow::Error) -> String {
             "keine verbindung",
             "error sending request",
             "failed to connect",
+            // Windows: WSAECONNREFUSED, WSAENETUNREACH, WSAEHOSTUNREACH –
+            // englisch („actively refused it“) und deutsch („verweigerte“).
+            "actively refused",
+            "verweigerte",
+            "os error 10061",
+            "os error 10051",
+            "os error 10065",
+            "nicht erreichbar",
         ],
     ) {
         return "Verbindung nicht möglich – bitte Adresse und Port im quiver-Fenster prüfen, das \
@@ -439,6 +447,19 @@ mod tests {
             let text = fehlerzeile(&fehler);
             assert!(!text.contains("Authorization"), "{text}");
             assert!(!text.contains("Bearer"), "{text}");
+        }
+    }
+
+    #[test]
+    fn windows_verweigert_ist_ein_verbindungsfehler() {
+        for roh in [
+            "127.0.0.1:1 war nicht erreichbar: No connection could be made because the target \
+             machine actively refused it. (os error 10061)",
+            "Es konnte keine Verbindung hergestellt werden, da der Zielcomputer die Verbindung \
+             verweigerte. (os error 10061)",
+        ] {
+            let text = fehlerzeile(&anyhow::anyhow!(roh.to_string()));
+            assert!(text.starts_with("Verbindung nicht möglich"), "{text}");
         }
     }
 }

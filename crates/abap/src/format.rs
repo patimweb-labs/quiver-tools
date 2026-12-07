@@ -693,6 +693,19 @@ pub fn schreiben_aus(system: &str) -> String {
     )
 }
 
+/// Der Hinweis, wenn „Ausführen“ für ein System aus ist (Paket A2).
+///
+/// Wird **vor** jeder Anfrage an SAP geantwortet. Der Schalter hängt nicht an
+/// „schreiben“: `abap_classrun` führt fremden Code aus, auch wenn niemand
+/// Quelltext schreiben darf.
+pub fn ausfuehren_aus(system: &str) -> String {
+    format!(
+        "Ausführen ist für {system} aus – im quiver-Fenster unter Tools → {TITEL} → Systeme → \
+         {system} ‚Ausführen erlauben‘ einschalten. Der Schalter ‚Schreiben erlauben‘ genügt \
+         dafür nicht; abap_classrun führt eigenen ABAP-Code mit den Rechten des Benutzers aus."
+    )
+}
+
 /// Die Ablehnung eines Objekts außerhalb des Kundennamensraums.
 pub fn namensraum(name: &str) -> String {
     format!(
@@ -700,6 +713,33 @@ pub fn namensraum(name: &str) -> String {
          Objekte mit Z*, Y* oder /…/ im Namen – SAP-Standard und fremde Namensräume bleiben \
          unberührt."
     )
+}
+
+/// `abap_classrun`: die Ausgabe des Laufs, unverändert und gekürzt.
+///
+/// Die Ausgabe ist das Ergebnis (`out->write( … )`), darum steht sie ohne
+/// Umschweife im Text. Ein Kürzungshinweis steht **vorn**, damit die Ausgabe
+/// nicht für vollständig gehalten wird.
+pub fn klassenlauf(name: &str, ausgabe: &str, max_zeichen: usize) -> String {
+    let zeichen = ausgabe.chars().count();
+    let (gekuerzt, weggelassen) = kuerzen(ausgabe, max_zeichen);
+    let mut text = format!("Ausgabe von {name}:");
+    if zeichen == 0 {
+        text.push_str(
+            "\n(keine) – die Klasse ist gelaufen, hat aber nichts mit `out->write( )` ausgegeben.",
+        );
+        return text;
+    }
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {zeichen} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+             Zeichen fehlen.",
+            gekuerzt.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
 }
 
 /// `abap_lock`: Handle, Objekt, Transport und der Hinweis zum Freigeben.
@@ -781,6 +821,55 @@ pub fn geschrieben_teil(was: &Geschrieben<'_>) -> String {
         );
     }
     text.push_str("\nMit abap_activate aktivieren.");
+    text
+}
+
+/// Was `abap_delete` gelöscht hat.
+#[derive(Debug, Clone)]
+pub struct Geloescht<'a> {
+    pub name: &'a str,
+    /// ADT-Typ, z. B. `CLAS/OC`; leer, wenn SAP keinen nennt.
+    pub typ: &'a str,
+    pub url: &'a str,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+    /// Der vor dem Löschen gelesene Quelltext.
+    pub quelle: Option<&'a str>,
+    /// Wurde ein Backup verlangt? Trennt „nicht verlangt“ von „nicht möglich“.
+    pub backup: bool,
+}
+
+/// `abap_delete`: was weg ist, womit es belegt ist und die gesicherte Quelle.
+///
+/// Gelöscht ist gelöscht – darum steht der Quelltext, den `backup` gelesen hat,
+/// mit in der Antwort. Er ist das Einzige, was von dem Objekt übrig bleibt.
+pub fn geloescht(was: &Geloescht<'_>) -> String {
+    let typ = if was.typ.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", was.typ)
+    };
+    let mut text = format!(
+        "{}{typ} ist gelöscht ({}). TADIR bestätigt: DELFLAG = 'X' oder kein Eintrag mehr.",
+        was.name, was.url
+    );
+    if let Some(auftrag) = was.auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    match (was.quelle, was.backup) {
+        (Some(quelle), _) => text.push_str(&format!(
+            "\nQuelltext vor dem Löschen gesichert ({} Zeichen):\n--- Anfang ---\n{quelle}\n--- \
+             Ende ---",
+            quelle.chars().count()
+        )),
+        // Kein Quelltext: Nachrichtenklassen, Pakete und Funktionsgruppen
+        // haben keine Quelle, die dieser Weg lesen könnte.
+        (None, true) => text.push_str(
+            "\nZur Sicherung gelesen: zu diesem Objekt gibt es keinen Quelltext, es war also \
+             nichts zu sichern.",
+        ),
+        (None, false) => text.push_str("\nKein Quelltext gesichert (`backup: false`)."),
+    }
     text
 }
 
@@ -881,6 +970,7 @@ mod tests {
             zertifikat_pruefen: true,
             zertifikat_warnung: None,
             schreiben: false,
+            ausfuehren: false,
             ca_zertifikat: None,
             hindernis: None,
         }

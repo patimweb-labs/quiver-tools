@@ -2,9 +2,10 @@
 
 `quiver-abap` works with ABAP objects over the SAP ADT REST service. It reads
 objects, table contents, syntax messages, unit tests, ATC findings, short dumps
-(ST22), traces and transports; it writes source code, activates, creates objects
-and maintains text elements — but only in the customer namespace and only after the user
-allowed writing for that system.
+(ST22), traces and transports; it writes source code, activates, creates and
+deletes objects and maintains text elements — but only in the customer namespace
+and only after the user allowed writing for that system. `abap_classrun` runs
+your own ABAP code and has a switch of its own.
 
 ## Access
 
@@ -25,7 +26,8 @@ the field names below; the tool reads the English key first (`user`, `client`,
 | `zertifikat_pruefen` | switch, default on | Check the server certificate. Off applies to **every** host (see below) |
 | `ca_zertifikat` | text | PEM file of the company CA |
 | `unverschluesselt_erlauben` | switch, default off | Allow plain `http` |
-| `schreiben` | switch, default off | Allows locking, writing, activating and creating |
+| `schreiben` | switch, default off | Allows locking, writing, activating, deleting and creating |
+| `execute` | switch, default off | Allows `abap_classrun`: runs your own ABAP code with the rights of the user. Independent of `schreiben`; off is the safe answer |
 
 Every tool takes `system`; with exactly one system the name may be left out.
 `abap_status` lists the systems without a password, `abap_test_connection` logs on
@@ -43,7 +45,7 @@ with the reason instead.
 
 Twenty-one tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other four writing tools carry
+read-only nor destructive; the other six writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -75,6 +77,73 @@ read-only nor destructive; the other four writing tools carry
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
 | `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
+| `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
+| `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
+
+## Running a class
+
+`abap_classrun` runs a class that implements `IF_OO_ADT_CLASSRUN`:
+`POST /sap/bc/adt/oo/classrun/<CLASS>` (name upper case), no body,
+`Accept: text/plain`. The answer body is what `out->write( )` produced and is
+returned unchanged, shortened with `max_chars` (default 20000) with the cut
+announced at the start.
+
+The run executes with the rights of the signed-in user, so it can change data —
+that is the whole point of a helper class, and the reason for the separate
+switch:
+
+- **Only with `execute` on** (default off, see *Execute switch*). `write` is not
+  enough and does not help.
+- **Only classes in the customer namespace** (`Z*`, `Y*`, `/…/`); everything
+  else is refused without a request.
+- **Availability is checked first**: `/sap/bc/adt/oo/classrun` has to appear in
+  `/sap/bc/adt/discovery`. If it does not, the answer says so (a release without
+  `IF_OO_ADT_CLASSRUN`, or the service is locked in SICF). A bare `404` in the
+  middle of the run is what this check replaces — nothing is executed then.
+- **A short dump during the run** arrives as HTTP 500 with the portal's HTML page.
+  That page is not passed on; the answer says it was a runtime error and points
+  at `abap_dumps` (ST22).
+
+A typical helper class for `$TMP`:
+
+```abap
+CLASS ycl_demo_run DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    INTERFACES if_oo_adt_classrun.
+ENDCLASS.
+CLASS ycl_demo_run IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+    out->write( |OK\t{ sy-mandt }\t{ sy-uname }| ).
+  ENDMETHOD.
+ENDCLASS.
+```
+
+## Deleting
+
+`abap_delete` deletes an object for good. The order matters:
+
+1. `POST <objectUrl>?_action=LOCK&accessMode=MODIFY` in the stateful session.
+2. Read the source once more and keep it as `backup` (default on; `backup: false`
+   skips the read). For a class that is the main source — definitions and test
+   classes are **not** part of it.
+3. `DELETE <objectUrl>?lockHandle=<h>&corrNr=<tr>`. Without `transport` the
+   request from the lock (`CORRNR`) is used, and a task number is walked up
+   `E070-STRKORR` to its request.
+4. Read `TADIR` (`WHERE OBJ_NAME = '<n>'`, `DELFLAG`). Only `DELFLAG = 'X'` or no
+   entry at all counts as deleted — a `200` alone does not. Anything else is
+   reported as a failure, naming what TADIR still holds.
+5. The lock is gone with the object (SAP drops it); if the `DELETE` fails, the
+   lock the tool took itself is released anyway, like `finally`.
+
+Three things ADT cannot do, so the tool does not pretend to:
+
+- **A class's `testclasses` include** cannot be deleted; write an empty source
+  instead (`abap_write` with `include: "testclasses"`).
+- **A single T100 message** cannot be deleted through the message class; ADT
+  refuses `DELETE …/messages/<nr>` with “invalid lock handle”. That stays in SE91.
+- **An ENHO BAdI implementation** cannot be deleted or changed; a POST even
+  leaves an empty TADIR entry behind. `abap_delete` refuses ENHO before any
+  request — delete it in SE19.
 
 ## Class includes
 
@@ -215,6 +284,16 @@ Three guards stand in front of every change:
    without a request.
 3. **`source` up to 2 MB**, otherwise an error without a request.
 
+## Execute switch
+
+**Ausführen erlauben** (`ausfuehren` → `ABAP_EXECUTE`, English `execute`),
+**per system**, default off. It does **not** hang on `schreiben`: `abap_classrun`
+runs foreign code, and a system where nobody may write source is exactly the
+system where that matters. While it is off, `abap_classrun` answers “Ausführen
+ist für <system> aus – … ‚Ausführen erlauben‘ einschalten” and **no request goes
+to SAP**. `abap_status` and `abap_profile` show both switches per system
+(`Schreiben an|aus · Ausführen an|aus`).
+
 ## Original language
 
 `abap_create_object` sets `adtcore:language` and `adtcore:masterLanguage` from
@@ -273,4 +352,5 @@ valid in the session that obtained it.
   at most 5 s; errors only to the log.
 
 Decision records: [ADR 0005](../adr/0005-adt-client-in-rust.md),
-[ADR 0006](../adr/0006-abap-schreiben.md).
+[ADR 0006](../adr/0006-abap-schreiben.md),
+[ADR 0019](../adr/0019-abap-ausfuehren-und-loeschen.md).

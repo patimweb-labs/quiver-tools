@@ -151,6 +151,23 @@ pub struct Lage {
     pub includes: BTreeMap<String, String>,
     /// Pfad → Rumpf des letzten erfolgreichen `PUT` (was wirklich ankam).
     pub geschrieben: BTreeMap<String, String>,
+    /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
+    pub geloescht: BTreeMap<String, Tadir>,
+}
+
+/// Wie TADIR ein Objekt führt – nach einem `DELETE` und für ein Objekt, an dem
+/// nichts geschah.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tadir {
+    /// Der Eintrag steht ohne `DELFLAG`: das Objekt ist noch da.
+    Steht,
+    /// `DELFLAG = 'X'`: gelöscht.
+    Geloescht,
+    /// Der Eintrag ist ganz weg (`$TMP`-Objekte): auch gelöscht.
+    EintragWeg,
+    /// `200` auf `DELETE`, aber TADIR weiß nichts davon: der Fehlerfall, den
+    /// `abap_delete` nicht als Erfolg melden darf.
+    GeloeschtAberSteht,
 }
 
 struct Zustand {
@@ -164,6 +181,17 @@ struct Zustand {
     put_scheitert: AtomicBool,
     /// Die nächste stateful Anfrage meldet „Session timed out“.
     sitzung_ablaufen: AtomicBool,
+    /// Steht `/sap/bc/adt/oo/classrun` im Discovery-Dokument? Aus heißt: das
+    /// System kennt den Dienst nicht (Release ohne `IF_OO_ADT_CLASSRUN`).
+    klassenlauf_im_discovery: AtomicBool,
+    /// Der nächste `DELETE` scheitert mit `500` – prüft, ob der Client trotzdem
+    /// entsperrt.
+    delete_scheitert: AtomicBool,
+    /// TADIR führt ein gelöschtes Objekt weiter ohne `DELFLAG` – so sieht ein
+    /// Löschen aus, das SAP mit `200` beantwortet und nicht ausführt.
+    tadir_bleibt: AtomicBool,
+    /// TADIR streicht den Eintrag ganz (so verschwinden `$TMP`-Objekte).
+    tadir_weg: AtomicBool,
 }
 
 /// Eine laufende Attrappe.
@@ -192,6 +220,10 @@ impl Attrappe {
             csrf_erneuern_in_sitzung: AtomicBool::new(false),
             put_scheitert: AtomicBool::new(false),
             sitzung_ablaufen: AtomicBool::new(false),
+            klassenlauf_im_discovery: AtomicBool::new(true),
+            delete_scheitert: AtomicBool::new(false),
+            tadir_bleibt: AtomicBool::new(false),
+            tadir_weg: AtomicBool::new(false),
         });
 
         let app = Router::new().fallback(adt).with_state(zustand.clone());
@@ -237,6 +269,40 @@ impl Attrappe {
     /// Die nächste stateful Anfrage meldet „Session timed out“.
     pub fn sitzung_ablaufen(&self) {
         self.zustand.sitzung_ablaufen.store(true, Ordering::SeqCst);
+    }
+
+    /// Das System bietet `/sap/bc/adt/oo/classrun` **nicht** an: der Eintrag
+    /// fehlt im Discovery-Dokument, wie auf einem Release ohne
+    /// `IF_OO_ADT_CLASSRUN`.
+    pub fn ohne_klassenlauf(&self) {
+        self.zustand
+            .klassenlauf_im_discovery
+            .store(false, Ordering::SeqCst);
+    }
+
+    /// Der nächste `DELETE` scheitert mit `500`.
+    pub fn delete_scheitert(&self) {
+        self.zustand.delete_scheitert.store(true, Ordering::SeqCst);
+    }
+
+    /// TADIR führt gelöschte Objekte weiter ohne `DELFLAG` – der Fall, in dem
+    /// `abap_delete` das Löschen **nicht** bestätigen darf.
+    pub fn tadir_bleibt(&self) {
+        self.zustand.tadir_bleibt.store(true, Ordering::SeqCst);
+    }
+
+    /// TADIR streicht den Eintrag eines gelöschten Objekts ganz (wie bei
+    /// lokalen Objekten).
+    pub fn tadir_weg(&self) {
+        self.zustand.tadir_weg.store(true, Ordering::SeqCst);
+    }
+
+    /// Hat die Attrappe dieses Objekt gelöscht?
+    pub fn ist_geloescht(&self, name: &str) -> bool {
+        griff(&self.zustand.lage)
+            .geloescht
+            .get(&name.to_ascii_uppercase())
+            .is_some_and(|stand| *stand != Tadir::Steht)
     }
 
     /// Wie oft ein CSRF-Token (und damit eine Sitzung) geholt wurde.
@@ -401,6 +467,12 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
+    // 8b) Löschen (`DELETE <objekt-url>?lockHandle=…`). Wie bei SAP gilt:
+    //     nur mit der Sperre dieser Sitzung, und danach ist sie weg.
+    if methode == "DELETE" {
+        return loeschen(&zustand, &pfad, &abfrage, &sitzung);
+    }
+
     // 9) Ein neues Klassen-Include anlegen (`POST …/includes`). Ein zweiter
     //    Anlauf auf ein vorhandenes Include lehnt ADT ab.
     if methode == "POST" && pfad.ends_with("/includes") {
@@ -429,17 +501,23 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return include_lesen(&zustand, &pfad, &kopf);
     }
 
-    // 12) Der eigentliche Endpunkt.
+    // 12) Eine Klasse mit `IF_OO_ADT_CLASSRUN` ausführen
+    //     (`POST /sap/bc/adt/oo/classrun/<KLASSE>`).
+    if pfad.starts_with("/sap/bc/adt/oo/classrun/") {
+        return klassenlauf(&pfad);
+    }
+
+    // 13) Der eigentliche Endpunkt.
     match pfad.as_str() {
         "/sap/bc/adt/activation" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
             AKTIVIERUNG,
         ),
-        "/sap/bc/adt/core/discovery" => mit_kopfzeilen(
+        "/sap/bc/adt/core/discovery" | "/sap/bc/adt/discovery" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
-            DISCOVERY,
+            &discovery(zustand.klassenlauf_im_discovery.load(Ordering::SeqCst)),
         ),
         "/sap/bc/adt/repository/informationsystem/search" => {
             if abfrage.get("query").map(String::as_str) == Some("ZFEHLER") {
@@ -469,6 +547,11 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
             PROGRAMM,
+        ),
+        "/sap/bc/adt/programs/programs/zreport/source/main" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            PROGRAMM_QUELLE,
         ),
         "/sap/bc/adt/ddic/tables/ztable" => mit_kopfzeilen(
             StatusCode::OK,
@@ -500,6 +583,27 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             // verlangt – so antworten echte Systeme manchmal. Fragt jemand nach
             // der Aufgabe DEVK900124, steht dort ihr Auftrag (STRKORR).
             let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
+            if tabelle == Some("TADIR") {
+                // Gelöscht: `DELFLAG = 'X'` (oder der Eintrag ist ganz weg, wie
+                // bei lokalen Objekten). Ein Objekt, an dem nichts geschah,
+                // steht ohne Flag da.
+                let name = where_wert(&rumpf).unwrap_or_default().to_ascii_uppercase();
+                let zustand_tadir = griff(&zustand.lage)
+                    .geloescht
+                    .get(&name)
+                    .copied()
+                    .unwrap_or(Tadir::Steht);
+                let inhalt = match zustand_tadir {
+                    Tadir::Geloescht => tadir(&name, "X"),
+                    Tadir::EintragWeg => TADIR_OHNE_ZEILE.to_string(),
+                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, ""),
+                };
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    &inhalt,
+                );
+            }
             let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
                 E070_AUFGABE
             } else if tabelle == Some("E070") {
@@ -598,6 +702,44 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         sonst => antwort(
             StatusCode::NOT_FOUND,
             &format!("Kein ADT-Endpunkt für {sonst}."),
+        ),
+    }
+}
+
+/// Das Discovery-Dokument; ohne Klassenlauf fehlt der Dienst darin.
+fn discovery(mit_klassenlauf: bool) -> String {
+    if mit_klassenlauf {
+        return DISCOVERY.to_string();
+    }
+    DISCOVERY.replace(KLASSENLAUF_DIENST, "")
+}
+
+/// Eine Klasse mit `IF_OO_ADT_CLASSRUN` ausführen.
+///
+/// Wie ein echtes System: die Ausgabe ist der Rumpf. Zwei Sonderfälle:
+/// `YCL_DUMP_RUN` läuft in einen Kurzspeicherauszug (HTTP 500 mit HTML-Seite,
+/// wie das Portal sie schickt), `YCL_LEER_RUN` schreibt nichts.
+fn klassenlauf(pfad: &str) -> Response {
+    let name = pfad
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    match name.as_str() {
+        "YCL_DUMP_RUN" => mit_kopfzeilen(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            vec![("content-type", "text/html; charset=utf-8".to_string())],
+            DUMP_SEITE,
+        ),
+        "YCL_LEER_RUN" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            "",
+        ),
+        _ => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            KLASSENLAUF_AUSGABE,
         ),
     }
 }
@@ -755,6 +897,78 @@ fn schreiben(
         .geschrieben
         .insert(pfad.to_string(), rumpf.to_string());
     antwort(StatusCode::OK, "Gespeichert.")
+}
+
+/// Ein Objekt löschen (`DELETE <objekt-url>?lockHandle=…`).
+///
+/// Wie bei SAP: nur mit der Sperre **dieser** Sitzung, und danach ist die
+/// Sperre weg. Merkt sich, wie TADIR das Objekt danach führt.
+fn loeschen(
+    zustand: &Zustand,
+    pfad: &str,
+    abfrage: &BTreeMap<String, String>,
+    sitzung: &str,
+) -> Response {
+    let handle = abfrage.get("lockHandle").cloned().unwrap_or_default();
+    let mut lage = griff(&zustand.lage);
+    let Some(sperre) = lage.locks.get(pfad).cloned() else {
+        return antwort(StatusCode::LOCKED, "Das Objekt ist nicht gesperrt.");
+    };
+    if sperre.sitzung != sitzung || sperre.handle != handle {
+        return antwort(
+            StatusCode::LOCKED,
+            "Die Sperre gehört zu einer anderen Sitzung oder der Handle stimmt nicht.",
+        );
+    }
+    if zustand.delete_scheitert.swap(false, Ordering::SeqCst) {
+        return antwort(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Das Objekt ließ sich nicht löschen.",
+        );
+    }
+    // SAP gibt die Sperre mit dem Löschen frei.
+    lage.locks.remove(pfad);
+    let name = pfad
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let stand = if zustand.tadir_bleibt.load(Ordering::SeqCst) {
+        Tadir::GeloeschtAberSteht
+    } else if zustand.tadir_weg.load(Ordering::SeqCst) {
+        Tadir::EintragWeg
+    } else {
+        Tadir::Geloescht
+    };
+    lage.geloescht.insert(name, stand);
+    antwort(StatusCode::OK, "Gelöscht.")
+}
+
+/// Eine TADIR-Zeile für die Datenvorschau: Name und `DELFLAG`.
+fn tadir(name: &str, delflag: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<dataPreview:tableData xmlns:dataPreview=\"http://www.sap.com/adt/dataPreview\">\n\
+  <dataPreview:columns>\n\
+    <dataPreview:metadata dataPreview:name=\"OBJ_NAME\" dataPreview:type=\"C\"/>\n\
+    <dataPreview:dataSet><dataPreview:data>{name}</dataPreview:data></dataPreview:dataSet>\n\
+  </dataPreview:columns>\n\
+  <dataPreview:columns>\n\
+    <dataPreview:metadata dataPreview:name=\"DELFLAG\" dataPreview:type=\"C\"/>\n\
+    <dataPreview:dataSet><dataPreview:data>{delflag}</dataPreview:data></dataPreview:dataSet>\n\
+  </dataPreview:columns>\n\
+</dataPreview:tableData>"
+    )
+}
+
+/// Der Wert hinter `OBJ_NAME = '` aus einem `WHERE` der Datenvorschau.
+fn where_wert(rumpf: &str) -> Option<String> {
+    rumpf
+        .split("OBJ_NAME = '")
+        .nth(1)?
+        .split('\'')
+        .next()
+        .map(str::to_string)
 }
 
 /// Ein Klassen-Include lesen: nur als Klartext, und nur wenn es da ist.
@@ -921,10 +1135,15 @@ const GRAPH: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <compatibility:edges/>
 </compatibility:graph>"#;
 
+/// Der Eintrag, den ein System mit `IF_OO_ADT_CLASSRUN` im Discovery-Dokument
+/// führt. Fehlt er, kennt das System den Dienst nicht.
+const KLASSENLAUF_DIENST: &str = "    <app:collection href=\"/sap/bc/adt/oo/classrun\"><atom:title>Klassenlauf</atom:title></app:collection>\n";
+
 const DISCOVERY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <app:service xmlns:app="http://www.w3.org/2007/app" xmlns:atom="http://www.w3.org/2005/Atom">
   <app:workspace>
     <atom:title>Objekte</atom:title>
+    <app:collection href="/sap/bc/adt/oo/classrun"><atom:title>Klassenlauf</atom:title></app:collection>
     <app:collection href="/sap/bc/adt/repository/informationsystem/search"><atom:title>Suche</atom:title></app:collection>
   </app:workspace>
   <app:workspace>
@@ -980,6 +1199,22 @@ const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <adtcore:packageRef adtcore:name="$TMP"/>
   <program:sourceUri>/sap/bc/adt/programs/programs/zreport/source/main</program:sourceUri>
 </program:abapProgram>"#;
+
+/// Der Quelltext des Demo-Reports.
+const PROGRAMM_QUELLE: &str = "REPORT zreport.\n\nWRITE: / 'Hallo Attrappe'.\n";
+
+/// TADIR ohne jede Zeile: der Eintrag ist weg (so verschwinden `$TMP`-Objekte).
+const TADIR_OHNE_ZEILE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="OBJ_NAME" dataPreview:type="C"/>
+    <dataPreview:dataSet/>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DELFLAG" dataPreview:type="C"/>
+    <dataPreview:dataSet/>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
 
 /// So antwortet SAP, wenn ein Include schon da ist und noch einmal angelegt
 /// werden soll – genau dieser Fehler soll nie passieren.
@@ -1312,6 +1547,14 @@ const TRANSPORTDETAIL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 
 const TEXTELEMENTE: &str = "@MaxLength:30\n001=Anzahl\n002=Summe\n";
 
+/// Was `out->write( )` eines Klassenlaufs liefert (Mandant, Benutzer).
+const KLASSENLAUF_AUSGABE: &str = "OK\t100\tDEVELOPER\n";
+
+/// So antwortet das Portal, wenn der Lauf in einen Kurzspeicherauszug läuft:
+/// HTTP 500 und eine HTML-Seite, die einem Agenten nichts sagt.
+const DUMP_SEITE: &str = "<!DOCTYPE html><html><head><title>Runtime Error</title></head>\
+<body><h1>Runtime Error</h1><p>Runtime Errors:  MESSAGE_TYPE_X</p></body></html>";
+
 /// Die Antwort der Aktivierung: eine Warnung und ein Fehler in Zeile 3.
 const AKTIVIERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <chkl:checkMessages xmlns:chkl="http://www.sap.com/adt/checkrun">
@@ -1340,6 +1583,21 @@ mod form_tests {
         assert!(KLASSE.contains(r#"class:includeType="definitions""#));
         // Kein `https://…`: ADT nennt Pfade relativ zur Wurzel.
         assert!(!KLASSE.contains("https://"), "{KLASSE}");
+    }
+
+    /// Das Discovery-Dokument führt den Klassenlauf-Eintrag genau so, wie ihn
+    /// `discovery(false)` wieder herausnimmt – sonst bliebe der Dienst stehen.
+    #[test]
+    fn das_discovery_dokument_traegt_den_klassenlauf() {
+        assert!(DISCOVERY.contains(KLASSENLAUF_DIENST), "{DISCOVERY}");
+        assert!(discovery(true).contains("/sap/bc/adt/oo/classrun"));
+        assert!(
+            !discovery(false).contains("classrun"),
+            "{}",
+            discovery(false)
+        );
+        // Beide Dokumente bleiben lesbares XML mit ihren Bereichen.
+        assert!(discovery(false).contains("/sap/bc/adt/repository/informationsystem/search"));
     }
 
     #[test]

@@ -164,6 +164,13 @@ fn zugaenge(adresse: &str) -> Value {
 
 /// Dasselbe mit gewähltem Schalter `schreiben`.
 fn zugaenge_mit(adresse: &str, schreiben: bool) -> Value {
+    zugaenge_mit_schaltern(adresse, schreiben, schreiben)
+}
+
+/// Dasselbe mit beiden Schaltern einzeln – „Ausführen“ hängt nicht an
+/// „Schreiben“.
+fn zugaenge_mit_schaltern(adresse: &str, schreiben: bool, ausfuehren: bool) -> Value {
+    let an_aus = |an: bool| if an { "an" } else { "aus" };
     json!([{
         "name": "dev-100",
         "werte": {
@@ -172,7 +179,8 @@ fn zugaenge_mit(adresse: &str, schreiben: bool) -> Value {
             "client": "100",
             "language": "DE",
             "password": attrappe::PASSWORT,
-            "write": if schreiben { "an" } else { "aus" },
+            "write": an_aus(schreiben),
+            "execute": an_aus(ausfuehren),
         }
     }])
 }
@@ -187,7 +195,7 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
         let mut kind = Kind::starte(&umgebung);
         let werkzeuge = kind.begruessen();
         let namen = namen(&werkzeuge);
-        assert_eq!(namen.len(), 27, "unerwartete Werkzeuge: {namen:?}");
+        assert_eq!(namen.len(), 29, "unerwartete Werkzeuge: {namen:?}");
         for erwartet in [
             "abap_status",
             "abap_test_connection",
@@ -215,6 +223,8 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
             "abap_activate",
             "abap_create_object",
             "abap_set_text_elements",
+            "abap_classrun",
+            "abap_delete",
             "abap_profile",
         ] {
             assert!(namen.contains(&erwartet.to_string()), "{erwartet} fehlt");
@@ -228,7 +238,9 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
                 "abap_write"
                 | "abap_activate"
                 | "abap_create_object"
-                | "abap_set_text_elements" => (false, true),
+                | "abap_set_text_elements"
+                | "abap_classrun"
+                | "abap_delete" => (false, true),
                 "abap_lock" | "abap_unlock" => (false, false),
                 _ => (true, false),
             };
@@ -381,11 +393,79 @@ fn beenden_gibt_offene_locks_frei() {
 }
 
 #[test]
+fn kindprozess_trennt_ausfuehren_von_schreiben() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = attrappe::Attrappe::starte().await;
+        // Schreiben aus, Ausführen an: genau die Lage, für die es den zweiten
+        // Schalter gibt.
+        let umgebung = [(
+            "QUIVER_ACCESS",
+            zugaenge_mit_schaltern(&server.adresse, false, true).to_string(),
+        )];
+
+        let mut kind = Kind::starte(&umgebung);
+        kind.begruessen();
+
+        // Löschen bleibt beim Schalter „schreiben“ – ohne Anfrage.
+        let (text, fehler) = kind.aufrufen(3, "abap_delete", json!({ "name": "ZCL_DEMO" }));
+        assert!(!fehler, "{text}");
+        assert!(text.contains("Schreiben ist für dev-100 aus"), "{text}");
+        assert!(server.aufzeichnung.alle().is_empty());
+
+        // Der Lauf geht trotzdem: er hängt an „Ausführen“.
+        let (text, fehler) = kind.aufrufen(4, "abap_classrun", json!({ "name": "YCL_DEMO_RUN" }));
+        assert!(!fehler, "{text}");
+        assert!(text.contains("OK\t100\tDEVELOPER"), "{text}");
+
+        // Beide Schalter stehen in der Statuszeile.
+        let (status, fehler) = kind.aufrufen(5, "abap_status", json!({}));
+        assert!(!fehler, "{status}");
+        assert!(status.contains("Schreiben aus"), "{status}");
+        assert!(status.contains("Ausführen an"), "{status}");
+        assert!(!status.contains(attrappe::PASSWORT), "{status}");
+
+        kind.beenden();
+    });
+}
+
+#[test]
+fn kindprozess_loescht_und_gibt_die_sperre_nicht_doppelt_frei() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = attrappe::Attrappe::starte().await;
+        let umgebung = [("QUIVER_ACCESS", zugaenge(&server.adresse).to_string())];
+
+        let mut kind = Kind::starte(&umgebung);
+        kind.begruessen();
+
+        let (text, fehler) = kind.aufrufen(3, "abap_delete", json!({ "name": "ZCL_DEMO" }));
+        assert!(!fehler, "{text}");
+        assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
+        assert!(text.contains("CLASS zcl_demo DEFINITION"), "{text}");
+        assert!(!text.contains(attrappe::PASSWORT), "{text}");
+
+        // SAP gibt die Sperre mit dem Objekt frei: die Sitzung vergisst sie,
+        // darum geht beim Beenden kein `UNLOCK` mehr hinaus.
+        assert_eq!(server.offene_locks(), 0);
+        assert!(server.ist_geloescht("ZCL_DEMO"));
+        kind.beenden();
+        let entsperren = server
+            .aufzeichnung
+            .zu_mit("zcl_demo", "POST")
+            .into_iter()
+            .filter(|aufruf| aufruf.feld("_action") == Some("UNLOCK"))
+            .count();
+        assert_eq!(entsperren, 0, "ein gelöschtes Objekt wird nicht entsperrt");
+    });
+}
+
+#[test]
 fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
     let mut kind = Kind::starte(&[]);
 
     let werkzeuge = kind.begruessen();
-    assert_eq!(namen(&werkzeuge).len(), 27);
+    assert_eq!(namen(&werkzeuge).len(), 29);
     let (text, fehler) = kind.aufrufen(3, "abap_read", json!({ "name": "ZCL_DEMO" }));
     assert!(!fehler, "{text}");
     assert!(text.contains("Zugang fehlt"), "{text}");
@@ -399,7 +479,7 @@ fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
 }
 
 #[test]
-fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
+fn eintrag_enthaelt_mehrfach_mit_zehn_feldern() {
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
         .args(["eintrag", "--befehl", "/pfad/quiver-abap"])
         .output()
@@ -426,12 +506,12 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         "{eintrag}"
     );
 
-    // … sondern eine Liste von Systemen mit neun Feldern.
+    // … sondern eine Liste von Systemen mit zehn Feldern.
     let mehrfach = &eintrag["mehrfach"];
     assert_eq!(mehrfach["titel"], json!("Systeme"));
     assert_eq!(mehrfach["einzahl"], json!("System"));
     let felder = mehrfach["felder"].as_array().unwrap();
-    assert_eq!(felder.len(), 9, "{mehrfach}");
+    assert_eq!(felder.len(), 10, "{mehrfach}");
     let namen: Vec<&str> = felder
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
@@ -449,7 +529,8 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
             "zertifikat_pruefen",
             "ca_zertifikat",
             "unverschluesselt_erlauben",
-            "schreiben"
+            "schreiben",
+            "execute"
         ]
     );
     assert_eq!(felder[0]["quelle"], json!("client"));
@@ -497,6 +578,17 @@ fn eintrag_enthaelt_mehrfach_mit_sieben_feldern() {
         .as_str()
         .unwrap()
         .contains("Schreiben erlauben –"));
+    // Der Schalter „Ausführen erlauben“ ist ein eigener Schalter, im Zweifel
+    // aus, und sagt, dass er nicht an „Schreiben“ hängt (Paket A2).
+    assert_eq!(felder[9]["name"], json!("execute"));
+    assert_eq!(felder[9]["art"], json!("schalter"));
+    assert_eq!(felder[9]["standard"], json!("aus"));
+    assert_eq!(felder[9]["pflicht"], json!(false));
+    assert_eq!(felder[9]["titel"], json!("Ausführen erlauben"));
+    let ausfuehren = felder[9]["beschreibung"].as_str().unwrap();
+    assert!(ausfuehren.contains("abap_classrun"), "{ausfuehren}");
+    assert!(ausfuehren.contains("Rechten des Benutzers"), "{ausfuehren}");
+    assert!(ausfuehren.contains("Unabhängig"), "{ausfuehren}");
 }
 
 #[test]

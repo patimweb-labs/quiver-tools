@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 26 Werkzeuge über stdio (Aufgaben 07 und 08).
+//! Der MCP-Server: 28 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1/A2).
 //!
-//! Zwanzig lesende Werkzeuge (Teil 1) und sechs schreibende (Teil 2) – dazu
-//! aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
+//! Zwanzig lesende Werkzeuge (Teil 1) und acht schreibende (Teil 2, Paket A2) –
+//! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
 //! `system`; bei genau einem System darf der Name fehlen.
@@ -17,7 +17,9 @@
 //!
 //! Drei Regeln stehen **vor** jeder Anfrage an SAP
 //! ([`crate::schreiben`]): der Schalter `schreiben` je System (Standard aus),
-//! der Kundennamensraum (`Z*`, `Y*`, `/…/`) und `source` bis 2 MB.
+//! der Kundennamensraum (`Z*`, `Y*`, `/…/`) und `source` bis 2 MB. `abap_classrun`
+//! hängt am **eigenen** Schalter `execute` (ebenfalls Standard aus): der Lauf
+//! führt fremden Code mit den Rechten des Benutzers aus.
 
 use std::any::Any;
 // Nur der SIGTERM-Wächter (unix) braucht ein Merk-Flag.
@@ -74,6 +76,10 @@ const TRANSPORTE: &str = "/sap/bc/adt/cts/transportrequests";
 const DISCOVERY: &str = "/sap/bc/adt/core/discovery";
 /// Aktivieren (`POST`, `api/activate.js`).
 const AKTIVIERUNG: &str = "/sap/bc/adt/activation";
+/// Eigene ABAP-Klasse mit `IF_OO_ADT_CLASSRUN` ausführen (Punkt 1 der Vorgabe).
+const KLASSENLAUF: &str = "/sap/bc/adt/oo/classrun";
+/// Das Discovery-Dokument des Systems – es nennt die vorhandenen Dienste.
+const ADT_DISCOVERY: &str = "/sap/bc/adt/discovery";
 
 /// So viele Zeichen kommen höchstens aus `abap_read`.
 const MAX_ZEICHEN_STANDARD: u32 = 20_000;
@@ -348,7 +354,7 @@ impl AbapServer {
         ]
     }
 
-    /// Die sechs schreibenden Werkzeuge (Teil 2, Aufgabe 08).
+    /// Die acht schreibenden Werkzeuge (Teil 2, Aufgabe 08, Paket A2).
     fn schreibende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             aendernd::<SperrParam>(
@@ -406,6 +412,31 @@ impl AbapServer {
                  the object – ADT cannot write translations; they need a helper class run. Without \
                  `lockHandle` the object is locked, written and unlocked.",
             ),
+            schreibend::<KlassenlaufParam>(
+                "abap_classrun",
+                "Run ABAP class",
+                "Runs a class that implements `IF_OO_ADT_CLASSRUN` (its `main` method) and returns \
+                 what it wrote with `out->write( )` unchanged (shortened with `max_chars`, default \
+                 20000). **The run can change data**: the code executes with the rights of the \
+                 signed-in user. Therefore only classes in the customer namespace (Z*, Y*, /…/), \
+                 and only when the system's own switch \"Ausführen erlauben\" (`execute`) is on – \
+                 it does not depend on `write`. The tool first checks `/sap/bc/adt/oo/classrun` in \
+                 `/sap/bc/adt/discovery` and says so when the system does not offer it. A short \
+                 dump during the run (HTTP 500 with an HTML page) is reported as a runtime error \
+                 with a pointer to abap_dumps.",
+            ),
+            schreibend::<LoeschParam>(
+                "abap_delete",
+                "Delete object",
+                "Deletes an object for good: locks it, sends `DELETE <objectUrl>?lockHandle=…`, \
+                 then reads TADIR and reports success only when `DELFLAG = 'X'` or the entry is \
+                 gone. The source is read once more before and returned as `backup` (`backup: \
+                 false` skips that). Only with `write` switched on and only in the customer \
+                 namespace (Z*, Y*, /…/). ADT cannot do three things, so the tool does not try: a \
+                 class's `testclasses` include (write an empty source instead), a single T100 \
+                 message (SE91), and an ENHO BAdI implementation (refused here). Deleting is \
+                 final – there is no undo.",
+            ),
         ]
     }
 
@@ -438,6 +469,8 @@ impl AbapServer {
             "abap_activate" => self.aktivieren(argumente).await,
             "abap_create_object" => self.anlegen(argumente).await,
             "abap_set_text_elements" => self.textelemente_schreiben(argumente).await,
+            "abap_classrun" => self.klassenlauf(argumente).await,
+            "abap_delete" => self.loeschen(argumente).await,
             "abap_profile" => self.profile(argumente),
             sonst => Err(McpError::invalid_params(
                 format!("Unbekanntes Werkzeug „{sonst}“."),
@@ -1473,6 +1506,134 @@ impl AbapServer {
         })))
     }
 
+    /// `abap_delete`: ein Objekt endgültig löschen (Punkt 12 der Vorgabe).
+    ///
+    /// Sperren → `DELETE <objekt-url>?lockHandle=…&corrNr=…` → in TADIR
+    /// nachsehen (`DELFLAG = 'X'` oder kein Eintrag). Erst diese Prüfung macht
+    /// aus einem `200` ein belegtes Löschen. Vorher wird der Quelltext gelesen
+    /// und mitgegeben (`backup`, Standard an): gelöscht ist gelöscht.
+    async fn loeschen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: LoeschParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let objekt_param = p.objekt_param();
+        self.namensraum_pruefen(&objekt_param)?;
+        // Eine BAdI-Implementierung kann ADT nicht löschen; ein Anlegeversuch
+        // hinterlässt sogar einen leeren TADIR-Eintrag. Darum gar nicht erst.
+        if ist_enho(&objekt_param) {
+            return Err(enho_nicht_loeschbar());
+        }
+
+        let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
+        if ist_enho_url(&objekt.typ, &objekt.objekt_url) {
+            return Err(enho_nicht_loeschbar());
+        }
+
+        // Vor dem Löschen sichern – sonst ist der Quelltext weg.
+        let backup = p.backup.unwrap_or(true);
+        let quelle = if backup {
+            self.gespeicherte_quelle(&system, &objekt.quelltext_url)
+                .await
+        } else {
+            None
+        };
+
+        let sitzung = self.sitzung(&system)?;
+        let sperrung = self
+            .handle_besorgen(&sitzung, &system, &objekt, None)
+            .await?;
+        let auftrag = self
+            .auftrag(&system, p.transport.as_deref(), sperrung.auftrag.as_deref())
+            .await;
+        let anfrage = mit_transport(
+            Anfrage::ohne_inhalt(Methode::Delete, objekt.objekt_url.clone())
+                .mit_abfrage("lockHandle", sperrung.handle.clone()),
+            auftrag.as_deref(),
+        );
+        if let Err(fehler) = sitzung.anfrage(&anfrage).await {
+            // Wie beim Schreiben: die selbst geholte Sperre geht zurück, auch
+            // wenn das Löschen scheitert.
+            self.freigeben(&sitzung, &objekt, &sperrung.handle).await;
+            return Err(fehler_zu_mcp(&system, fehler));
+        }
+        // SAP gibt die Sperre mit dem Löschen frei; die Sitzung vergisst sie,
+        // damit beim Beenden keine Freigabe für ein gelöschtes Objekt läuft.
+        sitzung.vergessen(&objekt.objekt_url);
+
+        // Erst TADIR entscheidet, ob das Löschen wirklich passiert ist.
+        if !self.tadir_weg(&system, &objekt.name).await? {
+            return Err(McpError::internal_error(
+                format!(
+                    "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
+                     weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
+                     abap_object_structure und abap_table auf TADIR prüfen (Grund oft: falscher \
+                     Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
+                    system.name, objekt.name
+                ),
+                None,
+            ));
+        }
+        Ok(antwort(format::geloescht(&format::Geloescht {
+            name: &objekt.name,
+            typ: &objekt.typ,
+            url: &objekt.objekt_url,
+            auftrag: auftrag.as_deref(),
+            quelle: quelle.as_deref(),
+            backup,
+        })))
+    }
+
+    /// Führt TADIR das Objekt nach dem Löschen noch? `true` heißt: gelöscht
+    /// (`DELFLAG = 'X'` oder gar kein Eintrag mehr).
+    ///
+    /// Gelesen wird ohne Sitzung, damit ein Lesefehler das Löschen nicht
+    /// nachträglich stört.
+    async fn tadir_weg(&self, system: &System, name: &str) -> Result<bool, McpError> {
+        // Der Name ist im Kundennamensraum geprüft; ein Hochkomma würde die
+        // Abfrage umbauen und geht darum nicht hinaus.
+        if name.contains('\'') {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Der Objektname „{name}“ enthält ein Hochkomma und lässt sich nicht abfragen."
+                ),
+                None,
+            ));
+        }
+        let client = Self::client(system)?;
+        let xml = client
+            .holen(
+                &Anfrage::senden(
+                    Methode::Post,
+                    DATENVORSCHAU_DDIC,
+                    format!("WHERE OBJ_NAME = '{name}'"),
+                )
+                .mit_annahme("application/*")
+                .mit_kopf("Content-Type", "text/plain")
+                .mit_abfrage("rowNumber", "100")
+                .mit_abfrage("ddicEntityName", "TADIR"),
+            )
+            .await
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        let abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        let Ok(spalte) = abfrage
+            .spalten
+            .iter()
+            .position(|spalte| spalte.eq_ignore_ascii_case("DELFLAG"))
+            .ok_or(())
+        else {
+            // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
+            return Ok(abfrage.zeilen.is_empty());
+        };
+        Ok(abfrage.zeilen.iter().all(|zeile| {
+            zeile
+                .get(spalte)
+                .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
+                .unwrap_or(false)
+        }))
+    }
+
     /// `abap_activate`: aktivieren und die Meldungen zeigen.
     async fn aktivieren(&self, roh: Option<JsonObject>) -> Ergebnis {
         let p: AktivierParam = argumente(roh)?;
@@ -1633,6 +1794,94 @@ impl AbapServer {
             elemente.len(),
             freigegeben,
         )))
+    }
+
+    /// `abap_classrun`: eigenen ABAP-Code ausführen (Punkt 1 der Vorgabe).
+    ///
+    /// Der Lauf hängt am **eigenen** Schalter „Ausführen“ und nicht an
+    /// „Schreiben“: der Code läuft mit den Rechten des Benutzers und kann
+    /// alles ändern, auch wenn niemand Quelltext schreiben darf. Vor dem Lauf
+    /// wird geprüft, ob das System den Dienst überhaupt anbietet.
+    async fn klassenlauf(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: KlassenlaufParam = argumente(roh)?;
+        let system = match self.ausfuehren_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        // Groß geschrieben: ADT nimmt den Namen so, und SAP-Objekte heißen so.
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        if !schreiben::im_kundennamensraum(&name) {
+            return Err(McpError::invalid_params(format::namensraum(&name), None));
+        }
+
+        let client = Self::client(&system)?;
+        self.klassenlauf_pruefen(&client, &system).await?;
+        let geantwortet = client
+            .anfrage(
+                // Kein Rumpf: die Klasse steht in der Adresse.
+                &Anfrage::ohne_inhalt(Methode::Post, format!("{KLASSENLAUF}/{name}"))
+                    .mit_annahme("text/plain"),
+            )
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max_zeichen = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::klassenlauf(
+            &name,
+            &geantwortet.text,
+            max_zeichen,
+        )))
+    }
+
+    /// Steht `…/oo/classrun` im Discovery-Dokument dieses Systems?
+    ///
+    /// Fehlt der Dienst (Release ohne `IF_OO_ADT_CLASSRUN`, oder in der SICF
+    /// gesperrt), sagt die Antwort das – statt eines nackten `404` mitten im
+    /// Lauf. Gelesen wird das vollständige Discovery-Dokument; antwortet es
+    /// nicht, ist die Core-Discovery die Rückfallebene (ältere Releases führen
+    /// nur die).
+    async fn klassenlauf_pruefen(&self, client: &Client, system: &System) -> Result<(), McpError> {
+        let (pfad, xml) = match client.holen(&Anfrage::holen(ADT_DISCOVERY)).await {
+            Ok(xml) => (ADT_DISCOVERY, xml),
+            Err(fehler) => {
+                tracing::debug!(
+                    system = %system.name,
+                    "Discovery nicht gelesen, Rückfallebene: {fehler}"
+                );
+                let xml = client
+                    .holen(&Anfrage::holen(DISCOVERY))
+                    .await
+                    .map_err(|zweiter| fehler_zu_mcp(system, zweiter))?;
+                (DISCOVERY, xml)
+            }
+        };
+        let vorhanden = daten::discovery_hat(&xml, KLASSENLAUF)
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        if vorhanden {
+            return Ok(());
+        }
+        Err(McpError::internal_error(
+            format!(
+                "{} bietet `{KLASSENLAUF}` nicht an: der Dienst fehlt im Discovery-Dokument \
+                 ({pfad}). Das System kennt `IF_OO_ADT_CLASSRUN` dann nicht, oder der Dienst ist \
+                 in der SICF gesperrt – bitte auf dem System prüfen. Es wurde nichts ausgeführt.",
+                system.name
+            ),
+            None,
+        ))
+    }
+
+    /// Das System – aber nur, wenn der Schalter „Ausführen“ an ist.
+    ///
+    /// Aus heißt: der Hinweis kommt **ohne** Anfrage an SAP. Der Schalter hängt
+    /// ausdrücklich nicht an „Schreiben“.
+    fn ausfuehren_erlaubt(&self, name: Option<&str>) -> Result<System, OhneProfil> {
+        let system = self.waehlen(name)?;
+        if !system.ausfuehren_erlaubt() {
+            return Err(OhneProfil::Hinweis(antwort(format::ausfuehren_aus(
+                &system.name,
+            ))));
+        }
+        Ok(system)
     }
 
     /// Das System – aber nur, wenn der Schalter „schreiben“ an ist.
@@ -2077,6 +2326,41 @@ fn fehlt_das_ziel(fehler: &AdtFehler) -> bool {
         }
         _ => false,
     }
+}
+
+/// Ist die Angabe eine BAdI-Implementierung (`ENHO`)? ADT kann sie nicht
+/// löschen – ein Anlegeversuch hinterlässt sogar einen leeren
+/// TADIR-Eintrag. Geprüft wird ohne Anfrage: Typ und Adresse.
+fn ist_enho(p: &ObjektParam) -> bool {
+    let typ = p.typ.as_deref().map(str::trim).unwrap_or_default();
+    ist_enho_art(typ)
+        || p.object_url.as_deref().is_some_and(enho_pfad)
+        || p.name.as_deref().is_some_and(enho_pfad)
+}
+
+/// `ENHO` an Typ und Adresse des **gefundenen** Objekts erkennen.
+fn ist_enho_url(typ: &str, objekt_url: &str) -> bool {
+    ist_enho_art(typ) || enho_pfad(objekt_url)
+}
+
+fn ist_enho_art(typ: &str) -> bool {
+    typ.trim().to_ascii_uppercase().starts_with("ENHO")
+}
+
+/// Zeigt die Adresse (oder der Name) auf eine BAdI-Implementierung?
+fn enho_pfad(wert: &str) -> bool {
+    wert.to_ascii_lowercase().contains("/enhancements/enhoxhb")
+}
+
+/// Die Meldung zu einer BAdI-Implementierung, die nicht gelöscht wird.
+fn enho_nicht_loeschbar() -> McpError {
+    McpError::invalid_params(
+        "Eine BAdI-Implementierung (ENHO) löscht dieses Werkzeug nicht: ADT kann ENHO nicht \
+         ändern oder löschen, und ein Anlegeversuch hinterlässt einen leeren TADIR-Eintrag. \
+         Bitte in der SE19 löschen."
+            .to_string(),
+        None,
+    )
 }
 
 /// Ein Werkzeug, das nichts ändert (`read_only_hint`, AGENTS.md §8).
@@ -2732,6 +3016,53 @@ impl SchreibParam {
     }
 }
 
+/// Parameter von `abap_classrun`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct KlassenlaufParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Klasse mit `IF_OO_ADT_CLASSRUN`, z. B. `ZCL_DEMO_RUN`.
+    pub name: String,
+    /// So viele Zeichen der Ausgabe kommen höchstens zurück. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
+/// Parameter von `abap_delete`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct LoeschParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Objektname.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Objekt-URL. Geht vor `name`.
+    #[serde(default, rename = "objectUrl")]
+    pub object_url: Option<String>,
+    /// Art als Hinweis für die Suche.
+    #[serde(rename = "type", alias = "typ", default)]
+    pub typ: Option<String>,
+    /// Transportauftrag; ohne Angabe gilt der Auftrag aus der Sperre.
+    #[serde(default)]
+    pub transport: Option<String>,
+    /// Den Quelltext vor dem Löschen lesen und mitgeben. Standard `true`.
+    #[serde(default)]
+    pub backup: Option<bool>,
+}
+
+impl LoeschParam {
+    fn objekt_param(&self) -> ObjektParam {
+        ObjektParam {
+            system: self.system.clone(),
+            name: self.name.clone(),
+            object_url: self.object_url.clone(),
+            typ: self.typ.clone(),
+        }
+    }
+}
+
 /// Parameter von `abap_activate`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AktivierParam {
@@ -2923,6 +3254,7 @@ mod tests {
             zertifikat_pruefen: true,
             zertifikat_warnung: None,
             schreiben: true,
+            ausfuehren: true,
             ca_zertifikat: None,
             hindernis: None,
         }
@@ -2932,13 +3264,15 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 27, "26 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 29, "28 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
             "abap_activate",
             "abap_create_object",
             "abap_set_text_elements",
+            "abap_classrun",
+            "abap_delete",
         ];
         let aendernd = ["abap_lock", "abap_unlock"];
 
@@ -2950,7 +3284,7 @@ mod tests {
             let lesend = !destruktiv && !allein_aendernd;
             assert_eq!(hinweise.read_only_hint, Some(lesend), "{name}");
             assert_eq!(hinweise.destructive_hint, Some(destruktiv), "{name}");
-            // Alle Werkzeuge dieses Tools tragen einen Titel – die 26 eigenen
+            // Alle Werkzeuge dieses Tools tragen einen Titel – die 28 eigenen
             // direkt, `abap_profile` aus dem Kern in den Hinweisen.
             if name == "abap_profile" {
                 assert!(hinweise.title.is_some(), "{name} hat keinen Titel");
@@ -2978,7 +3312,9 @@ mod tests {
         let namen: Vec<&str> = werkzeuge.iter().map(|w| w.name.as_ref()).collect();
         assert_eq!(namen[20], "abap_lock");
         assert_eq!(namen[25], "abap_set_text_elements");
-        assert_eq!(namen[26], "abap_profile");
+        assert_eq!(namen[26], "abap_classrun");
+        assert_eq!(namen[27], "abap_delete");
+        assert_eq!(namen[28], "abap_profile");
     }
 
     #[test]
@@ -2987,6 +3323,7 @@ mod tests {
         let text = text_von(aufruf(&server, "abap_profile", json!({})).unwrap());
         assert!(text.contains("dev-100"), "{text}");
         assert!(text.contains("Schreiben aus"), "{text}");
+        assert!(text.contains("Ausführen aus"), "{text}");
         assert!(!text.contains("geheim-4711"), "{text}");
 
         // Ohne Systeme bleibt es beim Hinweis, kein Fehler.

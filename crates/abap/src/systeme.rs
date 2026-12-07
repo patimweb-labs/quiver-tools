@@ -5,10 +5,10 @@
 //!
 //! quiver übergibt **alle** Systeme als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `benutzer`, `url`,
-//! `mandant`, `sprache`, `passwort`, `zertifikat_pruefen`, `schreiben`. Dieses Modul macht
-//! daraus geprüfte [`System`]e und wählt das richtige aus. Das Passwort bleibt
-//! im Speicher und erscheint in keiner Antwort – `Debug` zeigt nur, *ob* eines
-//! gesetzt ist.
+//! `mandant`, `sprache`, `passwort`, `zertifikat_pruefen`, `schreiben`,
+//! `execute`. Dieses Modul macht daraus geprüfte [`System`]e und wählt das
+//! richtige aus. Das Passwort bleibt im Speicher und erscheint in keiner
+//! Antwort – `Debug` zeigt nur, *ob* eines gesetzt ist.
 
 use std::collections::BTreeMap;
 
@@ -28,6 +28,11 @@ pub const PASSWORT: &str = "password";
 pub const ZERTIFIKAT_PRUEFEN: &str = "verify_certificate";
 /// Feldname des Schalters „Schreiben erlauben“ (Standard **aus**, Aufgabe 08).
 pub const SCHREIBEN: &str = "write";
+/// Feldname des Schalters „Ausführen erlauben“ (Standard **aus**, Paket A2).
+///
+/// Er hängt **nicht** an [`SCHREIBEN`]: `abap_classrun` führt fremden Code aus,
+/// auch wenn niemand Quelltext schreiben darf.
+pub const AUSFUEHREN: &str = "execute";
 /// Feldname des Schalters „Unverschlüsselt erlauben“ (Standard **aus**).
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
@@ -54,6 +59,8 @@ pub struct System {
     pub zertifikat_warnung: Option<String>,
     /// Erlaubt die schreibenden Werkzeuge. Standard **aus**.
     pub schreiben: bool,
+    /// Erlaubt `abap_classrun` (eigenen ABAP-Code ausführen). Standard **aus**.
+    pub ausfuehren: bool,
     /// Eigenes CA-Zertifikat (Pfad einer PEM-Datei), falls eingetragen.
     pub ca_zertifikat: Option<String>,
     /// Warum dieses System **nicht** benutzt werden kann (Grund und Abhilfe),
@@ -77,6 +84,7 @@ impl std::fmt::Debug for System {
             .field("zertifikat_pruefen", &self.zertifikat_pruefen)
             .field("zertifikat_warnung", &self.zertifikat_warnung.is_some())
             .field("schreiben", &self.schreiben)
+            .field("ausfuehren", &self.ausfuehren)
             .field("ca_zertifikat", &self.ca_zertifikat.is_some())
             .field("hindernis", &self.hindernis.is_some())
             .finish()
@@ -149,6 +157,7 @@ impl System {
             zertifikat_pruefen,
             zertifikat_warnung,
             schreiben: schalter_aus(zugang.wert(SCHREIBEN)),
+            ausfuehren: schalter_aus(zugang.wert(AUSFUEHREN)),
             ca_zertifikat: zugang.wert(CA_ZERTIFIKAT).map(str::to_string),
             hindernis,
         })
@@ -157,6 +166,11 @@ impl System {
     /// `Schreiben` – ob die schreibenden Werkzeuge auf diesem System dürfen.
     pub fn schreiben_erlaubt(&self) -> bool {
         self.schreiben
+    }
+
+    /// `Ausführen` – ob `abap_classrun` auf diesem System darf.
+    pub fn ausfuehren_erlaubt(&self) -> bool {
+        self.ausfuehren
     }
 
     /// Warum dieses System nicht benutzt werden kann – mit der Abhilfe.
@@ -169,16 +183,18 @@ impl System {
         self.hindernis.is_none()
     }
 
-    /// `name · benutzer@host:port · Mandant 100 · DE · Schreiben aus` – ohne Passwort.
+    /// `name · benutzer@host:port · Mandant 100 · DE · Schreiben aus · Ausführen
+    /// aus` – ohne Passwort.
     pub fn beschreibung(&self) -> String {
         format!(
-            "{} · {}@{} · Mandant {} · {} · Schreiben {} · {}",
+            "{} · {}@{} · Mandant {} · {} · Schreiben {} · Ausführen {} · {}",
             self.name,
             self.benutzer,
             self.host(),
             self.mandant,
             self.sprache,
             if self.schreiben { "an" } else { "aus" },
+            if self.ausfuehren { "an" } else { "aus" },
             quiver_tools_kern::net::zertifikat_zeile(self.zertifikat_pruefen)
         ) + if self.url.starts_with("http://") {
             " · ohne Verschlüsselung (http)"
@@ -403,11 +419,14 @@ mod tests {
         // Ohne Feld ist das Schreiben aus – der sichere Zustand.
         assert!(!system.schreiben);
         assert!(!system.schreiben_erlaubt());
+        // Und das Ausführen ebenfalls.
+        assert!(!system.ausfuehren);
+        assert!(!system.ausfuehren_erlaubt());
         assert_eq!(system.host(), "sap-dev.example.test:44300");
         assert_eq!(
             system.beschreibung(),
             "dev-100 · DEVELOPER@sap-dev.example.test:44300 · Mandant 100 · DE · Schreiben aus · \
-             verifyCertificate: true"
+             Ausführen aus · verifyCertificate: true"
         );
         assert_eq!(system.anmeldung(), "DEVELOPER@sap-dev.example.test:44300");
     }
@@ -434,6 +453,44 @@ mod tests {
         // Ohne Feld und mit leerem Wert bleibt es aus.
         assert!(!schalter_aus(None));
         assert!(!schalter_aus(Some("")));
+    }
+
+    /// „Ausführen“ hängt nicht an „Schreiben“ und ist im Zweifel aus.
+    #[test]
+    fn ausfuehren_ist_nur_ausdruecklich_an() {
+        let mit = |schreiben: Option<&str>, ausfuehren: Option<&str>| {
+            let mut werte = vec![
+                ("benutzer", "DEVELOPER"),
+                ("url", "https://sap.example.test"),
+                ("mandant", "100"),
+                ("passwort", "x"),
+            ];
+            werte.extend(schreiben.map(|wert| (SCHREIBEN, wert)));
+            werte.extend(ausfuehren.map(|wert| (AUSFUEHREN, wert)));
+            System::aus_zugang(&zugang("dev", &werte)).unwrap()
+        };
+
+        for an in ["an", "AN", "ja", "1", "true", "ein", "on"] {
+            let system = mit(None, Some(an));
+            assert!(system.ausfuehren, "{an} sollte an sein");
+        }
+        for aus in ["aus", "nein", "0", "false", "off", "quatsch", "  "] {
+            let system = mit(None, Some(aus));
+            assert!(!system.ausfuehren, "{aus} sollte aus sein");
+        }
+        // Ohne Feld: aus.
+        assert!(!mit(None, None).ausfuehren);
+        // Schreiben an heißt nicht Ausführen an – und umgekehrt.
+        let nur_schreiben = mit(Some("an"), None);
+        assert!(nur_schreiben.schreiben_erlaubt());
+        assert!(!nur_schreiben.ausfuehren_erlaubt());
+        let nur_ausfuehren = mit(Some("aus"), Some("an"));
+        assert!(!nur_ausfuehren.schreiben_erlaubt());
+        assert!(nur_ausfuehren.ausfuehren_erlaubt());
+        // Und die Statuszeile nennt beides.
+        let zeile = nur_ausfuehren.beschreibung();
+        assert!(zeile.contains("Schreiben aus"), "{zeile}");
+        assert!(zeile.contains("Ausführen an"), "{zeile}");
     }
 
     #[test]

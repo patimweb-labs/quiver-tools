@@ -217,7 +217,10 @@ where
 /// Abhilfe ([`fehlerzeile`]). Die Frist ([`FRIST`]) gilt hier für **jedes**
 /// Werkzeug und ist kürzer als die des Clients: eine Zeitüberschreitung kommt
 /// damit als Meldung an, statt dass quiver den Prozess abbricht.
-async fn testen<W: Werkzeug>(werkzeug: W) -> ExitCode {
+///
+/// Öffentlich, weil ein Programm mit eigenem Befehlssatz (`quiver-rea`,
+/// `quiver-zep`) den Weg nicht selbst nachbauen soll.
+pub async fn testen<W: Werkzeug>(werkzeug: W) -> ExitCode {
     // Mehrere Zugänge: die Liste liest das Werkzeug selbst (QUIVER_ACCESS);
     // ein einzelnes Profil gibt es dafür nicht.
     if werkzeug.mehrfach().is_some() {

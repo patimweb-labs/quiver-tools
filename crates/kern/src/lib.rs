@@ -29,7 +29,7 @@ pub use mcp::{antwort, kuerzen, zugang, OhneProfil};
 pub use profil::{Profil, ProfilFehler};
 pub use schluessel::{schluessel_vom_client, werkzeug_daten, Schluessel, Vertrag};
 pub use schutz::{schreibschutz, FELD_SCHREIBEN, TITEL_SCHREIBEN};
-pub use start::{aufruf_aus_args, starten, Aufruf, TESTEN};
+pub use start::{aufruf_aus_args, starten, testen, Aufruf, TESTEN};
 pub use umgebung::{env_with_legacy, mit_rueckfall, Zugang};
 pub use verbindung::Bericht;
 

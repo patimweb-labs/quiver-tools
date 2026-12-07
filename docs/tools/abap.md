@@ -52,7 +52,7 @@ read-only nor destructive; the other four writing tools carry
 | `abap_test_connection` | read | Log on and report the ADT areas; without `system` all systems | `system` |
 | `abap_search` | read | Search objects by name pattern; returns name, type, package, description and object URL | `query`, `objectType`, `max`, `system` |
 | `abap_object_structure` | read | Type, description, owner, language, includes and the address of the main source | `name`, `type`, `objectUrl`, `system` |
-| `abap_read` | read | The main source of an object (class, program, function group, interface) | `name`, `type`, `objectUrl`, `max_chars` (default 20000), `system` |
+| `abap_read` | read | The source of an object (class, program, function group, interface, table source). `include` picks a part of a class: `main`, `testclasses`, `definitions`, `implementations`, `macros`. A class without that include says so. The cut is announced at the **start** of the answer with the full length and line count | `name`, `type`, `objectUrl`, `include` (default `main`), `max_chars` (default 20000), `system` |
 | `abap_where_used` | read | Where-used list of an object. The object's own methods, sections and includes are left out (they are not a use); the type of a reference comes from the ADT answer, from the path or from the `#…;type=` marker — never a bare `?` | `name`, `type`, `objectUrl`, `includeSelf` (default false), `system` |
 | `abap_object_types` | read | The object types the search can filter on (`CLAS`, `PROG`, `FUGR`, …) | `system` |
 | `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects). Descriptions are matched by object type, not by position, and empty placeholder nodes are dropped | `parentType`, `parentName`, `system` |
@@ -71,10 +71,70 @@ read-only nor destructive; the other four writing tools carry
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
-| `abap_write` | write | Save the full source | `source`, `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
+| `abap_write` | write | Save the full source: a class include, a program, a table source. Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
-| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `transport`, `system` |
-| `abap_set_text_elements` | write | Write text elements | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
+| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
+
+## Class includes
+
+A class has more than one source: the main source plus the includes
+`testclasses` (local test classes, `ltc_*`), `definitions` (local types),
+`implementations` (local classes) and `macros`. `abap_read` and `abap_write` take
+`include`; without it they work on the main source. An include address in
+`objectUrl` (`…/includes/testclasses`) is understood as well and is reduced to the
+object, so the lock goes to the class and not to the include.
+
+- **Reading** is a `GET` on `<class-url>/includes/<name>` with
+  `Accept: text/plain`. With `*/*` ADT answers “Accepted content types:
+  text/plain”, and a class without that include used to produce the misleading
+  “… does not have any inactive version”. Now the answer says
+  `ZCL_DEMO hat kein Include macros` and names the ones that exist.
+- **Writing** goes to `<class-url>/includes/<name>/source/main`; the lock is on
+  the **class**. The `testclasses` include is read first and created only when it
+  is missing (`POST <class-url>/includes` with `class:includeType`); a second POST
+  on an existing include is refused by SAP.
+- **One lock, several includes.** With `lockHandle` from `abap_lock`, main source
+  and test classes can be written one after the other under the same lock —
+  session, cookies and lock survive the tool calls, and one `abap_activate` at the
+  end activates the class.
+- **`corrNr` is the request, not its task.** A task number makes SAP answer
+  “already locked in request”, so the tool walks up `E070-STRKORR` to the request
+  and names it in the answer. If no `transport` is passed, the request from the
+  lock (`CORRNR`) is used.
+- **Deleting is not possible.** ADT refuses `DELETE` on an include; an empty
+  `source` empties it instead, and the answer says so.
+
+## Source length and line endings
+
+`abap_read` cuts at `max_chars` (default 20000) — but the hint stands at the
+**start** of the answer, with the full length, the line count and how much is
+missing. A shortened source is not a source.
+
+`abap_write` therefore reads the stored source first and refuses a new one that
+holds less than half of it (whitespace not counted): rebuilding from a truncated
+answer would silently lose code. `allow_shrink: true` says the shrink is wanted.
+An empty target (a `testclasses` include that does not exist yet) has nothing to
+lose and passes.
+
+Line endings are normalised to exactly one `\r\n` per break (`\r\n` → `\n` →
+`\r\n`) before every `PUT`; already correct sources stay unchanged, and `\r\n`
+never becomes `\r\r\n`.
+
+## Tables as source
+
+`abap_write` writes a DDIC table source like any other source, but the lock sits
+on `/sap/bc/adt/ddic/tables/<n>` — not on `/source/main` — and the source goes to
+`/sap/bc/adt/ddic/tables/<n>/source/main`; activated is the object URL. Two limits
+are SAP's own and are passed through unchanged: a table with data may demand a
+conversion (SE14) when activated, which ADT cannot do, and a maintenance view on
+the table blocks removing or renaming fields (“VIEW … inconsistent”).
+
+## Runtime errors and HTML pages
+
+SAP answers a short dump during a call with HTTP 5xx and an HTML page. That page
+tells an agent nothing, so it is not passed on: the answer says it was a runtime
+error and points at `abap_dumps` (ST22), where the id and the details are.
 
 ## Short dumps
 
@@ -154,6 +214,17 @@ Three guards stand in front of every change:
    must be `$TMP` or a customer package as well. Everything else is rejected
    without a request.
 3. **`source` up to 2 MB**, otherwise an error without a request.
+
+## Original language
+
+`abap_create_object` sets `adtcore:language` and `adtcore:masterLanguage` from
+`language` (default `EN`); anything that is not a two-letter key is refused
+without a request. SAP keeps the old original language when a deleted object is
+created again inside the same open request — that is not the tool.
+
+`abap_set_text_elements` writes **only the original language**. ADT cannot write
+translations; a translation needs a helper class run (`INSERT TEXTPOOL`) of its
+own.
 
 ## Multiple systems, one list
 

@@ -102,7 +102,8 @@ impl AdtFehler {
     /// Aus einer Fehlerantwort eine ADT-Ausnahme lesen, sonst ein HTTP-Fehler.
     ///
     /// Der Text wird gekürzt: eine HTML-Fehlerseite des Portals hat keinen
-    /// Wert für einen Agenten.
+    /// Wert für einen Agenten. Ein Laufzeitfehler mit HTML-Seite wird als
+    /// solcher gemeldet und auf `abap_dumps` verwiesen (Regel 7 der Vorgabe).
     pub fn aus_antwort(status: u16, rumpf: &str) -> AdtFehler {
         if rumpf.contains("exc:exception") || rumpf.contains("<exception") {
             if let Ok(baum) = Knoten::parse(rumpf) {
@@ -123,11 +124,31 @@ impl AdtFehler {
                 }
             }
         }
+        if status >= 500 && ist_html(rumpf) {
+            // Die Portal-Seite sagt einem Agenten nichts; die Kennung des Dumps
+            // steht im ST22-Feed.
+            return AdtFehler::Antwort {
+                text: format!(
+                    "Das SAP-System hat beim Aufruf einen Laufzeitfehler gemeldet (HTTP {status}, \
+                     Dump) – die HTML-Seite des Portals wird nicht durchgereicht. Kennung und \
+                     Einzelheiten stehen in abap_dumps (ST22)."
+                ),
+            };
+        }
         AdtFehler::Http {
             status,
             text: kuerzen(rumpf, 300),
         }
     }
+}
+
+/// Sieht der Rumpf nach der HTML-Seite des Portals aus?
+fn ist_html(rumpf: &str) -> bool {
+    let anfang = rumpf.trim_start().to_ascii_lowercase();
+    anfang.starts_with("<html")
+        || anfang.starts_with("<!doctype html")
+        || anfang.starts_with("<body")
+        || anfang.contains("<html")
 }
 
 /// Grobe Kürzung für Fehlertexte.
@@ -182,6 +203,35 @@ mod tests {
         };
         assert!(text.chars().count() < 400, "{}", text.chars().count());
         assert!(text.ends_with('…'));
+    }
+
+    #[test]
+    fn ein_laufzeitfehler_mit_html_seite_verweist_auf_die_dumps() {
+        // So antwortet das Portal bei einem Dump: HTTP 500 und eine HTML-Seite.
+        let seite = "<!DOCTYPE html><html><head><title>Runtime Error</title></head>\
+                     <body><h1>Runtime Error</h1></body></html>";
+        let fehler = AdtFehler::aus_antwort(500, seite);
+        let text = fehler.to_string();
+        assert!(text.contains("Laufzeitfehler"), "{text}");
+        assert!(text.contains("abap_dumps"), "{text}");
+        // Die Seite selbst geht nicht hinaus.
+        assert!(!text.contains("<html"), "{text}");
+        assert!(!text.contains("Runtime Error"), "{text}");
+
+        // Kleingeschrieben und eingerückt auch.
+        assert!(AdtFehler::aus_antwort(502, "  <html><body>x</body></html>")
+            .to_string()
+            .contains("abap_dumps"));
+        // Ein gewöhnlicher Serverfehler ohne HTML bleibt HTTP 500.
+        assert!(matches!(
+            AdtFehler::aus_antwort(500, "Internal Server Error"),
+            AdtFehler::Http { status: 500, .. }
+        ));
+        // Ein 404 mit HTML ist kein Laufzeitfehler.
+        assert!(matches!(
+            AdtFehler::aus_antwort(404, "<html><body>weg</body></html>"),
+            AdtFehler::Http { status: 404, .. }
+        ));
     }
 
     #[test]

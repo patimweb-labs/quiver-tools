@@ -147,6 +147,10 @@ pub struct Lage {
     pub lock_zaehler: u32,
     /// Wie viele Sperren freigegeben wurden.
     pub unlocks: u32,
+    /// Angelegte Klassen-Includes (Pfad `…/includes/<art>` → Inhalt).
+    pub includes: BTreeMap<String, String>,
+    /// Pfad → Rumpf des letzten erfolgreichen `PUT` (was wirklich ankam).
+    pub geschrieben: BTreeMap<String, String>,
 }
 
 struct Zustand {
@@ -261,6 +265,16 @@ impl Attrappe {
             .locks
             .get(objekt_url)
             .map(|sperre| sperre.handle.clone())
+    }
+
+    /// Der Rumpf, den ein `PUT` auf diesen Pfad zuletzt geschickt hat.
+    pub fn geschrieben(&self, pfad: &str) -> Option<String> {
+        griff(&self.zustand.lage).geschrieben.get(pfad).cloned()
+    }
+
+    /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
+    pub fn include_da(&self, pfad: &str) -> bool {
+        griff(&self.zustand.lage).includes.contains_key(pfad)
     }
 }
 
@@ -381,17 +395,41 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         None => {}
     }
 
-    // 8) Schreiben: Quelltext (Hauptinclude) und Textelemente.
+    // 8) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
+    //    Textelemente.
     if methode == "PUT" {
-        return schreiben(&zustand, &pfad, &abfrage, &sitzung);
+        return schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
-    // 9) Anlegen: `POST` auf einen Anlegepfad, `Location` zurück.
+    // 9) Ein neues Klassen-Include anlegen (`POST …/includes`). Ein zweiter
+    //    Anlauf auf ein vorhandenes Include lehnt ADT ab.
+    if methode == "POST" && pfad.ends_with("/includes") {
+        return include_anlegen(&zustand, &pfad, &rumpf);
+    }
+
+    // 10) Anlegen: `POST` auf einen Anlegepfad, `Location` zurück.
     if methode == "POST" && ANLEGEPFADE.contains(&pfad.as_str()) {
         return anlegen(&pfad, &rumpf);
     }
 
-    // 10) Der eigentliche Endpunkt.
+    // 11) Klassen-Includes: nur als Klartext (`Accept: text/plain`) – mit
+    //     `*/*` antwortet ADT mit 406. Ein fehlendes Include ist ein 404.
+    if pfad.contains("/includes/") {
+        if pfad.ends_with("/source/main") {
+            // Den Quelltext eines Includes gibt es, sobald er geschrieben wurde.
+            return match griff(&zustand.lage).geschrieben.get(&pfad).cloned() {
+                Some(inhalt) => mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "text/plain; charset=utf-8".to_string())],
+                    &inhalt,
+                ),
+                None => antwort(StatusCode::NOT_FOUND, "Kein Quelltext für dieses Include."),
+            };
+        }
+        return include_lesen(&zustand, &pfad, &kopf);
+    }
+
+    // 12) Der eigentliche Endpunkt.
     match pfad.as_str() {
         "/sap/bc/adt/activation" => mit_kopfzeilen(
             StatusCode::OK,
@@ -427,10 +465,20 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "application/xml".to_string())],
             KLASSE,
         ),
-        "/sap/bc/adt/oo/classes/zcl_demo/includes/implementations" => mit_kopfzeilen(
+        "/sap/bc/adt/programs/programs/zreport" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            PROGRAMM,
+        ),
+        "/sap/bc/adt/ddic/tables/ztable" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            TABELLE_OBJEKT,
+        ),
+        "/sap/bc/adt/ddic/tables/ztable/source/main" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "text/plain; charset=utf-8".to_string())],
-            QUELLTEXT,
+            TABELLEN_QUELLE,
         ),
         "/sap/bc/adt/repository/informationsystem/usageReferences" => mit_kopfzeilen(
             StatusCode::OK,
@@ -449,8 +497,12 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         ),
         "/sap/bc/adt/datapreview/ddic" | "/sap/bc/adt/datapreview/freestyle" => {
             // `E070` ist die Attrappe-Antwort mit einer Zeile mehr, als `rowNumber`
-            // verlangt – so antworten echte Systeme manchmal.
-            let rumpf = if abfrage.get("ddicEntityName").map(String::as_str) == Some("E070") {
+            // verlangt – so antworten echte Systeme manchmal. Fragt jemand nach
+            // der Aufgabe DEVK900124, steht dort ihr Auftrag (STRKORR).
+            let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
+            let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
+                E070_AUFGABE
+            } else if tabelle == Some("E070") {
                 TABELLE_EINE_MEHR
             } else {
                 TABELLE
@@ -458,7 +510,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             mit_kopfzeilen(
                 StatusCode::OK,
                 vec![("content-type", "application/xml".to_string())],
-                rumpf,
+                inhalt,
             )
         }
         "/sap/bc/adt/checkruns" => mit_kopfzeilen(
@@ -678,6 +730,7 @@ fn schreiben(
     zustand: &Zustand,
     pfad: &str,
     abfrage: &BTreeMap<String, String>,
+    rumpf: &str,
     sitzung: &str,
 ) -> Response {
     let handle = abfrage.get("lockHandle").cloned().unwrap_or_default();
@@ -698,7 +751,69 @@ fn schreiben(
             "Der Quelltext ließ sich nicht speichern.",
         );
     }
+    griff(&zustand.lage)
+        .geschrieben
+        .insert(pfad.to_string(), rumpf.to_string());
     antwort(StatusCode::OK, "Gespeichert.")
+}
+
+/// Ein Klassen-Include lesen: nur als Klartext, und nur wenn es da ist.
+fn include_lesen(zustand: &Zustand, pfad: &str, kopf: &HeaderMap) -> Response {
+    if abfrage_annahme(kopf).as_deref() != Some("text/plain") {
+        // So antwortet ein echtes System auf `*/*` bei einem Include.
+        return antwort(
+            StatusCode::NOT_ACCEPTABLE,
+            "Accepted content types: text/plain",
+        );
+    }
+    let art = pfad.rsplit('/').next().unwrap_or_default();
+    let lage = griff(&zustand.lage);
+    let inhalt = match art {
+        "main" | "implementations" => Some(QUELLTEXT.to_string()),
+        "definitions" => Some(DEFINITIONS.to_string()),
+        // `macros` gibt es in dieser Klasse nicht – wie ein echtes System
+        // antwortet die Attrappe mit 404 und einem irreführenden Text.
+        "macros" => None,
+        _ => lage.includes.get(pfad).cloned(),
+    };
+    match inhalt {
+        Some(inhalt) => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            &inhalt,
+        ),
+        // Genau die Meldung, die den Agenten bisher in die Irre geführt hat.
+        None => antwort(
+            StatusCode::NOT_FOUND,
+            "Die Klasse ZCL_DEMO hat keine inaktive Version (CCAU).",
+        ),
+    }
+}
+
+/// Ein Klassen-Include anlegen (`POST <klassen-url>/includes`).
+///
+/// Ein zweiter Anlauf auf ein vorhandenes Include scheitert bei SAP mit
+/// „could not be successfully created“ – die Attrappe tut dasselbe.
+fn include_anlegen(zustand: &Zustand, pfad: &str, rumpf: &str) -> Response {
+    let art = attribut_wert(rumpf, "class:includeType").unwrap_or_default();
+    if art.is_empty() {
+        return antwort(StatusCode::BAD_REQUEST, "includeType fehlt.");
+    }
+    let include = format!("{pfad}/{art}");
+    let mut lage = griff(&zustand.lage);
+    if lage.includes.contains_key(&include) {
+        return mit_kopfzeilen(
+            StatusCode::BAD_REQUEST,
+            vec![("content-type", "application/xml".to_string())],
+            INCLUDE_FEHLER,
+        );
+    }
+    lage.includes.insert(include, String::new());
+    mit_kopfzeilen(
+        StatusCode::CREATED,
+        vec![("content-type", "application/xml".to_string())],
+        "",
+    )
 }
 
 /// Ein Objekt anlegen: `201` mit `Location`.
@@ -852,6 +967,40 @@ const KLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 
 const QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\nENDCLASS.\n\nCLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n    WRITE 'Hallo Attrappe'.\n  ENDMETHOD.\nENDCLASS.\n";
 
+/// Das Include `definitions` derselben Klasse.
+const DEFINITIONS: &str =
+    "CLASS lcl_helper DEFINITION.\n  PUBLIC SECTION.\n    METHODS help.\nENDCLASS.";
+
+/// Ein Programm – es hat keine Klassen-Includes (Vorgabe 2).
+const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<program:abapProgram xmlns:program="http://www.sap.com/adt/programs/programs"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZREPORT" adtcore:type="PROG/P" adtcore:description="Demo-Report"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+  <program:sourceUri>/sap/bc/adt/programs/programs/zreport/source/main</program:sourceUri>
+</program:abapProgram>"#;
+
+/// So antwortet SAP, wenn ein Include schon da ist und noch einmal angelegt
+/// werden soll – genau dieser Fehler soll nie passieren.
+const INCLUDE_FEHLER: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <exc:type id="ExceptionCondition"/>
+  <exc:message lang="EN">CLASS_INCLUDE /SAP/…/TESTCLASSES could not be successfully created</exc:message>
+</exc:exception>"#;
+
+/// Eine DDIC-Tabelle als Objekt (`GET /ddic/tables/ztable`).
+const TABELLE_OBJEKT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZTABLE" adtcore:type="TABL/DT" adtcore:description="Demo-Tabelle"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:packageRef adtcore:name="Z_PAKET"/>
+</blue:blueSource>"#;
+
+/// Die Quelle einer Tabelle – der Quelltext von `TABL/DT`.
+const TABELLEN_QUELLE: &str = "@EndUserText.label : 'Demo-Tabelle'\n@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE\ndefine table ztable {\n  key client : abap.clnt not null;\n  key id     : abap.int4 not null;\n}";
+
 const VERWENDUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <usageReferences:usageReferenceResult xmlns:usageReferences="http://www.sap.com/adt/ris/usageReferences"
   xmlns:adtcore="http://www.sap.com/adt/core">
@@ -943,6 +1092,24 @@ const TABELLE_EINE_MEHR: &str = r#"<?xml version="1.0" encoding="utf-8"?>
       <dataPreview:data>DEVK900124</dataPreview:data>
       <dataPreview:data>DEVK900125</dataPreview:data>
       <dataPreview:data>DEVK900126</dataPreview:data>
+    </dataPreview:dataSet>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
+
+/// Eine Aufgabe statt eines Auftrags: `STRKORR` nennt den Auftrag, in dem die
+/// Aufgabe hängt (Vorgabe 2: `corrNr` muss der Auftrag sein).
+const E070_AUFGABE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="TRKORR" dataPreview:type="C"/>
+    <dataPreview:dataSet>
+      <dataPreview:data>DEVK900124</dataPreview:data>
+    </dataPreview:dataSet>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="STRKORR" dataPreview:type="C"/>
+    <dataPreview:dataSet>
+      <dataPreview:data>DEVK900123</dataPreview:data>
     </dataPreview:dataSet>
   </dataPreview:columns>
 </dataPreview:tableData>"#;

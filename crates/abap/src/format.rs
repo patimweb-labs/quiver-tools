@@ -141,15 +141,40 @@ fn ortfrage(wert: &str) -> &str {
 }
 
 /// Ein Quelltext, gekürzt auf `max_zeichen`.
+///
+/// Der Hinweis auf die Kürzung steht **vorn** und nennt Gesamtlänge und
+/// Zeilenzahl (Vorgabe B3): wer erst am Ende liest, hat die Quelle schon
+/// kopiert und baut aus ihr eine neue.
 pub fn quelltext(name: &str, url: &str, quelle: &str, max_zeichen: usize) -> String {
+    quelltext_teil(name, None, url, quelle, max_zeichen)
+}
+
+/// Ein Quelltext eines Includes (oder der Hauptquelle, `include` = `None`).
+pub fn quelltext_teil(
+    name: &str,
+    include: Option<&str>,
+    url: &str,
+    quelle: &str,
+    max_zeichen: usize,
+) -> String {
     let (gekuerzt, weggelassen) = kuerzen(quelle, max_zeichen);
     let zeilen = quelle.lines().count();
-    let mut text = format!("{name} ({url}, {zeilen} Zeile(n)):\n{gekuerzt}");
+    let zeichen = quelle.chars().count();
+    let was = match include {
+        Some(art) => format!("{name} (Include {art})"),
+        None => name.to_string(),
+    };
+    let mut text = format!("{was} ({url}, {zeilen} Zeile(n), {zeichen} Zeichen):");
     if let Some(weggelassen) = weggelassen {
+        let gezeigt = gekuerzt.chars().count();
         text.push_str(&format!(
-            "\n\n… {weggelassen} Zeichen weggelassen (max_zeichen={max_zeichen})."
+            "\nGEKÜRZT: nur {gezeigt} von {zeichen} Zeichen (max_zeichen={max_zeichen}), \
+             {weggelassen} Zeichen fehlen – die Quelle ist unvollständig. Wer sie so \
+             zurückschreibt, verliert Code; abap_write lehnt das ohne `allow_shrink` ab."
         ));
     }
+    text.push('\n');
+    text.push_str(&gekuerzt);
     text
 }
 
@@ -705,14 +730,66 @@ pub fn entsperrt(objekt: &str, url: &str) -> String {
 
 /// `abap_write`: was geschrieben wurde und was mit der Sperre passiert ist.
 pub fn geschrieben(name: &str, zeichen: usize, freigegeben: bool) -> String {
-    let sperre = if freigegeben {
+    geschrieben_teil(&Geschrieben {
+        name,
+        zeichen,
+        freigegeben,
+        ..Geschrieben::default()
+    })
+}
+
+/// Was `abap_write` in einem Aufruf geschrieben hat.
+#[derive(Debug, Clone, Default)]
+pub struct Geschrieben<'a> {
+    pub name: &'a str,
+    /// ADT-Name des Includes; `None` heißt Hauptquelle.
+    pub include: Option<&'a str>,
+    pub zeichen: usize,
+    pub freigegeben: bool,
+    /// Das Include gab es nicht und wurde in diesem Aufruf angelegt.
+    pub angelegt: bool,
+    /// Der Quelltext ist leer – das Include bleibt stehen.
+    pub leer: bool,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+}
+
+/// `abap_write` mit Include, Sperre und Auftrag.
+pub fn geschrieben_teil(was: &Geschrieben<'_>) -> String {
+    let sperre = if was.freigegeben {
         "Lock freigegeben"
     } else {
         "Lock bleibt"
     };
+    let ziel = match was.include {
+        Some(art) => format!("{} (Include {art})", was.name),
+        None => was.name.to_string(),
+    };
+    let mut text = format!(
+        "Quelltext geschrieben: {ziel} ({} Zeichen). {sperre}.",
+        was.zeichen
+    );
+    if let Some(auftrag) = was.auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    if was.angelegt {
+        text.push_str("\nDas Include gab es noch nicht und wurde angelegt.");
+    }
+    if was.leer {
+        text.push_str(
+            "\nDer Quelltext ist leer: ADT kann ein Include nicht löschen, es bleibt leer stehen.",
+        );
+    }
+    text.push_str("\nMit abap_activate aktivieren.");
+    text
+}
+
+/// `abap_read`: die Klasse hat dieses Include nicht (Vorgabe B2).
+pub fn kein_include(name: &str, include: &str) -> String {
     format!(
-        "Quelltext geschrieben: {name} ({zeichen} Zeichen). {sperre}. Mit abap_activate \
-         aktivieren."
+        "{name} hat kein Include {include} – es ist nicht angelegt oder noch leer. Lesbar sind \
+         {}. Ohne `include` liest abap_read den Hauptquelltext.",
+        crate::teile::namen()
     )
 }
 
@@ -881,10 +958,38 @@ mod tests {
         let quelle = "REPORT zreport.\nWRITE 'Hallo'.\n";
         let text = quelltext("ZREPORT", "/source/main", quelle, 20);
         assert!(text.contains("2 Zeile(n)"), "{text}");
-        assert!(text.contains("Zeichen weggelassen"), "{text}");
+        assert!(text.contains("Zeichen fehlen"), "{text}");
+        // Der Hinweis steht **vorn** – vor dem Quelltext (Vorgabe B3).
+        let hinweis = text.find("GEKÜRZT").expect("kein Kürzungshinweis");
+        let anfang = text.find("REPORT zreport").expect("kein Quelltext");
+        assert!(hinweis < anfang, "{text}");
+        assert!(text.contains("allow_shrink"), "{text}");
 
         let ungekuerzt = quelltext("ZREPORT", "/source/main", quelle, 1000);
-        assert!(!ungekuerzt.contains("weggelassen"), "{ungekuerzt}");
+        assert!(!ungekuerzt.contains("GEKÜRZT"), "{ungekuerzt}");
+        assert!(ungekuerzt.contains("Zeichen):"), "{ungekuerzt}");
+    }
+
+    #[test]
+    fn ein_include_steht_im_kopf_des_quelltexts() {
+        let text = quelltext_teil(
+            "ZCL_DEMO",
+            Some("testclasses"),
+            "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses",
+            "CLASS ltc_demo DEFINITION.",
+            1000,
+        );
+        assert!(text.starts_with("ZCL_DEMO (Include testclasses)"), "{text}");
+        assert!(text.contains("1 Zeile(n), 26 Zeichen"), "{text}");
+        assert!(text.contains("CLASS ltc_demo DEFINITION."), "{text}");
+
+        let fehlt = kein_include("ZCL_DEMO", "testclasses");
+        assert!(
+            fehlt.contains("ZCL_DEMO hat kein Include testclasses"),
+            "{fehlt}"
+        );
+        assert!(!fehlt.contains("inactive"), "{fehlt}");
+        assert!(fehlt.contains("macros"), "{fehlt}");
     }
 
     #[test]
@@ -1330,10 +1435,43 @@ mod tests {
         let text = geschrieben("ZCL_DEMO", 42, true);
         assert_eq!(
             text,
-            "Quelltext geschrieben: ZCL_DEMO (42 Zeichen). Lock freigegeben. Mit abap_activate \
+            "Quelltext geschrieben: ZCL_DEMO (42 Zeichen). Lock freigegeben.\nMit abap_activate \
              aktivieren."
         );
         assert!(geschrieben("ZCL_DEMO", 1, false).contains("Lock bleibt"));
+    }
+
+    #[test]
+    fn ein_include_schreibt_mit_auftrag_und_anlage() {
+        let text = geschrieben_teil(&Geschrieben {
+            name: "ZCL_DEMO",
+            include: Some("testclasses"),
+            zeichen: 4711,
+            freigegeben: false,
+            angelegt: true,
+            leer: false,
+            auftrag: Some("DEVK900123"),
+        });
+        assert!(
+            text.contains("Quelltext geschrieben: ZCL_DEMO (Include testclasses) (4711 Zeichen)"),
+            "{text}"
+        );
+        assert!(text.contains("Lock bleibt"), "{text}");
+        assert!(text.contains("Transport: DEVK900123"), "{text}");
+        assert!(text.contains("wurde angelegt"), "{text}");
+        assert!(!text.contains("leer"), "{text}");
+
+        // Ein leerer Quelltext leert das Include – und sagt es.
+        let leer = geschrieben_teil(&Geschrieben {
+            name: "ZCL_DEMO",
+            include: Some("testclasses"),
+            zeichen: 0,
+            freigegeben: true,
+            leer: true,
+            ..Geschrieben::default()
+        });
+        assert!(leer.contains("leer stehen"), "{leer}");
+        assert!(leer.contains("nicht löschen"), "{leer}");
     }
 
     #[test]

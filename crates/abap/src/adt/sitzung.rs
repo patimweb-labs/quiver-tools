@@ -316,6 +316,7 @@ mod tests {
             zertifikat_warnung: None,
             schreiben: true,
             ca_zertifikat: None,
+            hindernis: None,
         }
     }
 

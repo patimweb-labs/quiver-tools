@@ -123,6 +123,57 @@ async fn status_zeigt_die_systeme_ohne_passwort() {
     assert!(attrappe.aufzeichnung.alle().is_empty());
 }
 
+/// Ein System mit `http://` ohne Freigabe fällt nicht aus der Liste: es steht
+/// mit Grund und Abhilfe da, die anderen bleiben nutzbar – und keine Anfrage
+/// geht über die unerlaubte Adresse.
+#[tokio::test]
+async fn ein_gesperrtes_system_wird_gezeigt_und_nicht_angesprochen() {
+    let attrappe = Attrappe::starte().await;
+    let mut ohne_freigabe = eintrag("http://10.0.0.5:8000", "alt-100", PASSWORT);
+    ohne_freigabe
+        .werte
+        .insert("allow_insecure".to_string(), "aus".to_string());
+    let server = AbapServer::mit(
+        Zugang::mit_umgebung(&Abap, |_| None),
+        Ok(Sammlung::aus_zugaengen(vec![
+            eintrag(&attrappe.adresse, "dev-100", PASSWORT),
+            ohne_freigabe,
+        ])
+        .unwrap()),
+    );
+
+    let text = antwort(&server, "abap_status", json!({})).await;
+    assert!(text.starts_with("2 SAP-System(e):"), "{text}");
+    assert!(text.contains("dev-100"), "{text}");
+    assert!(text.contains("alt-100"), "{text}");
+    assert!(text.contains("Gesperrt:"), "{text}");
+    assert!(text.contains("Unverschlüsselt erlauben"), "{text}");
+    assert!(text.contains("1 von 2 System(en) gesperrt"), "{text}");
+    assert!(!text.contains(PASSWORT), "{text}");
+
+    // Das andere System bleibt benutzbar.
+    let text = antwort(
+        &server,
+        "abap_test_connection",
+        json!({ "system": "dev-100" }),
+    )
+    .await;
+    assert!(text.contains("Anmeldung an dev-100 erfolgreich"), "{text}");
+
+    // Das gesperrte antwortet mit dem Grund, ohne eine Anfrage zu schicken.
+    let vorher = attrappe.aufzeichnung.alle().len();
+    let fehler = aufruf(
+        &server,
+        "abap_test_connection",
+        json!({ "system": "alt-100" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("gesperrt"), "{}", fehler.message);
+    assert!(fehler.message.contains("https://"), "{}", fehler.message);
+    assert_eq!(attrappe.aufzeichnung.alle().len(), vorher);
+}
+
 #[tokio::test]
 async fn test_connection_meldet_sich_an_und_zaehlt_die_bereiche() {
     let attrappe = Attrappe::starte().await;
@@ -346,8 +397,31 @@ async fn wo_verwendet_liest_die_liste() {
     let server = server(&attrappe.adresse);
 
     let text = antwort(&server, "abap_where_used", json!({ "name": "ZCL_DEMO" })).await;
-    assert!(text.contains("1 Verwendung(en)"), "{text}");
+    assert!(text.contains("2 Verwendung(en)"), "{text}");
     assert!(text.contains("ZREPORT (PROG/P)"), "{text}");
+    // Ein Verweis ohne Typ bekommt ihn aus dem Pfad – kein `?`.
+    assert!(
+        text.contains("/sap/bc/adt/ddic/tables/ztable (TABL/DT)"),
+        "{text}"
+    );
+    assert!(!text.contains('?'), "{text}");
+    // Die eigene Klasse samt Implementationen ist keine Verwendung.
+    assert!(!text.contains("- ZCL_DEMO (CLAS/OC)"), "{text}");
+    assert!(
+        text.contains("1 eigene(r) Bestandteil(e) des Objekts ausgelassen"),
+        "{text}"
+    );
+
+    // Mit `include_self` steht sie da.
+    let text = antwort(
+        &server,
+        "abap_where_used",
+        json!({ "name": "ZCL_DEMO", "includeSelf": true }),
+    )
+    .await;
+    assert!(text.contains("3 Verwendung(en)"), "{text}");
+    assert!(text.contains("- ZCL_DEMO (CLAS/OC)"), "{text}");
+    assert!(!text.contains("ausgelassen"), "{text}");
 
     let aufruf = attrappe
         .aufzeichnung
@@ -396,11 +470,16 @@ async fn der_paketinhalt_wird_gelesen() {
         json!({ "parentType": "DEVC/K", "parentName": "$TMP" }),
     )
     .await;
-    assert!(text.contains("1 Objekt(e)"), "{text}");
+    // Der leere Platzhalterknoten fällt weg, die Beschreibungen sitzen an
+    // ihrem Objekt: kein Versatz um eine Zeile.
+    assert!(text.contains("2 Objekt(e)"), "{text}");
     assert!(
         text.contains("- ZCL_DEMO  [CLAS/OC] (Demo-Klasse)"),
         "{text}"
     );
+    // Ohne eigenen Kurztext gilt die Beschriftung der eigenen Objektart.
+    assert!(text.contains("- ZREPORT  [PROG/P] (Programme)"), "{text}");
+    assert!(!text.contains("-   ["), "{text}");
 
     let aufruf = attrappe.aufzeichnung.erster("nodestructure").unwrap();
     assert_eq!(aufruf.methode, "POST");
@@ -563,9 +642,27 @@ async fn dumps_traces_und_auswertung() {
     let text = antwort(&server, "abap_dumps", json!({})).await;
     assert!(text.contains("1 Kurzspeicherauszug"), "{text}");
     assert!(
-        text.contains("- text [20260101-120000-1]: MESSAGE_TYPE_UNKNOWN"),
+        text.contains("- 2026-01-01 12:00 [20260101-120000-1]: PERFORM_NOT_FOUND"),
         "{text}"
     );
+    assert!(text.contains("(ABAP runtime error)"), "{text}");
+    assert!(
+        text.contains("  Benutzer=DEVELOPER · Programm=ZREPORT"),
+        "{text}"
+    );
+    // Der HTML-Auszug kommt als Text an, gekürzt.
+    assert!(
+        text.contains("  Text: Kategorie · ABAP programming error"),
+        "{text}"
+    );
+    assert!(!text.contains('<'), "{text}");
+    // Der Zeiger zum Weiterblättern steht in der Antwort.
+    assert!(text.contains("`from=20260101120000`"), "{text}");
+
+    // Ohne Filter: `$top` ja, `$query` nein.
+    let aufruf = attrappe.aufzeichnung.erster("runtime/dumps").unwrap();
+    assert_eq!(aufruf.feld("$top"), Some("20"));
+    assert_eq!(aufruf.feld("$query"), None);
 
     let text = antwort(&server, "abap_traces", json!({})).await;
     assert!(text.contains("1 Aufzeichnung(en)"), "{text}");
@@ -603,23 +700,225 @@ async fn dumps_traces_und_auswertung() {
     );
 }
 
+/// Der Filter geht als SAP-Syntax hinaus (`$query`), die Grenze als `$top`.
+#[tokio::test]
+async fn dumps_filter_und_grenze_gehen_als_sap_syntax_hinaus() {
+    let attrappe = Attrappe::starte().await;
+    let einer = server(&attrappe.adresse);
+
+    let text = antwort(
+        &einer,
+        "abap_dumps",
+        json!({
+            "user": "developer",
+            "runtime_error": "PERFORM_NOT_FOUND",
+            "limit": 500
+        }),
+    )
+    .await;
+    assert!(text.contains("1 Kurzspeicherauszug"), "{text}");
+    let gesehen = attrappe.aufzeichnung.erster("runtime/dumps").unwrap();
+    assert_eq!(
+        gesehen.feld("$query"),
+        Some("and ( equals ( user , DEVELOPER ) , equals ( runtimeError , PERFORM_NOT_FOUND ) )")
+    );
+    // 500 wird auf 100 gekappt.
+    assert_eq!(gesehen.feld("$top"), Some("100"));
+
+    // Ein zweiter Aufruf mit allen Feldern und dem Zeiger zum Weiterblättern.
+    let zweite = Attrappe::starte().await;
+    let server2 = server(&zweite.adresse);
+    antwort(
+        &server2,
+        "abap_dumps",
+        json!({
+            "exception": "CX_SY_DYN_CALL_ILLEGAL_FORM",
+            "package": "ZPKG",
+            "component": "BC-ABA",
+            "responsible": "DEVELOPER",
+            "object_name": "ZREPORT",
+            "from": "20260101120000"
+        }),
+    )
+    .await;
+    let gesehen = zweite.aufzeichnung.erster("runtime/dumps").unwrap();
+    assert_eq!(
+        gesehen.feld("$query"),
+        Some(
+            "and ( equals ( exception , CX_SY_DYN_CALL_ILLEGAL_FORM ) , equals ( package , ZPKG ) , \
+             equals ( component , BC-ABA ) , equals ( responsible , DEVELOPER ) , equals ( \
+             objectName , ZREPORT ) )"
+        )
+    );
+    assert_eq!(gesehen.feld("from"), Some("20260101120000"));
+
+    // Ein Wert mit Klammer würde die Abfrage umbauen – keine Anfrage.
+    let vorher = attrappe.aufzeichnung.anzahl("runtime/dumps");
+    let fehler = aufruf(
+        &einer,
+        "abap_dumps",
+        json!({ "user": "A ) , equals ( user , B" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("SAP-Syntax"), "{}", fehler.message);
+    assert_eq!(attrappe.aufzeichnung.anzahl("runtime/dumps"), vorher);
+
+    // Der alte freie `query`-Filter erklärt sich, statt still zu wirken.
+    let fehler = aufruf(&einer, "abap_dumps", json!({ "query": "ZREPORT" }))
+        .await
+        .unwrap_err();
+    assert!(
+        fehler.message.contains("runtime_error"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(attrappe.aufzeichnung.anzahl("runtime/dumps"), vorher);
+}
+
+/// `abap_dump`: Kopfdaten, Zusammenfassung (HTML → Text) und Volltext.
+#[tokio::test]
+async fn ein_dump_kommt_in_drei_teilen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(&server, "abap_dump", json!({ "id": "20260101-120000-1" })).await;
+    // Ohne `part` kommt die Zusammenfassung – als Text, nicht als HTML.
+    assert!(text.contains("Dump 20260101-120000-1 – summary:"), "{text}");
+    assert!(text.contains("PERFORM_NOT_FOUND"), "{text}");
+    assert!(!text.contains('<'), "{text}");
+    assert!(attrappe
+        .aufzeichnung
+        .erster("/runtime/dump/20260101-120000-1/summary")
+        .is_some());
+
+    let text = antwort(
+        &server,
+        "abap_dump",
+        json!({ "id": "20260101-120000-1", "part": "header" }),
+    )
+    .await;
+    assert!(text.contains("Dump: 20260101-120000-1"), "{text}");
+    assert!(text.contains("  Zeit: 2026-01-01 12:00"), "{text}");
+    assert!(
+        text.contains("  Laufzeitfehler: PERFORM_NOT_FOUND"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  Exception: CX_SY_DYN_CALL_ILLEGAL_FORM"),
+        "{text}"
+    );
+    assert!(text.contains("  Programm: ZREPORT"), "{text}");
+    assert!(text.contains("  Benutzer: DEVELOPER"), "{text}");
+    // Für den Kopfteil kein `text/plain` – die Attrappe lehnt das ab.
+    let gesehen = attrappe
+        .aufzeichnung
+        .zu("/runtime/dump/20260101-120000-1")
+        .into_iter()
+        .find(|aufruf| !aufruf.pfad.ends_with("/summary"))
+        .unwrap();
+    assert_ne!(gesehen.annahme(), Some("text/plain".to_string()));
+
+    let text = antwort(
+        &server,
+        "abap_dump",
+        json!({ "id": "20260101-120000-1", "part": "formatted", "maxChars": 60 }),
+    )
+    .await;
+    assert!(text.contains(" – formatted:"), "{text}");
+    // Der Kasten aus `|` ist weg.
+    assert!(!text.contains('|'), "{text}");
+    assert!(
+        text.contains("Zeichen weggelassen (max_chars=60)"),
+        "{text}"
+    );
+
+    let fehler = aufruf(&server, "abap_dump", json!({ "id": "a/b" }))
+        .await
+        .unwrap_err();
+    assert!(
+        fehler.message.contains("Dump-Kennung"),
+        "{}",
+        fehler.message
+    );
+    let fehler = aufruf(&server, "abap_dump", json!({})).await.unwrap_err();
+    assert!(fehler.message.contains("id"), "{}", fehler.message);
+    let fehler = aufruf(
+        &server,
+        "abap_dump",
+        json!({ "id": "20260101-120000-1", "part": "gibtsnicht" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("header"), "{}", fehler.message);
+}
+
+/// SAP liefert manchmal eine Zeile mehr, als `rowNumber` verlangt.
+#[tokio::test]
+async fn eine_tabelle_haelt_die_zeilengrenze_ein() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_table",
+        json!({ "table": "e070", "max_zeilen": 3 }),
+    )
+    .await;
+    assert!(text.contains("3 Zeile(n)."), "{text}");
+    assert!(text.contains("DEVK900123"), "{text}");
+    assert!(!text.contains("DEVK900126"), "{text}");
+    let gesehen = attrappe.aufzeichnung.erster("datapreview/ddic").unwrap();
+    assert_eq!(gesehen.feld("rowNumber"), Some("3"));
+}
+
 #[tokio::test]
 async fn transporte_und_ein_auftrag_im_detail() {
     let attrappe = Attrappe::starte().await;
     let server = server(&attrappe.adresse);
 
+    // Ohne `status`: die offenen Aufträge, auch die unter einer Ebene Projekt.
     let text = antwort(&server, "abap_transports", json!({})).await;
-    assert!(text.contains("1 Auftrag/Aufträge"), "{text}");
+    assert!(text.contains("2 Auftrag/Aufträge"), "{text}");
     assert!(text.contains("Workbench:"), "{text}");
     assert!(text.contains("DEVK900123 [D] Demo-Auftrag"), "{text}");
+    assert!(text.contains("DEVK900124 [D] Auftrag im Projekt"), "{text}");
+    let gesehen = attrappe
+        .aufzeichnung
+        .erster("cts/transportrequests")
+        .unwrap();
+    assert_eq!(gesehen.feld("targets"), Some("true"));
+    // Ohne `user` gilt der angemeldete Benutzer.
+    assert_eq!(gesehen.feld("user"), Some("DEVELOPER"));
+
+    // `status: all` zeigt beide Gruppen, `released` nur die freigegebenen.
+    let text = antwort(&server, "abap_transports", json!({ "status": "all" })).await;
+    assert!(text.contains("3 Auftrag/Aufträge"), "{text}");
+    assert!(text.contains("DEVK900125 [R] Schon freigegeben"), "{text}");
+
+    let text = antwort(
+        &server,
+        "abap_transports",
+        json!({ "status": "released", "user": "*" }),
+    )
+    .await;
+    assert!(text.contains("1 Auftrag/Aufträge"), "{text}");
+    assert!(text.contains("DEVK900125"), "{text}");
+    assert!(!text.contains("DEVK900123"), "{text}");
     assert_eq!(
         attrappe
             .aufzeichnung
-            .erster("cts/transportrequests")
+            .zu("cts/transportrequests")
+            .last()
             .unwrap()
-            .feld("targets"),
-        Some("true")
+            .feld("user"),
+        Some("*")
     );
+
+    let fehler = aufruf(&server, "abap_transports", json!({ "status": "quatsch" }))
+        .await
+        .unwrap_err();
+    assert!(fehler.message.contains("modifiable"), "{}", fehler.message);
 
     let text = antwort(
         &server,

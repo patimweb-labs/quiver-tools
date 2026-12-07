@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 25 Werkzeuge über stdio (Aufgaben 07 und 08).
+//! Der MCP-Server: 26 Werkzeuge über stdio (Aufgaben 07 und 08).
 //!
-//! Neunzehn lesende Werkzeuge (Teil 1) und sechs schreibende (Teil 2) – dazu
+//! Zwanzig lesende Werkzeuge (Teil 1) und sechs schreibende (Teil 2) – dazu
 //! aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -66,6 +66,8 @@ const UNIT: &str = "/sap/bc/adt/abapunit/testruns";
 const ATC_LAUF: &str = "/sap/bc/adt/atc/runs";
 const ATC_LISTE: &str = "/sap/bc/adt/atc/worklists";
 const DUMPS: &str = "/sap/bc/adt/runtime/dumps";
+/// Ein einzelner Dump; die Kennung steht in `abap_dumps`.
+const DUMP: &str = "/sap/bc/adt/runtime/dump";
 const TRACES: &str = "/sap/bc/adt/runtime/traces/abaptraces";
 const TRANSPORTE: &str = "/sap/bc/adt/cts/transportrequests";
 const DISCOVERY: &str = "/sap/bc/adt/core/discovery";
@@ -76,6 +78,10 @@ const AKTIVIERUNG: &str = "/sap/bc/adt/activation";
 const MAX_ZEICHEN_STANDARD: u32 = 20_000;
 /// So viele Zeilen kommen höchstens aus `abap_table`/`abap_query`.
 const MAX_ZEILEN_STANDARD: u32 = 100;
+/// So viele Dumps listet `abap_dumps` ohne Angabe.
+const MAX_DUMPS_STANDARD: u32 = 20;
+/// Mehr gibt eine Seite des Dump-Feeds nicht her.
+const MAX_DUMPS_OBEN: u32 = 100;
 /// Mehr Zeilen gibt es nicht.
 const MAX_ZEILEN_OBEN: u32 = 1_000;
 /// So viele Treffer holt die Suche beim Auflösen eines Namens.
@@ -192,15 +198,17 @@ impl AbapServer {
         alle
     }
 
-    /// Die neunzehn lesenden Werkzeuge (Teil 1).
+    /// Die zwanzig lesenden Werkzeuge (Teil 1).
     fn lesende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             lesend::<StatusParam>(
                 "abap_status",
                 "Systems",
                 "Lists the SAP systems configured in the quiver window: name, user@host, client, \
-                 language and whether the server certificate is verified. Opens no connection and \
-                 shows no password.",
+                 language and whether the server certificate is verified. A system that cannot be \
+                 used (e.g. `http://` without the “Unverschlüsselt erlauben” field) stays in the \
+                 list with the reason and the fix; the other systems stay usable. Opens no \
+                 connection and shows no password.",
             ),
             lesend::<VerbindungParam>(
                 "abap_test_connection",
@@ -232,7 +240,10 @@ impl AbapServer {
             lesend::<ObjektParam>(
                 "abap_where_used",
                 "Where used",
-                "Shows which objects use an object (where-used list). Either `name` or `objectUrl`.",
+                "Shows which objects use an object (where-used list). Either `name` or `objectUrl`. \
+                 The object's own methods, sections and includes are left out – they are not a use; \
+                 `includeSelf: true` shows them. A reference's type comes from ADT, from its path or \
+                 from the `#…;type=` marker, never a bare `?`.",
             ),
             lesend::<NurSystemParam>(
                 "abap_object_types",
@@ -244,13 +255,16 @@ impl AbapServer {
                 "abap_node_contents",
                 "Package contents",
                 "Shows the contents of a package or a function group. `parentType` is usually \
-                 `DEVC/K` (package), `parentName` the package name; `$TMP` holds the local objects.",
+                 `DEVC/K` (package), `parentName` the package name; `$TMP` holds the local objects. \
+                 Each object comes with its own description (matched by object type, not by \
+                 position); empty placeholder nodes are dropped.",
             ),
             lesend::<TabellenParam>(
                 "abap_table",
                 "View table",
                 "Shows the first rows of a DDIC table or view. `filter` is an SQL condition without \
-                 WHERE, e.g. `CARRID = 'LH'`. At most 1000 rows.",
+                 WHERE, e.g. `CARRID = 'LH'`. The answer holds at most `max_rows` rows, even when \
+                 SAP sends one more. At most 1000 rows.",
             ),
             lesend::<AbfrageParam>(
                 "abap_query",
@@ -279,8 +293,19 @@ impl AbapServer {
             lesend::<DumpParam>(
                 "abap_dumps",
                 "Short dumps",
-                "Lists the short dumps of the system, optionally filtered via `query` (e.g. a \
-                 program name).",
+                "Lists the short dumps (ST22) of the system as header data only: id, date and time \
+                 (ISO), runtime error, exception, program, user, category, plus the first 300 \
+                 characters of the dump text. Filter with `user`, `runtime_error`, `exception`, \
+                 `package`, `component`, `responsible` or `object_name`; several filters are \
+                 combined with AND. The tool builds SAP's `$query` syntax itself. `limit` is 20 by \
+                 default, 100 at most. Pass `from` from the paging hint to read the next page.",
+            ),
+            lesend::<DumpDetailParam>(
+                "abap_dump",
+                "One short dump",
+                "Shows one short dump: `header` (runtime error, exception, program, user, time), \
+                 `summary` (default: the header plus the overview as text) or `formatted` (the full \
+                 dump text). `id` comes from abap_dumps. Shortened with `max_chars` (default 20000).",
             ),
             lesend::<BenutzerParam>(
                 "abap_traces",
@@ -297,8 +322,11 @@ impl AbapServer {
             lesend::<BenutzerParam>(
                 "abap_transports",
                 "Transports",
-                "Lists the transport requests of a user (default: the signed-in user) by target and \
-                 request number.",
+                "Lists transport requests by target and request number: requests directly under the \
+                 target and requests under a `tm:project` level. `user` defaults to the signed-in \
+                 user, `*` shows all users; `status` picks `modifiable` (default), `released` or \
+                 `all`. If the list stays empty although the Transport Organizer shows requests, \
+                 abap_table or abap_query on E070/E07T is the way.",
             ),
             lesend::<TransportParam>(
                 "abap_transport_details",
@@ -380,6 +408,7 @@ impl AbapServer {
             "abap_unit_test" => self.unittests(argumente).await,
             "abap_atc" => self.atc(argumente).await,
             "abap_dumps" => self.dumps(argumente).await,
+            "abap_dump" => self.dump(argumente).await,
             "abap_traces" => self.traces(argumente).await,
             "abap_trace_hitlist" => self.trace_auswerten(argumente).await,
             "abap_transports" => self.transporte(argumente).await,
@@ -563,12 +592,12 @@ impl AbapServer {
     }
 
     async fn verwendungen(&self, roh: Option<JsonObject>) -> Ergebnis {
-        let p: ObjektParam = argumente(roh)?;
+        let p: VerwendungParam = argumente(roh)?;
         let system = match self.waehlen(p.system.as_deref()) {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
-        let object = self.aufloesen(&system, &p).await?;
+        let object = self.aufloesen(&system, &p.objekt_param()).await?;
 
         let rumpf = "<?xml version=\"1.0\" encoding=\"ASCII\"?>
   <usagereferences:usageReferenceRequest xmlns:usagereferences=\"http://www.sap.com/adt/ris/usageReferences\">
@@ -584,9 +613,16 @@ impl AbapServer {
             )
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let verwendungen =
-            daten::verwendungen(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        Ok(antwort(format::verwendungen(&verwendungen)))
+        let alle = daten::verwendungen(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Methoden, Sections und Includes sind keine Antwort auf „wer
+        // verwendet das Objekt“.
+        let (verwendungen, eigene): (Vec<_>, Vec<_>) = if p.include_self.unwrap_or(false) {
+            (alle.clone(), Vec::new())
+        } else {
+            alle.into_iter()
+                .partition(|verwendung| !daten::ist_eigen(verwendung, &object.objekt_url))
+        };
+        Ok(antwort(format::verwendungen(&verwendungen, eigene.len())))
     }
 
     async fn objektarten(&self, roh: Option<JsonObject>) -> Ergebnis {
@@ -671,7 +707,9 @@ impl AbapServer {
             )
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let mut abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // SAP liefert manchmal eine Zeile mehr, als `rowNumber` verlangt.
+        daten::kappen(&mut abfrage, zeilen as usize);
         Ok(antwort(format::abfrage(&abfrage)))
     }
 
@@ -698,7 +736,8 @@ impl AbapServer {
             )
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let mut abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        daten::kappen(&mut abfrage, zeilen as usize);
         Ok(antwort(format::abfrage(&abfrage)))
     }
 
@@ -881,15 +920,53 @@ impl AbapServer {
         Ok(antwort(format::atc(&befunde)))
     }
 
+    /// `abap_dumps`: nur Kopfdaten, der Filter wird selbst zu SAP-Syntax.
     async fn dumps(&self, roh: Option<JsonObject>) -> Ergebnis {
         let p: DumpParam = argumente(roh)?;
         let system = match self.waehlen(p.system.as_deref()) {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
-        let mut anfrage = Anfrage::holen(DUMPS).mit_annahme("application/atom+xml;type=feed");
-        if let Some(abfrage) = p.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+        // Der alte freie Filter ist weg: `$query` erwartet SAP-Syntax, ein
+        // Programmname ergab dort „Data is invalid“. Statt ihn stillschweigend
+        // zu ignorieren, sagt das Werkzeug, was jetzt gilt.
+        if let Some(alt) = p.query.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "`query` gibt es nicht mehr: der Dump-Feed erwartet in `$query` SAP-Syntax                      (`and ( equals ( user , NAME ) )`), ein freier Text wie „{alt}“ ergab dort                      „Data is invalid“. Bitte die Felder `user`, `runtime_error`, `exception`,                      `package`, `component`, `responsible` oder `object_name` verwenden."
+                ),
+                None,
+            ));
+        }
+
+        let grenze = p
+            .limit
+            .unwrap_or(MAX_DUMPS_STANDARD)
+            .clamp(1, MAX_DUMPS_OBEN);
+        let filter = p.filter()?;
+        let abfrage =
+            daten::dump_query(&filter).map_err(|fehler| McpError::invalid_params(fehler, None))?;
+
+        let mut anfrage = Anfrage::holen(DUMPS)
+            .mit_annahme("application/atom+xml;type=feed")
+            .mit_abfrage("$top", grenze.to_string());
+        if !abfrage.is_empty() {
             anfrage = anfrage.mit_abfrage("$query", abfrage);
+        }
+        if let Some(from) = p
+            .from
+            .as_deref()
+            .map(str::trim)
+            .filter(|from| !from.is_empty())
+        {
+            if !from.chars().all(|zeichen| zeichen.is_ascii_digit()) {
+                return Err(McpError::invalid_params(
+                    "`from` ist ein Zeitstempel aus der Antwort (nur Ziffern, z. B.                      `20261106000000`)."
+                        .to_string(),
+                    None,
+                ));
+            }
+            anfrage = anfrage.mit_abfrage("from", from);
         }
 
         let client = Self::client(&system)?;
@@ -897,8 +974,74 @@ impl AbapServer {
             .holen(&anfrage)
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let dumps = daten::dumps(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        Ok(antwort(format::dumps(&dumps)))
+        let mut seite = daten::dumps(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // `$top` gilt, auch wenn ein System mehr liefert.
+        seite.dumps.truncate(grenze as usize);
+        Ok(antwort(format::dumps(&seite)))
+    }
+
+    /// `abap_dump`: ein Dump, `header`/`summary`/`formatted`.
+    async fn dump(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: DumpDetailParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let id = daten::dump_id_pruefen(
+            p.id.as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    McpError::invalid_params(
+                        "`id` fehlt – die Kennung steht in abap_dumps.".to_string(),
+                        None,
+                    )
+                })?,
+        )
+        .map_err(|fehler| McpError::invalid_params(fehler, None))?;
+        let teil = p
+            .part
+            .as_deref()
+            .map(str::trim)
+            .filter(|teil| !teil.is_empty())
+            .unwrap_or("summary")
+            .to_lowercase();
+        let basis = format!("{DUMP}/{id}");
+        let pfad = match teil.as_str() {
+            "header" => basis.clone(),
+            "summary" | "uebersicht" | "übersicht" => format!("{basis}/summary"),
+            "formatted" | "text" => format!("{basis}/formatted"),
+            sonst => {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "`part` kennt nur `header`, `summary` und `formatted` – „{sonst}“ nicht."
+                    ),
+                    None,
+                ))
+            }
+        };
+
+        let client = Self::client(&system)?;
+        // Für den Kopfteil lehnt ADT `text/plain` ab, alles andere nimmt es.
+        let inhalt = client
+            .holen(&Anfrage::holen(&pfad).mit_annahme("*/*"))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max_zeichen = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+
+        if teil == "header" {
+            let kopf =
+                daten::dump_kopf(&inhalt, &id).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+            return Ok(antwort(format::dump_kopf(&kopf)));
+        }
+        // Die Zusammenfassung ist HTML, der Volltext ist Text mit einem Rahmen
+        // aus `|` (so liefern es echte Systeme).
+        let text = if teil == "formatted" {
+            format::ohne_rahmen(&inhalt)
+        } else {
+            crate::adt::html::text(&inhalt)
+        };
+        Ok(antwort(format::dump_teil(&id, &teil, &text, max_zeichen)))
     }
 
     async fn traces(&self, roh: Option<JsonObject>) -> Ergebnis {
@@ -965,12 +1108,31 @@ impl AbapServer {
     }
 
     async fn transporte(&self, roh: Option<JsonObject>) -> Ergebnis {
-        let p: BenutzerParam = argumente(roh)?;
+        let p: TransportListeParam = argumente(roh)?;
         let system = match self.waehlen(p.system.as_deref()) {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
         let benutzer = benutzer(&p.user, &system);
+        let status = p
+            .status
+            .as_deref()
+            .map(str::trim)
+            .filter(|status| !status.is_empty())
+            .unwrap_or("modifiable")
+            .to_lowercase();
+        if !matches!(
+            status.as_str(),
+            "modifiable" | "released" | "all" | "alle" | "freigegeben"
+        ) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "`status` kennt nur `modifiable` (Standard), `released` und `all` – \
+                     „{status}“ nicht."
+                ),
+                None,
+            ));
+        }
 
         let client = Self::client(&system)?;
         let xml = client
@@ -981,9 +1143,9 @@ impl AbapServer {
             )
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let transporte =
-            daten::transporte(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        Ok(antwort(format::transporte(&transporte)))
+        let alle = daten::transporte(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let gefiltert = daten::transporte_nach_status(alle, &status);
+        Ok(antwort(format::transporte(&gefiltert)))
     }
 
     async fn transportdetails(&self, roh: Option<JsonObject>) -> Ergebnis {
@@ -1903,15 +2065,127 @@ pub struct AtcParam {
     pub max_results: Option<u32>,
 }
 
+/// Parameter von `abap_where_used`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct VerwendungParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Objektname.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Objekt-URL. Geht vor `name`.
+    #[serde(default, rename = "objectUrl")]
+    pub object_url: Option<String>,
+    /// Art als Hinweis für die Suche.
+    #[serde(rename = "type", alias = "typ", default)]
+    pub typ: Option<String>,
+    /// Auch die eigenen Methoden, Sections und Includes zeigen. Standard false.
+    #[serde(default, rename = "includeSelf", alias = "include_self")]
+    pub include_self: Option<bool>,
+}
+
+impl VerwendungParam {
+    fn objekt_param(&self) -> ObjektParam {
+        ObjektParam {
+            system: self.system.clone(),
+            name: self.name.clone(),
+            object_url: self.object_url.clone(),
+            typ: self.typ.clone(),
+        }
+    }
+}
+
 /// Parameter von `abap_dumps`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DumpParam {
     /// System; bei genau einem darf der Name fehlen.
     #[serde(default)]
     pub system: Option<String>,
-    /// Filter, z. B. ein Programmname. Ohne Angabe: alle.
+    /// Nur Dumps dieses Benutzers, z. B. `DEVELOPER` (SAP-Syntax: `user`).
+    #[serde(default)]
+    pub user: Option<String>,
+    /// Nur dieser Laufzeitfehler, z. B. `CALL_FUNCTION_CONFLICT_TYPE`.
+    #[serde(default, rename = "runtimeError", alias = "runtime_error")]
+    pub runtime_error: Option<String>,
+    /// Nur diese Ausnahme, z. B. `CX_SY_DYN_CALL_ILLEGAL_TYPE`.
+    #[serde(default)]
+    pub exception: Option<String>,
+    /// Nur dieses Paket.
+    #[serde(default)]
+    pub package: Option<String>,
+    /// Nur diese Komponente.
+    #[serde(default)]
+    pub component: Option<String>,
+    /// Nur dieser Verantwortliche.
+    #[serde(default)]
+    pub responsible: Option<String>,
+    /// Nur Dumps zu diesem Objekt (Programm, Klasse, Funktionsbaustein …).
+    #[serde(default, rename = "objectName", alias = "object_name")]
+    pub object_name: Option<String>,
+    /// Wie viele Dumps höchstens. Standard 20, höchstens 100.
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Weiterblättern: der Zeitstempel aus dem Hinweis der letzten Antwort.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// Der frühere freie Filter. Er wird nicht mehr gesendet, sondern erklärt.
     #[serde(default)]
     pub query: Option<String>,
+}
+
+impl DumpParam {
+    /// Die gesetzten Filter als (SAP-Feld, Wert).
+    fn filter(&self) -> Result<Vec<(&'static str, &str)>, McpError> {
+        let paare = [
+            ("user", self.user.as_deref()),
+            ("runtimeError", self.runtime_error.as_deref()),
+            ("exception", self.exception.as_deref()),
+            ("package", self.package.as_deref()),
+            ("component", self.component.as_deref()),
+            ("responsible", self.responsible.as_deref()),
+            ("objectName", self.object_name.as_deref()),
+        ];
+        Ok(paare
+            .into_iter()
+            .filter_map(|(feld, wert)| {
+                wert.map(str::trim)
+                    .filter(|wert| !wert.is_empty())
+                    .map(|wert| (feld, wert))
+            })
+            .collect())
+    }
+}
+
+/// Parameter von `abap_dump`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct DumpDetailParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Kennung aus `abap_dumps`.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// `header` (Kopfdaten), `summary` (Standard) oder `formatted` (Volltext).
+    #[serde(default)]
+    pub part: Option<String>,
+    /// So viele Zeichen höchstens. Standard 20000.
+    #[serde(default, rename = "maxChars", alias = "max_chars")]
+    pub max_zeichen: Option<u32>,
+}
+
+/// Parameter von `abap_transports`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct TransportListeParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Benutzer; `*` zeigt die Aufträge aller Benutzer. Standard: der angemeldete.
+    #[serde(default)]
+    pub user: Option<String>,
+    /// `modifiable` (Standard), `released` oder `all`.
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 /// Parameter von `abap_traces` und `abap_transports`.
@@ -2181,7 +2455,8 @@ impl ServerHandler for AbapServer {
             .with_server_info(quiver_tools_kern::mcp::server_info(&self.zugang))
             .with_instructions(format!(
                 "ABAP over SAP ADT: search and read objects, view tables and free SELECTs, check \
-                 syntax, run unit tests and ATC, look at dumps, traces and transports. Changing: \
+                 syntax, run unit tests and ATC, look at short dumps (header data, filters, one \
+                 dump in full), traces and transports. Changing: \
                  lock, write source, activate, create and text elements – but only for objects in \
                  the customer namespace (Z*, Y*, /…/) and only when the `write` switch is on for the \
                  system (default: off). When it is off, the writing tools answer with the note and \
@@ -2257,6 +2532,7 @@ mod tests {
             zertifikat_warnung: None,
             schreiben: true,
             ca_zertifikat: None,
+            hindernis: None,
         }
     }
 
@@ -2264,7 +2540,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 26, "25 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 27, "26 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -2282,7 +2558,7 @@ mod tests {
             let lesend = !destruktiv && !allein_aendernd;
             assert_eq!(hinweise.read_only_hint, Some(lesend), "{name}");
             assert_eq!(hinweise.destructive_hint, Some(destruktiv), "{name}");
-            // Alle Werkzeuge dieses Tools tragen einen Titel – die 25 eigenen
+            // Alle Werkzeuge dieses Tools tragen einen Titel – die 26 eigenen
             // direkt, `abap_profile` aus dem Kern in den Hinweisen.
             if name == "abap_profile" {
                 assert!(hinweise.title.is_some(), "{name} hat keinen Titel");
@@ -2308,9 +2584,9 @@ mod tests {
         // Die Namen stehen in einer festen Reihenfolge: erst lesend, dann
         // schreibend, zuletzt das Profil.
         let namen: Vec<&str> = werkzeuge.iter().map(|w| w.name.as_ref()).collect();
-        assert_eq!(namen[19], "abap_lock");
-        assert_eq!(namen[24], "abap_set_text_elements");
-        assert_eq!(namen[25], "abap_profile");
+        assert_eq!(namen[20], "abap_lock");
+        assert_eq!(namen[25], "abap_set_text_elements");
+        assert_eq!(namen[26], "abap_profile");
     }
 
     #[test]

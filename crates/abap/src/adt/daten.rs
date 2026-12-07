@@ -70,6 +70,8 @@ pub struct Verwendung {
     pub name: String,
     pub typ: String,
     pub beschreibung: String,
+    /// Der Pfad des Verweises, ohne Marke (`#start=…`).
+    pub uri: String,
 }
 
 /// Das Ergebnis einer Tabellen- oder SQL-Abfrage.
@@ -116,13 +118,56 @@ pub struct AtcBefund {
     pub zeile: Option<u32>,
 }
 
-/// Ein Kurzspeicherauszug (Dump).
+/// Ein Kurzspeicherauszug (Dump) aus der Liste (`/runtime/dumps`).
+///
+/// Der Feed trägt den Kopf eines Dumps in den Feldern des Eintrags und den
+/// vollen Text als HTML in `<summary>`. Hier steht nur der Kopf plus der Text
+/// ohne HTML – ein Auszug von 750 KB hilft keinem Agenten.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Dump {
+    /// Das letzte Pfadstück aus `<atom:id>` (`.../runtime/dumps/<id>`).
     pub id: String,
-    pub art: String,
+    pub titel: String,
+    /// Datum und Zeit in ISO-Schreibweise (`2026-11-06 14:03`).
+    pub zeitpunkt: String,
+    pub benutzer: String,
+    /// Die Beschriftung der Kategorie, z. B. `ABAP runtime error`.
+    pub kategorie: String,
+    /// Der Laufzeitfehler (`CALL_FUNCTION_CONFLICT_TYPE`).
+    pub laufzeitfehler: String,
+    /// Das abgebrochene Programm.
+    pub programm: String,
+    /// Die Ausnahme – steht nur im Kopfteil des einzelnen Dumps.
+    pub exception: String,
+    /// Der Text des Auszugs, ohne HTML.
     pub text: String,
-    pub autor: String,
+}
+
+/// Eine Seite des Dump-Feeds.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DumpSeite {
+    pub dumps: Vec<Dump>,
+    /// Der Zeiger auf die nächste Seite (`from=…`), falls ADT einen nennt.
+    pub weiter: Option<String>,
+}
+
+/// Der Kopfteil eines einzelnen Dumps (`/runtime/dump/<id>`).
+///
+/// Echte Systeme legen die Werte als **Attribute** an das Wurzelelement
+/// (`<dump:dump title=… error=… author=… terminatedProgram=… datetime=…>`),
+/// manche als Kindelemente. Beides wird gelesen.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DumpKopf {
+    pub id: String,
+    pub titel: String,
+    /// Datum und Zeit in ISO-Schreibweise (`2026-11-06 14:03`).
+    pub zeitpunkt: String,
+    pub benutzer: String,
+    pub laufzeitfehler: String,
+    pub exception: String,
+    pub programm: String,
+    /// Die Instanz des Servers, z. B. `s4hana_XXX_00`.
+    pub instanz: String,
 }
 
 /// Eine aufgezeichnete Performance-Aufzeichnung.
@@ -157,6 +202,8 @@ pub struct Aussage {
 pub struct Transport {
     /// `Workbench` oder `Customizing`.
     pub art: String,
+    /// `modifiable` oder `released` – die Gruppe, in der der Auftrag steht.
+    pub gruppe: String,
     pub ziel: String,
     pub nummer: String,
     pub status: String,
@@ -404,6 +451,10 @@ pub fn folge_url(objekt_url: &str, href: &str) -> String {
 // ------------------------------------------------------------ Verwendung
 
 /// Wo-eingesetzt-Liste (`/repository/informationsystem/usageReferences`).
+///
+/// ADT nennt den Typ der Fundstelle nicht immer: ältere Systeme verstecken
+/// ihn im Pfad (`/oo/classes/…`) oder in der Marke (`#start=1,2;type=CLAS/OC`).
+/// Beides wird gelesen, damit nicht `?` als Typ erscheint.
 pub fn verwendungen(xml: &str) -> Result<Vec<Verwendung>, AdtFehler> {
     let baum = baum(xml)?;
     Ok(baum
@@ -411,20 +462,115 @@ pub fn verwendungen(xml: &str) -> Result<Vec<Verwendung>, AdtFehler> {
         .into_iter()
         .map(|knoten| {
             let objekt = knoten.kind("adtObject").unwrap_or(knoten);
+            // Der Pfad steht am Verweis, manchmal nur am Objekt.
+            let uri = pfad_ohne_marke(
+                knoten
+                    .attr_gefuellt("uri")
+                    .or_else(|| objekt.attr_gefuellt("uri"))
+                    .unwrap_or_default(),
+            );
+            let mut typ = attr(objekt, "type");
+            if typ.is_empty() {
+                typ = typ_aus_uri(
+                    knoten
+                        .attr_gefuellt("uri")
+                        .or_else(|| objekt.attr_gefuellt("uri"))
+                        .unwrap_or_default(),
+                );
+            }
             Verwendung {
                 name: {
                     let name = attr(objekt, "name");
                     if name.is_empty() {
-                        attr(knoten, "uri")
+                        let verweis = attr(knoten, "uri");
+                        let aus_marke = marke_wert(&verweis, "name");
+                        if aus_marke.is_empty() {
+                            if uri.is_empty() {
+                                verweis
+                            } else {
+                                uri.clone()
+                            }
+                        } else {
+                            aus_marke
+                        }
                     } else {
                         name
                     }
                 },
-                typ: attr(objekt, "type"),
+                typ,
                 beschreibung: attr(objekt, "description"),
+                uri,
             }
         })
         .collect())
+}
+
+/// Ist die Fundstelle ein eigener Bestandteil des gesuchten Objekts?
+///
+/// Eigene Methoden, Sections und Includes liegen **unter** der Objektadresse
+/// (`/sap/bc/adt/oo/classes/zcl_demo/includes/…`). Sie sind keine Antwort auf
+/// „wer verwendet das Objekt“.
+pub fn ist_eigen(verwendung: &Verwendung, objekt_url: &str) -> bool {
+    let eigen = pfad_ohne_marke(objekt_url)
+        .trim_end_matches('/')
+        .to_lowercase();
+    let verweis = verwendung.uri.trim_end_matches('/').to_lowercase();
+    if eigen.is_empty() || verweis.is_empty() {
+        return false;
+    }
+    verweis == eigen || verweis.starts_with(&format!("{eigen}/"))
+}
+
+/// Ein Pfad ohne Marke und ohne Abfrage.
+pub fn pfad_ohne_marke(uri: &str) -> String {
+    uri.split(['#', '?']).next().unwrap_or_default().to_string()
+}
+
+/// Der Wert eines Schlüssels in der Marke (`#start=1,2;type=CLAS/OC`).
+fn marke_wert(uri: &str, schluessel: &str) -> String {
+    let Some((_, marke)) = uri.split_once('#') else {
+        return String::new();
+    };
+    for teil in marke.split(';') {
+        if let Some((name, wert)) = teil.split_once('=') {
+            if name.trim().eq_ignore_ascii_case(schluessel) {
+                return wert.trim().to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+/// Der ADT-Typ zu einem Pfad – für Systeme, die ihn nicht mitschicken.
+pub fn typ_aus_uri(uri: &str) -> String {
+    let aus_marke = marke_wert(uri, "type");
+    if !aus_marke.is_empty() {
+        return aus_marke;
+    }
+    let pfad = pfad_ohne_marke(uri).to_lowercase();
+    let teile: Vec<&str> = pfad.split('/').collect();
+    let mut rest = teile
+        .iter()
+        .skip_while(|teil| **teil != "adt")
+        .skip(1)
+        .copied();
+    let bereich = rest.next().unwrap_or("");
+    let art = rest.next().unwrap_or("");
+    let typ = match (bereich, art) {
+        ("oo", "classes") => "CLAS/OC",
+        ("oo", "interfaces") => "INTF/OI",
+        ("programs", "programs") => "PROG/P",
+        ("programs", "includes") => "PROG/I",
+        ("functions", "groups") => "FUGR/F",
+        ("functions", "includes") => "FUGR/I",
+        ("ddic", "tables") => "TABL/DT",
+        ("ddic", "structures") => "TABL/DS",
+        ("ddic", "dataelements") => "DTEL/DE",
+        ("ddic", "domains") => "DOMA/DD",
+        ("packages", _) => "DEVC/K",
+        _ => "",
+    };
+    typ.to_string()
 }
 
 // ----------------------------------------------------------- Objektarten
@@ -471,18 +617,52 @@ pub fn objektarten(xml: &str) -> Result<Vec<Objektart>, AdtFehler> {
 // -------------------------------------------------------------- Knoten
 
 /// Der Inhalt eines Pakets oder einer Funktionsgruppe (`/repository/nodestructure`).
+///
+/// Die Antwort besteht aus **drei** Listen: den Knoten (`TREE_CONTENT`), den
+/// Kategorien (`CATEGORIES`) und den Objektarten (`OBJECT_TYPES`). Ein Knoten
+/// trägt seinen Kurztext (`DESCRIPTION`) meist selbst; fehlt er, gilt die
+/// Beschriftung seiner **Objektart**. Die wird hier über einen Schlüssel
+/// zugeordnet (`OBJECT_TYPE`), nie über die Position in der Liste: die Listen
+/// stehen in einer anderen Reihenfolge als die Knoten, und ein Versatz um eine
+/// Zeile hat schon einmal alle Beschreibungen verschoben.
+///
+/// Knoten ohne Namen sind Platzhalter (Gruppenköpfe, leere Zweige) und kommen
+/// nicht in die Liste.
 pub fn baumknoten(xml: &str) -> Result<Vec<Baumknoten>, AdtFehler> {
     let baum = baum(xml)?;
-    Ok(baum
-        .alle("SEU_ADT_REPOSITORY_OBJ_NODE")
-        .into_iter()
-        .map(|knoten| Baumknoten {
-            name: text(knoten, "OBJECT_NAME"),
-            typ: text(knoten, "OBJECT_TYPE"),
-            beschreibung: text(knoten, "DESCRIPTION"),
-            uri: text(knoten, "OBJECT_URI"),
-        })
-        .collect())
+    let beschriftungen = objektart_beschriftungen(&baum);
+    let mut knoten = Vec::new();
+    for knoten_xml in baum.alle("SEU_ADT_REPOSITORY_OBJ_NODE") {
+        let name = text(knoten_xml, "OBJECT_NAME");
+        if name.is_empty() {
+            continue;
+        }
+        let typ = text(knoten_xml, "OBJECT_TYPE");
+        let mut beschreibung = text(knoten_xml, "DESCRIPTION");
+        if beschreibung.is_empty() {
+            beschreibung = beschriftungen.get(&typ).cloned().unwrap_or_default();
+        }
+        knoten.push(Baumknoten {
+            name,
+            typ,
+            beschreibung,
+            uri: text(knoten_xml, "OBJECT_URI"),
+        });
+    }
+    Ok(knoten)
+}
+
+/// Objektart → Beschriftung aus der Liste `OBJECT_TYPES`.
+fn objektart_beschriftungen(baum: &Knoten) -> std::collections::BTreeMap<String, String> {
+    let mut karte = std::collections::BTreeMap::new();
+    for art in baum.alle("SEU_ADT_OBJECT_TYPE_INFO") {
+        let typ = text(art, "OBJECT_TYPE");
+        let beschriftung = text(art, "OBJECT_TYPE_LABEL");
+        if !typ.is_empty() && !beschriftung.is_empty() {
+            karte.insert(typ, beschriftung);
+        }
+    }
+    karte
 }
 
 // -------------------------------------------------------------- Abfrage
@@ -521,6 +701,16 @@ pub fn abfrage(xml: &str) -> Result<Abfrage, AdtFehler> {
         .collect();
 
     Ok(Abfrage { spalten, zeilen })
+}
+
+/// Eine Abfrage auf höchstens `max` Zeilen kappen.
+///
+/// SAP liefert bei `rowNumber=N` manchmal eine Zeile mehr (Kopfzeile oder
+/// Rundung). Was der Agent als Grenze bekommt, gilt auch für die Ausgabe.
+pub fn kappen(abfrage: &mut Abfrage, max: usize) {
+    if abfrage.zeilen.len() > max {
+        abfrage.zeilen.truncate(max);
+    }
 }
 
 // --------------------------------------------------------- Syntax-Check
@@ -640,25 +830,284 @@ pub fn atc_befunde(xml: &str) -> Result<Vec<AtcBefund>, AdtFehler> {
 
 // ---------------------------------------------------------------- Dumps
 
+/// Die Felder, die der Dump-Feed in `$query` kennt (aus `/sap/bc/adt/feeds`).
+pub const DUMP_FELDER: [&str; 11] = [
+    "user",
+    "runtimeError",
+    "exception",
+    "objectName",
+    "package",
+    "packageHierarchy",
+    "responsible",
+    "objectResponsible",
+    "packageResponsible",
+    "component",
+    "datetime",
+];
+
+/// Ein Wert, den SAP in der Abfrage annimmt: Buchstaben, Ziffern und `_ - / . $ *`.
+///
+/// Klammern und Kommas sind die Syntax der Abfrage, ein Leerzeichen trennt die
+/// Operanden – ein Wert damit würde den Filter umbauen. Er wird darum abgelehnt,
+/// nicht escaped.
+pub fn dump_wert(wert: &str) -> Result<String, String> {
+    let wert = wert.trim();
+    if wert.is_empty() {
+        return Err("Der Filterwert ist leer – bitte den Wert angeben.".to_string());
+    }
+    if wert
+        .chars()
+        .any(|zeichen| !(zeichen.is_ascii_alphanumeric() || "_-/.$*".contains(zeichen)))
+    {
+        return Err(format!(
+            "„{wert}“ enthält ein Zeichen, das die Abfrage umbauen würde. Erlaubt sind Buchstaben, \
+             Ziffern und _ - / . $ * – Klammern, Kommas und Leerzeichen gehören zur SAP-Syntax."
+        ));
+    }
+    Ok(wert.to_uppercase())
+}
+
+/// `$query` in SAP-Syntax bauen, z. B.
+/// `and ( equals ( user , DEVELOPER ) , equals ( runtimeError , PERFORM_NOT_FOUND ) )`.
+pub fn dump_query(filter: &[(&str, &str)]) -> Result<String, String> {
+    let mut teile = Vec::new();
+    for (feld, wert) in filter {
+        if !DUMP_FELDER.contains(feld) {
+            return Err(format!(
+                "Das Feld „{feld}“ kennt der Dump-Feed nicht. Möglich sind: {}.",
+                DUMP_FELDER.join(", ")
+            ));
+        }
+        teile.push(format!("equals ( {} , {} )", feld, dump_wert(wert)?.trim()));
+    }
+    if teile.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!("and ( {} )", teile.join(" , ")))
+}
+
+/// Eine Kennung, mit der sich ein Dump sicher adressieren lässt.
+pub fn dump_id_pruefen(id: &str) -> Result<String, String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err("Die Dump-Kennung ist leer – bitte `id` aus abap_dumps angeben.".to_string());
+    }
+    if id
+        .chars()
+        .any(|zeichen| !(zeichen.is_ascii_alphanumeric() || "_-.".contains(zeichen)))
+    {
+        return Err(format!(
+            "„{id}“ ist keine Dump-Kennung. Erlaubt sind Buchstaben, Ziffern, _ - und . – die \
+             Kennung steht in abap_dumps."
+        ));
+    }
+    Ok(id.to_string())
+}
+
 /// Die Kurzspeicherauszüge (`/runtime/dumps`).
-pub fn dumps(xml: &str) -> Result<Vec<Dump>, AdtFehler> {
+pub fn dumps(xml: &str) -> Result<DumpSeite, AdtFehler> {
     let baum = baum(xml)?;
-    Ok(baum
-        .alle("entry")
-        .into_iter()
-        .map(|eintrag| Dump {
-            id: text(eintrag, "id"),
-            art: eintrag
-                .kind("summary")
-                .map(|summary| attr(summary, "type"))
-                .unwrap_or_default(),
-            text: text(eintrag, "summary"),
-            autor: eintrag
+    let mut weiter = None;
+    let mut seite = DumpSeite::default();
+
+    for eintrag in baum.alle("entry") {
+        // Der Zeiger auf die nächste Seite steht in einem Link (`?from=…`).
+        for link in eintrag.kinder_mit("link") {
+            if let Some(zeiger) = from_zeiger(link.attr("href").unwrap_or_default()) {
+                weiter = Some(zeiger);
+            }
+        }
+
+        let mut kategorie = String::new();
+        let mut laufzeitfehler = String::new();
+        let mut programm = String::new();
+        for kategorie_knoten in eintrag.kinder_mit("category") {
+            let term = attr(kategorie_knoten, "term");
+            let label = attr(kategorie_knoten, "label");
+            let klein = label.to_lowercase();
+            if kategorie.is_empty() && !label.is_empty() {
+                kategorie = label.clone();
+            }
+            // Die Kategorie trägt den Fehler; „abgebrochenes Programm“ den
+            // Namen des Programms. Beides beschriftet, nicht nach Position.
+            if is_laufzeitfehler(&klein) {
+                laufzeitfehler = term;
+            } else if is_abgebrochen(&klein) {
+                programm = term;
+            }
+        }
+
+        let zeitpunkt = {
+            let updated = text(eintrag, "updated");
+            if updated.is_empty() {
+                zeitpunkt_iso(&text(eintrag, "published"))
+            } else {
+                zeitpunkt_iso(&updated)
+            }
+        };
+
+        seite.dumps.push(Dump {
+            id: dump_id_aus_pfad(&text(eintrag, "id")),
+            titel: text(eintrag, "title"),
+            zeitpunkt,
+            benutzer: eintrag
                 .kind("author")
                 .map(|autor| text(autor, "name"))
                 .unwrap_or_default(),
-        })
-        .collect())
+            kategorie,
+            laufzeitfehler,
+            programm,
+            exception: String::new(),
+            text: crate::adt::html::text(&text(eintrag, "summary")),
+        });
+    }
+
+    // Auch der Feed selbst kann den Zeiger tragen.
+    if weiter.is_none() {
+        for link in baum.kinder_mit("link") {
+            if let Some(zeiger) = from_zeiger(link.attr("href").unwrap_or_default()) {
+                weiter = Some(zeiger);
+            }
+        }
+    }
+    seite.weiter = weiter;
+    Ok(seite)
+}
+
+fn is_laufzeitfehler(label: &str) -> bool {
+    label.contains("runtime error")
+        || label.contains("laufzeitfehler")
+        || label.contains("short dump")
+        || label.contains("dump")
+}
+
+fn is_abgebrochen(label: &str) -> bool {
+    label.contains("terminat") || label.contains("abgebrochen") || label.contains("cancel")
+}
+
+/// `?from=20261106000000` → `20261106000000`.
+fn from_zeiger(href: &str) -> Option<String> {
+    for teil in href.split(['?', '&']) {
+        if let Some(wert) = teil.strip_prefix("from=") {
+            let wert = wert.split('&').next().unwrap_or(wert).trim();
+            if !wert.is_empty() {
+                return Some(wert.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// `https://host/sap/bc/adt/vit/runtime/dumps/20260101-120000-1` → `20260101-120000-1`.
+fn dump_id_aus_pfad(pfad: &str) -> String {
+    let ohne_marke = pfad_ohne_marke(pfad);
+    let letztes = ohne_marke
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if letztes.eq_ignore_ascii_case("dump") || letztes.eq_ignore_ascii_case("dumps") {
+        String::new()
+    } else {
+        letztes.to_string()
+    }
+}
+
+/// Die Kopfdaten eines einzelnen Dumps (`/runtime/dump/<id>`).
+pub fn dump_kopf(xml: &str, id: &str) -> Result<DumpKopf, AdtFehler> {
+    let baum = baum(xml)?;
+    let wurzel = baum.kinder.first().ok_or_else(|| AdtFehler::Antwort {
+        text: format!("Die Antwort zum Dump {id} war leer."),
+    })?;
+
+    // Erst die Attribute des Wurzelelements, dann Kindelemente.
+    let feld = |namen: &[&str]| -> String {
+        for name in namen {
+            if let Some(wert) = wurzel.attr_gefuellt(name) {
+                return wert.to_string();
+            }
+        }
+        for name in namen {
+            if let Some(kind) = wurzel.kind(name) {
+                let wert = kind.text.trim();
+                if !wert.is_empty() {
+                    return wert.to_string();
+                }
+            }
+        }
+        String::new()
+    };
+
+    let kopf = DumpKopf {
+        id: id.to_string(),
+        titel: feld(&["title", "dumpTitle"]),
+        zeitpunkt: zeitpunkt_iso(&feld(&["datetime", "createdAt", "date"])),
+        benutzer: feld(&["author", "user"]),
+        laufzeitfehler: feld(&["error", "runtimeError"]),
+        exception: feld(&["exception"]),
+        programm: feld(&["terminatedProgram", "program"]),
+        instanz: feld(&["serverInstance", "host"]),
+    };
+
+    let leer = kopf.titel.is_empty()
+        && kopf.zeitpunkt.is_empty()
+        && kopf.benutzer.is_empty()
+        && kopf.laufzeitfehler.is_empty()
+        && kopf.exception.is_empty()
+        && kopf.programm.is_empty()
+        && kopf.instanz.is_empty();
+    if leer {
+        return Err(AdtFehler::Antwort {
+            text: format!("Zu Dump {id} kamen keine Kopfdaten – bitte `part` prüfen."),
+        });
+    }
+    Ok(kopf)
+}
+
+/// Einen Zeitpunkt aus ADT in ISO-Schreibweise bringen.
+///
+/// `2026-05-13T10:09:41Z` → `2026-05-13 10:09`, `20261106` → `2026-11-06`,
+/// `20261106140300` → `2026-11-06 14:03`. Was nicht passt, bleibt stehen.
+pub fn zeitpunkt_iso(roh: &str) -> String {
+    let roh = roh.trim();
+    if roh.is_empty() {
+        return String::new();
+    }
+
+    // ISO: Datum, Trenner, Uhrzeit.
+    if let Some((datum, rest)) = roh.split_once(['T', ' ']) {
+        if ist_datum_iso(datum) {
+            let zeit = rest.trim();
+            if zeit.len() >= 5 {
+                return format!("{datum} {}", &zeit[..5]);
+            }
+            return datum.to_string();
+        }
+    }
+    // Nur Ziffern: 8 = Datum, 12/14 = Datum und Uhrzeit.
+    if roh.chars().all(|zeichen| zeichen.is_ascii_digit()) {
+        if roh.len() == 8 {
+            return datum_ziffern(roh);
+        }
+        if roh.len() >= 12 {
+            return format!(
+                "{} {}:{}",
+                datum_ziffern(&roh[..8]),
+                &roh[8..10],
+                &roh[10..12]
+            );
+        }
+    }
+    roh.to_string()
+}
+
+fn ist_datum_iso(text: &str) -> bool {
+    text.len() == 10 && text.as_bytes()[4] == b'-' && text.as_bytes()[7] == b'-'
+}
+
+fn datum_ziffern(ziffern: &str) -> String {
+    format!("{}-{}-{}", &ziffern[..4], &ziffern[4..6], &ziffern[6..8])
 }
 
 // --------------------------------------------------------------- Traces
@@ -726,6 +1175,13 @@ pub fn aussagen(xml: &str) -> Result<Vec<Aussage>, AdtFehler> {
 // ----------------------------------------------------------- Transporte
 
 /// Die Aufträge eines Benutzers (`/cts/transportrequests`).
+///
+/// Der Baum hat **mehrere** Ebenen: `tm:root` → `tm:workbench` /
+/// `tm:customizing` → `tm:target` → (`tm:project` →) `tm:modifiable` /
+/// `tm:released` → `tm:request` → `tm:task`. Manche Systeme stellen die
+/// Aufträge direkt unter das Ziel, andere schieben eine Ebene `tm:project`
+/// dazwischen – wer nur eine Ebene liest, meldet „kein Auftrag“, obwohl es
+/// welche gibt.
 pub fn transporte(xml: &str) -> Result<Vec<Transport>, AdtFehler> {
     let baum = baum(xml)?;
     let mut alle = Vec::new();
@@ -733,27 +1189,45 @@ pub fn transporte(xml: &str) -> Result<Vec<Transport>, AdtFehler> {
         for ziel in baum.alle_unter(&["root", zweig], "target") {
             let zielname = attr(ziel, "name");
             let zieldesc = attr(ziel, "desc");
-            for auftrag in ziel
-                .kinder_mit("modifiable")
-                .chain(ziel.kinder_mit("released"))
-                .flat_map(|gruppe| gruppe.kinder_mit("request"))
-            {
-                alle.push(Transport {
-                    art: art.to_string(),
-                    ziel: if zieldesc.is_empty() {
-                        zielname.clone()
-                    } else {
-                        format!("{zielname} ({zieldesc})")
-                    },
-                    nummer: attr(auftrag, "number"),
-                    status: attr(auftrag, "status"),
-                    beschreibung: attr(auftrag, "desc"),
-                    inhaber: attr(auftrag, "owner"),
-                });
+            let ziel_text = if zieldesc.is_empty() {
+                zielname
+            } else {
+                format!("{zielname} ({zieldesc})")
+            };
+            for gruppe in ["modifiable", "released"] {
+                // `alle` findet die Gruppe auch unter einer Ebene `tm:project`.
+                for sammlung in ziel.alle(gruppe) {
+                    for auftrag in sammlung.kinder_mit("request") {
+                        alle.push(Transport {
+                            art: art.to_string(),
+                            gruppe: gruppe.to_string(),
+                            ziel: ziel_text.clone(),
+                            nummer: attr(auftrag, "number"),
+                            status: attr(auftrag, "status"),
+                            beschreibung: attr(auftrag, "desc"),
+                            inhaber: attr(auftrag, "owner"),
+                        });
+                    }
+                }
             }
         }
     }
     Ok(alle)
+}
+
+/// Die Aufträge nach Status filtern: `modifiable` (Standard), `released` oder `all`.
+pub fn transporte_nach_status(alle: Vec<Transport>, status: &str) -> Vec<Transport> {
+    match status.trim().to_ascii_lowercase().as_str() {
+        "all" | "alle" => alle,
+        "released" | "freigegeben" => alle
+            .into_iter()
+            .filter(|auftrag| auftrag.gruppe == "released")
+            .collect(),
+        _ => alle
+            .into_iter()
+            .filter(|auftrag| auftrag.gruppe == "modifiable")
+            .collect(),
+    }
 }
 
 /// Ein Auftrag mit Aufgaben und Objekten (`/cts/transportrequests/<nr>`).
@@ -1072,6 +1546,71 @@ mod tests {
         assert_eq!(verwendungen[0].name, "ZREPORT");
         assert_eq!(verwendungen[0].typ, "PROG/P");
         assert_eq!(verwendungen[0].beschreibung, "Report");
+        // Der Pfad bleibt ohne Marke erhalten.
+        assert_eq!(
+            verwendungen[0].uri,
+            "/sap/bc/adt/programs/programs/zreport/source/main"
+        );
+    }
+
+    /// Ältere Systeme nennen den Typ nicht am Objekt – er steckt im Pfad oder
+    /// in der Marke. `?` ist keine Antwort auf „was verwendet das“.
+    #[test]
+    fn ein_fehlender_typ_kommt_aus_dem_pfad() {
+        let xml = r#"<usageReferenceResult xmlns="u" xmlns:adtcore="a">
+          <referencedObjects>
+            <referencedObject uri="/sap/bc/adt/oo/classes/zcl_demo/includes/implementations#start=12,3"/>
+            <referencedObject uri="/sap/bc/adt/programs/programs/zreport/source/main#start=1,1;type=PROG/P;name=ZREPORT"/>
+            <referencedObject uri="/sap/bc/adt/ddic/tables/t000"/>
+            <referencedObject uri="/sap/bc/adt/gibtsnicht/x"/>
+          </referencedObjects>
+        </usageReferenceResult>"#;
+        let verwendungen = verwendungen(xml).unwrap();
+        assert_eq!(verwendungen[0].typ, "CLAS/OC");
+        assert_eq!(verwendungen[1].typ, "PROG/P");
+        // Der Name aus der Marke geht vor dem Pfad.
+        assert_eq!(verwendungen[1].name, "ZREPORT");
+        assert_eq!(verwendungen[2].typ, "TABL/DT");
+        assert_eq!(verwendungen[3].typ, "");
+    }
+
+    #[test]
+    fn typen_und_marken_werden_auseinandergehalten() {
+        assert_eq!(typ_aus_uri("/sap/bc/adt/oo/interfaces/zif_x"), "INTF/OI");
+        assert_eq!(typ_aus_uri("/sap/bc/adt/functions/groups/zfg"), "FUGR/F");
+        assert_eq!(typ_aus_uri("/sap/bc/adt/packages/%24tmp"), "DEVC/K");
+        assert_eq!(typ_aus_uri("/sap/bc/adt/ddic/domains/zdom"), "DOMA/DD");
+        assert_eq!(typ_aus_uri("#start=1,1;type=CLAS/OC"), "CLAS/OC");
+        assert_eq!(typ_aus_uri(""), "");
+        assert_eq!(
+            pfad_ohne_marke("/sap/bc/adt/x/y?context=z#start=1,2"),
+            "/sap/bc/adt/x/y"
+        );
+    }
+
+    #[test]
+    fn eigene_bestandteile_sind_keine_verwendung() {
+        let eigen = Verwendung {
+            uri: "/sap/bc/adt/oo/classes/zcl_demo/includes/implementations".into(),
+            ..Verwendung::default()
+        };
+        assert!(ist_eigen(&eigen, "/sap/bc/adt/oo/classes/zcl_demo"));
+        assert!(ist_eigen(
+            &Verwendung {
+                uri: "/sap/bc/adt/oo/classes/ZCL_DEMO".into(),
+                ..Verwendung::default()
+            },
+            "/sap/bc/adt/oo/classes/zcl_demo"
+        ));
+        // Ein anderer Name ist kein eigener Bestandteil, auch nicht als Präfix.
+        assert!(!ist_eigen(
+            &Verwendung {
+                uri: "/sap/bc/adt/oo/classes/zcl_demo2".into(),
+                ..Verwendung::default()
+            },
+            "/sap/bc/adt/oo/classes/zcl_demo"
+        ));
+        assert!(!ist_eigen(&eigen, ""));
     }
 
     #[test]
@@ -1111,6 +1650,47 @@ mod tests {
         assert_eq!(knoten[0].beschreibung, "Demo");
     }
 
+    /// Ein echtes System antwortet mit leeren Platzhalterknoten (Gruppenköpfe,
+    /// leere Zweige) und mit einer Liste `OBJECT_TYPES`, die **anders** sortiert
+    /// ist als die Knoten. Wer Beschreibungen nach Position zuordnet, schiebt
+    /// sie um eine Zeile – genau das ist passiert.
+    #[test]
+    fn beschreibungen_kommen_ueber_den_schluessel_nicht_ueber_die_position() {
+        let xml = r#"<asx:abap xmlns:asx="a"><asx:values><DATA>
+          <TREE_CONTENT>
+            <SEU_ADT_REPOSITORY_OBJ_NODE>
+              <OBJECT_TYPE>DEVC/K</OBJECT_TYPE><OBJECT_NAME/><DESCRIPTION>Pakete</DESCRIPTION>
+            </SEU_ADT_REPOSITORY_OBJ_NODE>
+            <SEU_ADT_REPOSITORY_OBJ_NODE>
+              <OBJECT_TYPE>CLAS/OC</OBJECT_TYPE><OBJECT_NAME>ZCL_A</OBJECT_NAME>
+              <OBJECT_URI>/sap/bc/adt/oo/classes/zcl_a</OBJECT_URI>
+              <DESCRIPTION>Klasse A</DESCRIPTION>
+            </SEU_ADT_REPOSITORY_OBJ_NODE>
+            <SEU_ADT_REPOSITORY_OBJ_NODE>
+              <OBJECT_TYPE>PROG/P</OBJECT_TYPE><OBJECT_NAME>ZREPORT_B</OBJECT_NAME>
+              <OBJECT_URI>/sap/bc/adt/programs/programs/zreport_b</OBJECT_URI>
+              <DESCRIPTION/>
+            </SEU_ADT_REPOSITORY_OBJ_NODE>
+          </TREE_CONTENT>
+          <OBJECT_TYPES>
+            <SEU_ADT_OBJECT_TYPE_INFO><OBJECT_TYPE>PROG/P</OBJECT_TYPE>
+              <OBJECT_TYPE_LABEL>Programme</OBJECT_TYPE_LABEL><NODE_ID>000002</NODE_ID>
+            </SEU_ADT_OBJECT_TYPE_INFO>
+            <SEU_ADT_OBJECT_TYPE_INFO><OBJECT_TYPE>CLAS/OC</OBJECT_TYPE>
+              <OBJECT_TYPE_LABEL>Klassen</OBJECT_TYPE_LABEL><NODE_ID>000003</NODE_ID>
+            </SEU_ADT_OBJECT_TYPE_INFO>
+          </OBJECT_TYPES>
+        </DATA></asx:values></asx:abap>"#;
+        let knoten = baumknoten(xml).unwrap();
+        // Der leere Knoten (Gruppenkopf) fällt weg.
+        assert_eq!(knoten.len(), 2);
+        assert_eq!(knoten[0].name, "ZCL_A");
+        assert_eq!(knoten[0].beschreibung, "Klasse A");
+        // Ohne eigenen Kurztext gilt die Beschriftung **seiner** Objektart.
+        assert_eq!(knoten[1].name, "ZREPORT_B");
+        assert_eq!(knoten[1].beschreibung, "Programme");
+    }
+
     #[test]
     fn eine_abfrage_wird_zu_spalten_und_zeilen() {
         let xml = r#"<dataPreview:tableData xmlns:dataPreview="d">
@@ -1134,6 +1714,31 @@ mod tests {
         assert_eq!(abfrage.zeilen.len(), 2);
         assert_eq!(abfrage.zeilen[0], vec!["AA", "17"]);
         assert_eq!(abfrage.zeilen[1], vec!["LH", "0400"]);
+    }
+
+    /// SAP liefert bei `rowNumber=3` manchmal vier Zeilen. Was der Agent als
+    /// Grenze setzt, gilt auch für die Ausgabe.
+    #[test]
+    fn eine_abfrage_wird_auf_die_grenze_gekappt() {
+        let xml = r#"<dataPreview:tableData xmlns:dataPreview="d">
+          <dataPreview:columns>
+            <dataPreview:metadata dataPreview:name="CARRID"/>
+            <dataPreview:dataSet>
+              <dataPreview:data>AA</dataPreview:data>
+              <dataPreview:data>LH</dataPreview:data>
+              <dataPreview:data>UA</dataPreview:data>
+              <dataPreview:data>XX</dataPreview:data>
+            </dataPreview:dataSet>
+          </dataPreview:columns>
+        </dataPreview:tableData>"#;
+        let mut abfrage = abfrage(xml).unwrap();
+        assert_eq!(abfrage.zeilen.len(), 4);
+        kappen(&mut abfrage, 3);
+        assert_eq!(abfrage.zeilen.len(), 3);
+        assert_eq!(abfrage.zeilen[2], vec!["UA"]);
+        // Eine größere Grenze ändert nichts.
+        kappen(&mut abfrage, 100);
+        assert_eq!(abfrage.zeilen.len(), 3);
     }
 
     #[test]
@@ -1209,21 +1814,134 @@ mod tests {
         assert_eq!(befunde[0].zeile, Some(42));
     }
 
+    /// So sieht der echte Feed aus: Kennung im Pfad, Kategorie mit Fehler und
+    /// Programm, HTML im Auszug, ein Link `?from=…` zum Weiterblättern.
     #[test]
-    fn dumps_lesen_id_art_text_und_autor() {
+    fn dumps_lesen_kopf_und_kategorie_ohne_html() {
         let xml = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Dumps</title>
           <entry>
-            <id>20260101-120000-1</id>
+            <id>https://sap.example.test/sap/bc/adt/vit/runtime/dumps/20260101-120000-1</id>
+            <title>Runtime Error: PERFORM_NOT_FOUND 01.01.2026</title>
+            <updated>2026-01-01T12:00:00Z</updated>
             <author><name>DEVELOPER</name></author>
-            <summary type="text">MESSAGE_TYPE_UNKNOWN</summary>
+            <category term="PERFORM_NOT_FOUND" label="ABAP runtime error"/>
+            <category term="ZREPORT" label="Terminated ABAP program"/>
+            <link href="?from=20260101120000" rel="next"/>
+            <summary type="html">&lt;table&gt;&lt;tr&gt;&lt;td&gt;Kategorie&lt;/td&gt;
+              &lt;td&gt;ABAP programming error&lt;/td&gt;&lt;/tr&gt;
+              &lt;tr&gt;&lt;td&gt;Laufzeitfehler&lt;/td&gt;&lt;td&gt;PERFORM_NOT_FOUND&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;</summary>
           </entry>
         </feed>"#;
-        let dumps = dumps(xml).unwrap();
-        assert_eq!(dumps.len(), 1);
-        assert_eq!(dumps[0].id, "20260101-120000-1");
-        assert_eq!(dumps[0].art, "text");
-        assert_eq!(dumps[0].text, "MESSAGE_TYPE_UNKNOWN");
-        assert_eq!(dumps[0].autor, "DEVELOPER");
+        let seite = dumps(xml).unwrap();
+        assert_eq!(seite.dumps.len(), 1);
+        let dump = &seite.dumps[0];
+        assert_eq!(dump.id, "20260101-120000-1");
+        assert_eq!(dump.zeitpunkt, "2026-01-01 12:00");
+        assert_eq!(dump.benutzer, "DEVELOPER");
+        assert_eq!(dump.laufzeitfehler, "PERFORM_NOT_FOUND");
+        assert_eq!(dump.programm, "ZREPORT");
+        assert_eq!(dump.kategorie, "ABAP runtime error");
+        // HTML ist weg, die Felder stehen als Text da.
+        assert!(!dump.text.contains('<'), "{}", dump.text);
+        assert!(dump.text.contains("PERFORM_NOT_FOUND"), "{}", dump.text);
+        assert_eq!(seite.weiter.as_deref(), Some("20260101120000"));
+    }
+
+    #[test]
+    fn ein_feed_ohne_weiter_link_hat_keinen_zeiger() {
+        let xml = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+          <entry><id>https://h/sap/bc/adt/vit/runtime/dumps/X1</id></entry>
+        </feed>"#;
+        let seite = dumps(xml).unwrap();
+        assert_eq!(seite.dumps[0].id, "X1");
+        assert_eq!(seite.weiter, None);
+        assert_eq!(seite.dumps[0].zeitpunkt, "");
+        assert_eq!(seite.dumps[0].text, "");
+    }
+
+    /// Der Filter geht als SAP-Syntax hinaus und nimmt keine Syntax an.
+    #[test]
+    fn der_dump_filter_wird_zu_sap_syntax() {
+        assert_eq!(dump_query(&[]).unwrap(), "");
+        assert_eq!(
+            dump_query(&[("user", "developer")]).unwrap(),
+            "and ( equals ( user , DEVELOPER ) )"
+        );
+        assert_eq!(
+            dump_query(&[("user", "DEVELOPER"), ("runtimeError", "perform_not_found")]).unwrap(),
+            "and ( equals ( user , DEVELOPER ) , equals ( runtimeError , PERFORM_NOT_FOUND ) )"
+        );
+        assert_eq!(
+            dump_query(&[("package", "z*$")]).unwrap(),
+            "and ( equals ( package , Z*$ ) )"
+        );
+        // Klammern, Kommas und Leerzeichen bauen die Abfrage um – abgelehnt.
+        for boese in ["A ) , equals ( user , B", "A,B", "A'B", "A B", ""] {
+            assert!(dump_query(&[("user", boese)]).is_err(), "{boese}");
+        }
+        // Ein unbekanntes Feld auch.
+        assert!(dump_query(&[("gibtsnicht", "A")]).is_err());
+    }
+
+    #[test]
+    fn eine_dump_kennung_ist_ein_pfadstueck() {
+        assert_eq!(
+            dump_id_pruefen("20260101-120000-1").unwrap(),
+            "20260101-120000-1"
+        );
+        for boese in ["", "  ", "../x", "a/b", "a?b", "a#b"] {
+            assert!(dump_id_pruefen(boese).is_err(), "{boese}");
+        }
+    }
+
+    /// Echte Systeme legen die Kopfdaten als Attribute an das Wurzelelement.
+    #[test]
+    fn der_dump_kopf_liest_attribute_und_kindelemente() {
+        let attribute = r#"<dump:dump xmlns:dump="http://www.sap.com/adt/runtime/dump"
+            title="Runtime Error: DATREF_ASSIGN 13.05.2026"
+            error="DATREF_ASSIGN" exception="CX_SY_REF_IS_INITIAL"
+            author="DEVELOPER" terminatedProgram="ZCL_DEMO=======CP"
+            serverInstance="s4hana_XXX_00" datetime="2026-05-13T10:09:41Z">
+          <dump:link relation="contents" uri="/sap/bc/adt/runtime/dump/X/formatted"
+            contentType="text/plain"/>
+        </dump:dump>"#;
+        let kopf = dump_kopf(attribute, "X").unwrap();
+        assert_eq!(kopf.laufzeitfehler, "DATREF_ASSIGN");
+        assert_eq!(kopf.exception, "CX_SY_REF_IS_INITIAL");
+        assert_eq!(kopf.programm, "ZCL_DEMO=======CP");
+        assert_eq!(kopf.benutzer, "DEVELOPER");
+        assert_eq!(kopf.zeitpunkt, "2026-05-13 10:09");
+        assert_eq!(kopf.instanz, "s4hana_XXX_00");
+        assert!(kopf.titel.starts_with("Runtime Error"));
+
+        let kindelemente = r#"<dump:dump xmlns:dump="x">
+          <dump:runtimeError>FOO_BAR</dump:runtimeError>
+          <dump:terminatedProgram>SAPLZ</dump:terminatedProgram>
+          <dump:author>USR</dump:author>
+        </dump:dump>"#;
+        let kopf = dump_kopf(kindelemente, "Y").unwrap();
+        assert_eq!(kopf.laufzeitfehler, "FOO_BAR");
+        assert_eq!(kopf.programm, "SAPLZ");
+        assert_eq!(kopf.benutzer, "USR");
+
+        assert!(matches!(
+            dump_kopf("<x/>", "Z"),
+            Err(AdtFehler::Antwort { .. })
+        ));
+        assert!(matches!(dump_kopf("", "Z"), Err(AdtFehler::Antwort { .. })));
+    }
+
+    #[test]
+    fn zeitpunkte_werden_iso_geschrieben() {
+        assert_eq!(zeitpunkt_iso("2026-05-13T10:09:41Z"), "2026-05-13 10:09");
+        assert_eq!(zeitpunkt_iso("2026-05-13"), "2026-05-13");
+        assert_eq!(zeitpunkt_iso("20261106"), "2026-11-06");
+        assert_eq!(zeitpunkt_iso("20261106140300"), "2026-11-06 14:03");
+        assert_eq!(zeitpunkt_iso("202611061403"), "2026-11-06 14:03");
+        assert_eq!(zeitpunkt_iso(" 2026-01-01T00:00:00Z "), "2026-01-01 00:00");
+        assert_eq!(zeitpunkt_iso("quatsch"), "quatsch");
+        assert_eq!(zeitpunkt_iso(""), "");
     }
 
     #[test]
@@ -1290,10 +2008,65 @@ mod tests {
         let transporte = transporte(xml).unwrap();
         assert_eq!(transporte.len(), 2);
         assert_eq!(transporte[0].art, "Workbench");
+        assert_eq!(transporte[0].gruppe, "modifiable");
         assert_eq!(transporte[0].ziel, "A4H (Entwicklung)");
         assert_eq!(transporte[0].nummer, "DEVK900123");
         assert_eq!(transporte[0].status, "D");
+        assert_eq!(transporte[1].gruppe, "released");
         assert_eq!(transporte[1].nummer, "DEVK900124");
+    }
+
+    /// Manche Systeme schieben eine Ebene `tm:project` zwischen Ziel und
+    /// Aufträge. Wer nur eine Ebene liest, meldet „kein Auftrag“.
+    #[test]
+    fn auftraege_unter_einer_ebene_projekt_werden_gefunden() {
+        let xml = r#"<tm:root xmlns:tm="t">
+          <tm:workbench>
+            <tm:target tm:name="DEV">
+              <tm:modifiable>
+                <tm:request tm:number="DEVK900001" tm:owner="DEVELOPER"/>
+              </tm:modifiable>
+              <tm:project tm:projectId="_____" tm:name="ZPROJ01">
+                <tm:modifiable>
+                  <tm:request tm:number="DEVK900011" tm:owner="DEVELOPER"/>
+                  <tm:request tm:number="DEVK900017" tm:owner="DEVELOPER"/>
+                </tm:modifiable>
+                <tm:released>
+                  <tm:request tm:number="DEVK900013" tm:owner="DEVELOPER"/>
+                </tm:released>
+              </tm:project>
+            </tm:target>
+          </tm:workbench>
+          <tm:customizing>
+            <tm:target tm:name="/ZLOC/">
+              <tm:project tm:name="ZPROJ03">
+                <tm:released>
+                  <tm:request tm:number="DEVK900019" tm:owner="DEVELOPER"/>
+                </tm:released>
+              </tm:project>
+            </tm:target>
+          </tm:customizing>
+        </tm:root>"#;
+        let transporte = transporte(xml).unwrap();
+        let nummern: Vec<&str> = transporte.iter().map(|t| t.nummer.as_str()).collect();
+        assert_eq!(
+            nummern,
+            vec![
+                "DEVK900001",
+                "DEVK900011",
+                "DEVK900017",
+                "DEVK900013",
+                "DEVK900019"
+            ]
+        );
+        assert_eq!(transporte[4].art, "Customizing");
+
+        // Nach Status filtern.
+        let offen = transporte_nach_status(transporte.clone(), "modifiable");
+        assert_eq!(offen.len(), 3);
+        let frei = transporte_nach_status(transporte.clone(), "released");
+        assert_eq!(frei.len(), 2);
+        assert_eq!(transporte_nach_status(transporte, "all").len(), 5);
     }
 
     #[test]

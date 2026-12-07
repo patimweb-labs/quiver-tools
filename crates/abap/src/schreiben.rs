@@ -184,13 +184,19 @@ pub fn anlege_pfad(art: &Anlegbar) -> String {
 /// Die Adresse des angelegten Objekts, wenn der Server keinen `Location`-Kopf
 /// schickt (`objectPath` in `api/objectcreator.js`).
 pub fn neue_objekt_url(art: &Anlegbar, name: &str) -> String {
+    format!("{}/{}", anlege_pfad(art), url_name(name))
+}
+
+/// Ein Objektname so, wie ADT ihn in der Adresse führt: klein, `/` als `%2F`
+/// (Regel 4 der Vorgabe: `/sap/bc/adt/ddic/domains/zdemo_dom`,
+/// `/sap/bc/adt/oo/classes/%2fdemo%2fcl_x`).
+pub fn url_name(name: &str) -> String {
     let klein = name.trim().to_lowercase();
-    let kodiert = if klein.contains('/') {
+    if klein.contains('/') {
         klein.replace('/', "%2F")
     } else {
         klein
-    };
-    format!("{}/{}", anlege_pfad(art), kodiert)
+    }
 }
 
 /// Der Rumpf für `abap_create_object` (`createBodySimple`).
@@ -467,6 +473,13 @@ mod tests {
         assert_eq!(
             neue_objekt_url(klasse, "ZCL_NEU"),
             "/sap/bc/adt/oo/classes/zcl_neu"
+        );
+        // Namensraumobjekte werden in der Adresse kodiert.
+        assert_eq!(url_name("ZCL_NEU"), "zcl_neu");
+        assert_eq!(url_name(" /FOO/BAR "), "%2Ffoo%2Fbar");
+        assert_eq!(
+            neue_objekt_url(klasse, "/FOO/CL_X"),
+            "/sap/bc/adt/oo/classes/%2Ffoo%2Fcl_x"
         );
         let programm = anlegbar("PROG/P").unwrap();
         assert_eq!(anlege_pfad(programm), "/sap/bc/adt/programs/programs");

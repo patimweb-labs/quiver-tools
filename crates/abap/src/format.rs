@@ -10,8 +10,8 @@ use quiver_tools_kern::kuerzen;
 
 use crate::adt::daten::{
     Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, DumpKopf, DumpSeite,
-    Hotspot, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement, Transport, Transportdetail,
-    Treffer, Verwendung,
+    Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement,
+    Transport, Transportdetail, Treffer, Verwendung,
 };
 use crate::systeme::System;
 use crate::werkzeug::TITEL;
@@ -949,6 +949,158 @@ pub fn textelemente_geschrieben(
         "Lock bleibt"
     };
     format!("{anzahl} Textelement(e) der Art „{kategorie}“ für {name} geschrieben. {sperre}.")
+}
+
+/// `abap_ddic_get`: das XML einer Domäne oder eines Datenelements.
+///
+/// Der Kürzungshinweis steht **vorn** (wie bei [`quelltext`]): das XML ist die
+/// Vorlage für `abap_ddic_put`, und wer eine gekürzte Vorlage zurückschreibt,
+/// schreibt ein halbes Objekt.
+pub fn ddic_get(name: &str, art: &str, url: &str, xml: &str, max_zeichen: usize) -> String {
+    let (gekuerzt, weggelassen) = kuerzen(xml, max_zeichen);
+    let mut text = format!("{name} ({art}, {url}, {} Zeichen):", xml.chars().count());
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} Zeichen \
+             fehlen – so ist das XML **keine** gültige Vorlage für abap_ddic_put.",
+            gekuerzt.chars().count(),
+            xml.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
+/// Was `abap_ddic_put` geschrieben hat.
+#[derive(Debug, Clone)]
+pub struct DdicGeschrieben<'a> {
+    pub name: &'a str,
+    /// ADT-Kennung, z. B. `DOMA/DD`.
+    pub art: &'a str,
+    pub url: &'a str,
+    /// Länge des übergebenen XML in Zeichen.
+    pub zeichen: usize,
+    /// Wurde die selbst geholte Sperre wieder freigegeben?
+    pub freigegeben: bool,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+    /// Das Ergebnis der Aktivierung, falls sie lief.
+    pub aktivierung: Option<&'a Aktivierung>,
+    /// Warum die Aktivierung nicht lief (dann ist das Objekt nur geschrieben).
+    pub aktivierungsfehler: Option<&'a str>,
+}
+
+/// `abap_ddic_put`: geschrieben, aktiviert und mit welchem Auftrag.
+pub fn ddic_geschrieben(was: &DdicGeschrieben<'_>) -> String {
+    let sperre = if was.freigegeben {
+        "Lock freigegeben"
+    } else {
+        "Lock bleibt"
+    };
+    let mut text = format!(
+        "{} ({}) geschrieben: {} ({} Zeichen). {sperre}.",
+        was.name, was.art, was.url, was.zeichen
+    );
+    if let Some(auftrag) = was.auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    match (was.aktivierung, was.aktivierungsfehler) {
+        (Some(ergebnis), _) => {
+            text.push('\n');
+            text.push_str(&aktivierung(was.name, ergebnis));
+        }
+        (None, Some(fehler)) => text.push_str(&format!(
+            "\nAktivierung nicht möglich: {fehler}\nDas XML ist geschrieben, aber noch nicht \
+             aktiv – bitte mit abap_activate nachholen."
+        )),
+        (None, None) => {}
+    }
+    text
+}
+
+/// `abap_messageclass_read`: die Nachrichten einer Nachrichtenklasse.
+pub fn meldungsklasse(klasse: &Meldungsklasse) -> String {
+    let mut text = format!("Nachrichtenklasse {}", klasse.name);
+    if !klasse.beschreibung.is_empty() {
+        text.push_str(&format!(" – {}", klasse.beschreibung));
+    }
+    text.push_str(&format!(
+        " (MSAG/N{}, {} Nachricht(en)):",
+        if klasse.paket.is_empty() {
+            String::new()
+        } else {
+            format!(", {}", klasse.paket)
+        },
+        klasse.nachrichten.len()
+    ));
+    if klasse.nachrichten.is_empty() {
+        text.push_str("\n(keine) – die Klasse hat noch keine Nachricht.");
+        return text;
+    }
+    for nachricht in &klasse.nachrichten {
+        text.push_str(&format!(
+            "\n  {}  {}{}",
+            nachricht.nummer,
+            nachricht.text,
+            if nachricht.selbsterklaerend {
+                "  [selbsterklärend]"
+            } else {
+                ""
+            }
+        ));
+    }
+    text
+}
+
+/// `abap_messageclass_read`/`abap_messages_set`: die Klasse gibt es nicht.
+pub fn meldungsklasse_fehlt(name: &str) -> String {
+    format!(
+        "Die Nachrichtenklasse {name} gibt es in diesem System nicht (ADT meldet „nicht \
+         gefunden“). Mit abap_messageclass_create anlegen – nötig sind Name, Paket und \
+         Beschreibung."
+    )
+}
+
+/// `abap_messageclass_create`: die Adresse der neuen Nachrichtenklasse.
+pub fn meldungsklasse_angelegt(name: &str, paket: &str, url: &str) -> String {
+    format!(
+        "Nachrichtenklasse {name} (MSAG/N) in {paket} angelegt: {url}\nMit abap_messages_set \
+         Nachrichten anlegen oder ändern; ein Wechsel der Sitzung ist dafür nötig, das Werkzeug \
+         macht ihn selbst."
+    )
+}
+
+/// `abap_messages_set`: was gesetzt wurde und was `PUT` nicht kann.
+pub fn meldungen_gesetzt(
+    name: &str,
+    nachrichten: &[Nachricht],
+    freigegeben: bool,
+    auftrag: Option<&str>,
+) -> String {
+    let sperre = if freigegeben {
+        "Lock freigegeben"
+    } else {
+        "Lock bleibt"
+    };
+    let nummern: Vec<&str> = nachrichten
+        .iter()
+        .map(|nachricht| nachricht.nummer.as_str())
+        .collect();
+    let mut text = format!(
+        "{} Nachricht(en) von {name} gesetzt: {}. {sperre}.",
+        nachrichten.len(),
+        nummern.join(", ")
+    );
+    if let Some(auftrag) = auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    text.push_str(
+        "\nEin PUT ändert und ergänzt nur: fehlende Nachrichten bleiben im System stehen. \
+         Einzelne Nachrichten löscht dieses Werkzeug nicht (ADT lehnt das mit „invalid lock \
+         handle“ ab) – löschen geht nur in der SE91.",
+    );
+    text
 }
 
 #[cfg(test)]

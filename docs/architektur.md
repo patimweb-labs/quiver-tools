@@ -478,8 +478,10 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 | `adt::daten` | je Endpunkt ein reiner Leser: XML → Daten (auch Sperre und Aktivierung) | keiner |
 | `adt::fehler` | `AdtFehler`: Ausnahme, HTTP, 401, abgelaufene Sitzung – nie mit Geheimnis | keiner |
 | `schreiben` | Schutzregeln und Rümpfe der schreibenden Werkzeuge | keiner |
+| `ddic` | Domänen und Datenelemente als XML: Adressen, Medientypen, Grenzen vor dem `PUT` | keiner |
+| `meldungen` | Nachrichtenklassen: Nummer und Text prüfen, Anlage-Rumpf, Nachrichten ins XML setzen | keiner |
 | `format` | reine Funktionen: Daten → knapper Text, gekürzt über `mcp::kuerzen` | keiner |
-| `server` | die 28 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
+| `server` | die 34 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
 
 Datenfluss eines **lesenden** Aufrufs (zustandslos):
 
@@ -541,6 +543,12 @@ Regeln, die dort gelten:
   (ebenfalls Standard aus): der Lauf führt fremden Code mit den Rechten des Benutzers
   aus, auch wenn niemand Quelltext schreiben darf. Vorher fragt er
   `/sap/bc/adt/discovery`, ob das System `…/oo/classrun` überhaupt anbietet.
+- **Nachrichtenklassen in eigener Sitzung.** `abap_messages_set` holt sich je Aufruf
+  eine **frische** Sitzung (`Sitzungen::frische`, Schlüssel `<system>#meldungen` neben
+  der Schreibsitzung): in der Sitzung, in der die Klasse angelegt wurde, antwortet SAP
+  mit „currently editing“. Die vorige Sitzung wird entsorgt, ihre Locks gibt sie vorher
+  frei. Ein `PUT` ändert und ergänzt nur – fehlende Nachrichten bleiben stehen, ein
+  Löschen bietet das Werkzeug nicht an (ADT lehnt es ab).
 - **Löschen wird belegt.** `abap_delete` schickt `DELETE <objektUrl>?lockHandle=…` und
   liest danach `TADIR` (`DELFLAG = 'X'` oder kein Eintrag); ein `200` allein gilt nicht
   als Erfolg. Den Quelltext liest es vorher einmal und gibt ihn als `backup` mit.

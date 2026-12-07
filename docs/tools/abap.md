@@ -43,9 +43,9 @@ with the reason instead.
 
 ## Tools
 
-Twenty-one tools are read-only (`readOnlyHint`), including syntax check, unit tests
+Twenty-three tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other six writing tools carry
+read-only nor destructive; the other nine writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -70,6 +70,8 @@ read-only nor destructive; the other six writing tools carry
 | `abap_transports` | read | Transport requests, by target. Requests directly under the target **and** under a `tm:project` level are read | `user` (default: the signed-in user, `*` = all), `status` (`modifiable` default, `released`, `all`), `system` |
 | `abap_transport_details` | read | One request with state, owner, tasks and objects | `transportNumber`, `system` |
 | `abap_text_elements` | read | Text symbols, selection texts or headings | `category` (`symbols`/`selections`/`headings`), `name`, `type`, `objectUrl`, `system` |
+| `abap_ddic_get` | read | A domain (`DOMA/DD`) or a data element (`DTEL/DE`) as **XML** — the template for `abap_ddic_put`. Table types are not offered (media type unverified) | `name`, `objectType`, `max_chars` (default 20000), `system` |
+| `abap_messageclass_read` | read | A message class (`MSAG/N`) with description, package and messages: number, text, self-explanatory. A class that does not exist says so | `name`, `system` |
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
@@ -79,6 +81,9 @@ read-only nor destructive; the other six writing tools carry
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
+| `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
+| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
 ## Running a class
 
@@ -198,6 +203,62 @@ on `/sap/bc/adt/ddic/tables/<n>` — not on `/source/main` — and the source go
 are SAP's own and are passed through unchanged: a table with data may demand a
 conversion (SE14) when activated, which ADT cannot do, and a maintenance view on
 the table blocks removing or renaming fields (“VIEW … inconsistent”).
+
+## DDIC as XML
+
+A domain and a data element are not source objects: `abap_write` gets a `404` on
+their address. ADT speaks them as **XML**, and that is what
+`abap_ddic_get`/`abap_ddic_put` use:
+
+| Kind | Address | Media type (read and write) |
+| --- | --- | --- |
+| `DOMA/DD` | `/sap/bc/adt/ddic/domains/<n>` | `application/vnd.sap.adt.domains.v2+xml` |
+| `DTEL/DE` | `/sap/bc/adt/ddic/dataelements/<n>` | `application/vnd.sap.adt.dataelements.v2+xml` |
+
+The way in is always a real object: `abap_ddic_get` returns its XML, the XML is
+changed, `abap_ddic_put` writes it. The order is lock on the **object** URL →
+`PUT <url>?lockHandle=…&corrNr=…` with the media type above → unlock (also when
+the write fails) → activate with the object URL. The answer holds the activation
+messages; the write itself is not undone by them.
+
+Two limits are checked **before** the request, because SAP silently cuts what
+does not fit and nobody would see it:
+
+- a fixed value (`low`/`high`) at most **10** characters,
+- the field labels **10** (short), **20** (medium), **40** (long) and **55**
+  characters (heading).
+
+Table types (`TTYP/DA`) are **not** offered: their media type could not be
+determined safely (the specification only says “find it out with a GET of a
+standard object — untested”). A guessed media type writes past the object instead
+of changing it, so the tool refuses the kind with that reason instead of guessing.
+
+## Message classes
+
+`abap_messageclass_read`, `abap_messageclass_create` and `abap_messages_set` work on
+`/sap/bc/adt/messageclass/<n>` with
+`application/vnd.sap.adt.mc.messageclass+xml`; every message is an element
+`<mc:messages mc:msgno="001" mc:msgtext="…" mc:selfexplainatory="true"
+mc:documented="false" adtcore:name=""/>` — SAP spells the attribute
+`selfexplainatory`, and so does the XML the tool writes.
+
+Two rules come from the order SAP expects:
+
+- **A fresh session for `abap_messages_set`.** In the session that created the class,
+  SAP answers “currently editing”. The tool therefore keeps the message class in a
+  session of its own, next to the write session of the system, and replaces it on
+  every call. The old one is dropped; its locks are released first. With a
+  `lockHandle` from `abap_lock` it works in the write session instead — that is where
+  the lock lives — and leaves the lock in place until `abap_unlock`.
+- **`PUT` never deletes.** It changes the messages it is given and adds the missing
+  ones; a message left out stays in the system. Deleting a single message
+  (`DELETE …/messages/<nr>`) is rejected by ADT (“invalid lock handle”), so the tool
+  offers no deleting at all — that is done in SE91, and the answer says so.
+
+Checked before any request: the number is three digits with leading zeros (`1` and
+`01` become `001`), and the text has at most **73** characters. Texts are
+XML-escaped (`&1` becomes `&amp;1`), otherwise SAP answers “System expected end of
+element”.
 
 ## Runtime errors and HTML pages
 

@@ -8,6 +8,17 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.9.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.8.0...v0.9.0) (2026-12-07)
+
+
+### Neu
+
+* **abap:** DDIC als XML und Nachrichtenklassen ([44cc930](https://github.com/patimweb-labs/quiver-tools/commit/44cc930480a6efc600adcc07846742f3a7a75a0e))
+* **abap:** Domänen und Datenelemente als XML lesen und schreiben ([8913ee5](https://github.com/patimweb-labs/quiver-tools/commit/8913ee5831617cb4d510cc42eed9e83da6f0c537))
+* **abap:** Nachrichtenklassen lesen, anlegen und Nachrichten setzen ([ef80ba7](https://github.com/patimweb-labs/quiver-tools/commit/ef80ba7fb25be290203596f9cc4dc69d4dce1689))
+* **devops:** Pull Request abschließen ([1306802](https://github.com/patimweb-labs/quiver-tools/commit/130680245635755637c0f2ec51f600d6253bd1e5))
+* **devops:** Pull Request abschließen ([0b28a44](https://github.com/patimweb-labs/quiver-tools/commit/0b28a448d1c733767d9216313b53c4ebbc19d5a4))
+
 ## [0.8.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.7.1...v0.8.0) (2026-12-07)
 
 

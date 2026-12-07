@@ -370,15 +370,18 @@ impl AbapServer {
                 "abap_write",
                 "Write source",
                 "Writes (saves) the complete source of an object: a class include (`include` = \
-                 `main`, `testclasses`, `definitions`, `implementations`, `macros`), a program or \
-                 any other source object. Without `lockHandle` the class or object is locked, \
+                 `main`, `testclasses`, `definitions`, `implementations`, `macros`), a program, a \
+                 table source (`TABL/DT`, written to `/ddic/tables/<n>/source/main`) and others. \
+                 Without `lockHandle` the class or object is locked, \
                  written and unlocked again; with `lockHandle` the lock stays, so several includes \
                  of one class go under one lock and are activated once. Line endings are normalised \
                  to `\r\n`. A source shorter than half of the stored one is refused unless \
                  `allow_shrink` is set (a shortened abap_read answer must not overwrite the code). \
-                 An empty source empties an include – ADT cannot delete one. At most 2 MB, customer \
-                 namespace only, only with `write` switched on. Activate afterwards with \
-                 abap_activate.",
+                 An empty source empties an include – ADT cannot delete one. Tables with data may \
+                 need a conversion (SE14) when activated, which ADT cannot do, and a maintenance \
+                 view on the table blocks removing or renaming fields with „VIEW … inconsistent“; \
+                 both messages come through unchanged. At most 2 MB, customer namespace only, only \
+                 with `write` switched on. Activate afterwards with abap_activate.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
@@ -391,14 +394,17 @@ impl AbapServer {
                 "Create object",
                 "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, TABL/DT, DTEL/DE, \
                  DOMA/DD or DDLS/DF. The package is `$TMP` or a customer package; the name has to \
-                 be in the customer namespace. Returns the address of the new object.",
+                 be in the customer namespace. `language` is the original language (default `EN`) \
+                 and goes into `adtcore:language` and `adtcore:masterLanguage`. Returns the address \
+                 of the new object.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",
                 "Write text elements",
                 "Writes the text elements of an object: `symbols` (three-character keys, optionally \
-                 `maxLength`), `selections` or `headings`. Without `lockHandle` the object is \
-                 locked, written and unlocked.",
+                 `maxLength`), `selections` or `headings`. Writes **only the original language** of \
+                 the object – ADT cannot write translations; they need a helper class run. Without \
+                 `lockHandle` the object is locked, written and unlocked.",
             ),
         ]
     }
@@ -1531,7 +1537,7 @@ impl AbapServer {
             ));
         }
         let beschreibung = pflicht(&p.description, "description")?;
-        let sprache = system.sprache.clone();
+        let sprache = sprache(p.language.as_deref())?;
 
         let rumpf =
             schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer);
@@ -2140,6 +2146,23 @@ fn namen_ohne_anfrage(name: Option<&str>, object_url: Option<&str>) -> Vec<Strin
         }
     }
     namen
+}
+
+/// Die Originalsprache für ein neues Objekt: zwei Buchstaben, sonst `EN`.
+fn sprache(wert: Option<&str>) -> Result<String, McpError> {
+    let wert = wert.map(str::trim).unwrap_or_default();
+    if wert.is_empty() {
+        return Ok("EN".to_string());
+    }
+    if wert.chars().count() != 2 || !wert.chars().all(|zeichen| zeichen.is_ascii_alphabetic()) {
+        return Err(McpError::invalid_params(
+            format!(
+                "`language` muss ein zweistelliger Schlüssel sein (z. B. DE, EN), nicht „{wert}“."
+            ),
+            None,
+        ));
+    }
+    Ok(wert.to_uppercase())
 }
 
 /// Die Meldung zu einem Handle, der nicht aus dieser Sitzung stammt.
@@ -2756,6 +2779,10 @@ pub struct AnlegenParam {
     pub parent_name: String,
     /// Beschreibung des Objekts.
     pub description: String,
+    /// Originalsprache des Objekts als zweistelliger Schlüssel (`DE`, `EN`).
+    /// Standard `EN`.
+    #[serde(default)]
+    pub language: Option<String>,
     /// Transportauftrag.
     #[serde(default)]
     pub transport: Option<String>,

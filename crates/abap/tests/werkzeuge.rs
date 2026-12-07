@@ -2132,3 +2132,152 @@ async fn ein_gekuerzter_quelltext_wird_ohne_allow_shrink_abgelehnt() {
     assert!(text.contains("Quelltext geschrieben"), "{text}");
     assert_eq!(attrappe.aufzeichnung.anzahl_mit("zcl_demo", "PUT"), 2);
 }
+
+#[tokio::test]
+async fn eine_tabellenquelle_wird_am_objekt_gesperrt() {
+    // Punkt 7: die Sperre liegt auf `/ddic/tables/<n>`, geschrieben wird
+    // `/source/main`, aktiviert über die Objekt-URL.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let neu = "@EndUserText.label : 'Demo-Tabelle'\ndefine table ztable {\n  key client : abap.clnt not null;\n  key id     : abap.int4 not null;\n  key jahr   : abap.int4 not null;\n}";
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "objectUrl": "/sap/bc/adt/ddic/tables/ztable", "source": neu }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben: ZTABLE"), "{text}");
+    assert!(text.contains("Lock freigegeben"), "{text}");
+    // Die Tabelle liegt in einem Kundenpaket: der Auftrag aus der Sperre geht mit.
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/tables/ztable", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre auf der Tabelle");
+    assert_eq!(sperre.pfad, "/sap/bc/adt/ddic/tables/ztable");
+    assert!(!sperre.pfad.ends_with("/source/main"), "{}", sperre.pfad);
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/tables/ztable", "PUT")
+        .pop()
+        .expect("kein PUT auf die Tabelle");
+    assert_eq!(put.pfad, "/sap/bc/adt/ddic/tables/ztable/source/main");
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert_eq!(put.feld("corrNr"), Some("DEVK900123"));
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn anlegen_nimmt_die_originalsprache() {
+    // Punkt 13: `language` geht in `adtcore:language` und `masterLanguage`.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "CLAS/OC",
+            "name": "ZCL_NEU",
+            "parentName": "$TMP",
+            "description": "Neue Klasse",
+            "language": "de"
+        }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("oo/classes", "POST")
+        .pop()
+        .expect("kein POST");
+    assert!(
+        angelegt.rumpf.contains("adtcore:language=\"DE\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:masterLanguage=\"DE\""),
+        "{}",
+        angelegt.rumpf
+    );
+
+    // Ohne Angabe gilt EN – nicht die Anmeldesprache des Systems.
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "PROG/P",
+            "name": "ZREPORT",
+            "parentName": "$TMP",
+            "description": "Report"
+        }),
+    )
+    .await;
+    let programm = attrappe
+        .aufzeichnung
+        .zu_mit("programs/programs", "POST")
+        .pop()
+        .expect("kein POST");
+    assert!(
+        programm.rumpf.contains("adtcore:language=\"EN\""),
+        "{}",
+        programm.rumpf
+    );
+
+    // Eine unsinnige Sprache wird ohne Anfrage abgelehnt.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "CLAS/OC",
+            "name": "ZCL_ZWEI",
+            "parentName": "$TMP",
+            "description": "x",
+            "language": "deutsch"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("zweistellig"), "{}", fehler.message);
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("oo/classes", "POST"), 1);
+}
+
+#[tokio::test]
+async fn die_beschreibungen_nennen_die_grenzen() {
+    let server = server("http://127.0.0.1:1");
+    let werkzeuge = server.werkzeuge();
+    let beschreibung = |name: &str| {
+        werkzeuge
+            .iter()
+            .find(|werkzeug| werkzeug.name.as_ref() == name)
+            .and_then(|werkzeug| werkzeug.description.as_deref())
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    // B6: Textelemente nur in der Originalsprache.
+    let texte = beschreibung("abap_set_text_elements");
+    assert!(texte.contains("original language"), "{texte}");
+    assert!(texte.contains("translation"), "{texte}");
+
+    // Punkt 7: die Grenzen der Tabellenquelle.
+    let schreiben = beschreibung("abap_write");
+    assert!(schreiben.contains("SE14"), "{schreiben}");
+    assert!(schreiben.contains("maintenance view"), "{schreiben}");
+    assert!(schreiben.contains("allow_shrink"), "{schreiben}");
+    assert!(schreiben.contains("include"), "{schreiben}");
+
+    // B2/B3: Lesen als Klartext, Kürzung vorn.
+    let lesen = beschreibung("abap_read");
+    assert!(lesen.contains("testclasses"), "{lesen}");
+    assert!(lesen.contains("start"), "{lesen}");
+
+    let anlegen = beschreibung("abap_create_object");
+    assert!(anlegen.contains("masterLanguage"), "{anlegen}");
+    assert!(anlegen.contains("language"), "{anlegen}");
+}

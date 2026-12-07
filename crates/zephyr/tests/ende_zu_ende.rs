@@ -463,8 +463,11 @@ fn testen_prueft_das_token_an_der_attrappe() {
             String::from_utf8_lossy(&ausgabe.stderr)
         );
         let stdout = String::from_utf8_lossy(&ausgabe.stdout);
-        assert!(stdout.contains("1 Zugang/Zugänge erreichbar"), "{stdout}");
-        assert!(stdout.contains("Token gilt"), "{stdout}");
+        // Die erste Zeile ist die Zusammenfassung: Zugang, Token, Dauer.
+        let erste = stdout.lines().next().unwrap_or_default();
+        assert!(erste.starts_with("OK · kunde · Token gilt, "), "{stdout}");
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert_eq!(stdout.lines().count(), 1, "{stdout}");
         assert!(!stdout.contains(attrappe::TOKEN_A), "{stdout}");
     });
 }

@@ -9,7 +9,7 @@
 //! `mehrfach` und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
-use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::client::{Anfrage, Client, BENUTZER};
 use crate::daten;
@@ -123,29 +123,26 @@ impl Werkzeug for Confluence {
     }
 
     /// `quiver-confluence testen`: jede eingetragene Site wirklich anmelden.
+    /// `quiver-confluence testen`: jede Site wirklich anmelden.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · firma · anna · 230 ms`: Site, angemeldetes Konto und Dauer.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         let sammlung = Sammlung::aus_umgebung()?;
         if sammlung.ist_leer() {
             anyhow::bail!("{} ({UMGEBUNG} ist leer.)", hinweis_zugang(TITEL));
         }
 
-        let mut erreichbar = Vec::new();
+        let mut bericht = Bericht::neu();
         for site in sammlung.alle() {
             let client = Client::neu(site)?;
             let antwort = client.json(&Anfrage::holen(BENUTZER)).await?;
             let anzeige = daten::text(&antwort, "displayName")
                 .or_else(|| daten::text(&antwort, "publicName"))
                 .unwrap_or_else(|| "unbekannt".to_string());
-            erreichbar.push(format!(
-                "{} – angemeldet als {} ({})",
-                site.name, anzeige, site.url
-            ));
+            bericht.ok(site.name.clone(), anzeige);
         }
-        Ok(format!(
-            "{} Site(s) erreichbar:\n- {}",
-            erreichbar.len(),
-            erreichbar.join("\n- ")
-        ))
+        Ok(bericht.text())
     }
 }
 

@@ -9,7 +9,7 @@
 //! unter `mehrfach` und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
-use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::client::{verbindungsdaten, Client};
 use crate::daten;
@@ -115,13 +115,18 @@ impl Werkzeug for Devops {
     }
 
     /// `quiver-devops testen`: jede eingetragene Organisation wirklich anmelden.
+    /// `quiver-devops testen`: jede Organisation wirklich anmelden.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · beispiel · anna · 230 ms`: Organisation, angemeldetes Konto und
+    /// Dauer. Bei mehreren Organisationen nennt sie deren Anzahl.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         let sammlung = Sammlung::aus_umgebung()?;
         if sammlung.ist_leer() {
             anyhow::bail!("{} ({UMGEBUNG} ist leer.)", hinweis_zugang(TITEL));
         }
 
-        let mut erreichbar = Vec::new();
+        let mut bericht = Bericht::neu();
         for organisation in sammlung.alle() {
             let client = Client::neu(organisation)?;
             // `connectionData` ist ein Vorschau-Endpunkt; der Aufruf kommt aus
@@ -130,16 +135,9 @@ impl Werkzeug for Devops {
             let anzeige = daten::text(&antwort, "authenticatedUser.displayName")
                 .or_else(|| daten::text(&antwort, "authenticatedUser.providerDisplayName"))
                 .unwrap_or_else(|| "unbekannt".to_string());
-            erreichbar.push(format!(
-                "{} – angemeldet als {} ({})",
-                organisation.name, anzeige, organisation.url
-            ));
+            bericht.ok(organisation.name.clone(), anzeige);
         }
-        Ok(format!(
-            "{} Organisation(en) erreichbar:\n- {}",
-            erreichbar.len(),
-            erreichbar.join("\n- ")
-        ))
+        Ok(bericht.text())
     }
 }
 

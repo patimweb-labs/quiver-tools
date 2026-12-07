@@ -475,8 +475,14 @@ fn testen_meldet_sich_an_der_attrappe_an() {
             String::from_utf8_lossy(&ausgabe.stderr)
         );
         let stdout = String::from_utf8_lossy(&ausgabe.stdout);
-        assert!(stdout.contains("1 Organisation(en) erreichbar"), "{stdout}");
-        assert!(stdout.contains(attrappe::BENUTZER), "{stdout}");
+        // Die erste Zeile ist die Zusammenfassung: Organisation, Konto, Dauer.
+        let erste = stdout.lines().next().unwrap_or_default();
+        assert!(
+            erste.starts_with(&format!("OK · beispiel · {} · ", attrappe::BENUTZER)),
+            "{stdout}"
+        );
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert_eq!(stdout.lines().count(), 1, "{stdout}");
         assert!(!stdout.contains(attrappe::PAT_A), "{stdout}");
 
         // `connectionData` ist Vorschau: mit `7.1` antwortet der Dienst mit

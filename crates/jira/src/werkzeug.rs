@@ -9,7 +9,7 @@
 //! nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
-use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::client::{Anfrage, Client};
 use crate::daten;
@@ -128,27 +128,24 @@ impl Werkzeug for Jira {
     }
 
     /// `quiver-jira testen`: jede eingetragene Site wirklich anmelden.
+    /// `quiver-jira testen`: jede Site wirklich anmelden.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · firma · anna · 230 ms`: Site, angemeldetes Konto und Dauer.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         let sammlung = Sammlung::aus_umgebung()?;
         if sammlung.ist_leer() {
             anyhow::bail!("{} ({UMGEBUNG} ist leer.)", hinweis_zugang(TITEL));
         }
 
-        let mut erreichbar = Vec::new();
+        let mut bericht = Bericht::neu();
         for site in sammlung.alle() {
             let client = Client::neu(site)?;
             let mich = client.json(&Anfrage::holen("myself")).await?;
             let anzeige = daten::text_oder(&mich, "displayName", "unbekannt");
-            erreichbar.push(format!(
-                "{} – angemeldet als {} ({})",
-                site.name, anzeige, site.url
-            ));
+            bericht.ok(site.name.clone(), anzeige);
         }
-        Ok(format!(
-            "{} Site(s) erreichbar:\n- {}",
-            erreichbar.len(),
-            erreichbar.join("\n- ")
-        ))
+        Ok(bericht.text())
     }
 }
 

@@ -375,7 +375,7 @@ impl AbapServer {
                  Without `lockHandle` the class or object is locked, \
                  written and unlocked again; with `lockHandle` the lock stays, so several includes \
                  of one class go under one lock and are activated once. Line endings are normalised \
-                 to `\r\n`. A source shorter than half of the stored one is refused unless \
+                 to `\\r\\n`. A source shorter than half of the stored one is refused unless \
                  `allow_shrink` is set (a shortened abap_read answer must not overwrite the code). \
                  An empty source empties an include – ADT cannot delete one. Tables with data may \
                  need a conversion (SE14) when activated, which ADT cannot do, and a maintenance \
@@ -1374,12 +1374,12 @@ impl AbapServer {
         // die Adresse aus abap_object_structure kopiert, in die Hauptquelle.
         let mut art = teile::Art::aus_text(p.include.as_deref())
             .map_err(|text| McpError::invalid_params(text, None))?;
-        if p.include
+        let include_genannt = p
+            .include
             .as_deref()
             .map(str::trim)
-            .filter(|wert| !wert.is_empty())
-            .is_none()
-        {
+            .is_some_and(|wert| !wert.is_empty());
+        if !include_genannt {
             if let Some(aus_url) = p.object_url.as_deref().and_then(teile::aus_url) {
                 art = aus_url;
             }
@@ -1467,7 +1467,8 @@ impl AbapServer {
             zeichen: teile::zeilenenden(&p.source).chars().count(),
             freigegeben,
             angelegt: geschrieben.angelegt,
-            leer: p.source.trim().is_empty(),
+            // Ein leerer Quelltext heißt bei einem Include „bleibt leer stehen“.
+            leer: !art.ist_haupt() && p.source.trim().is_empty(),
             auftrag: geschrieben.auftrag.as_deref(),
         })))
     }

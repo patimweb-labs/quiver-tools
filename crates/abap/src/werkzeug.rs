@@ -9,10 +9,9 @@
 //! und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
-use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::adt::client::{Anfrage, Client};
-use crate::adt::daten;
 use crate::systeme::{
     Sammlung, AUSFUEHREN, BENUTZER, CA_ZERTIFIKAT, MANDANT, PASSWORT, SCHREIBEN, SPRACHE,
     UNVERSCHLUESSELT, URL, ZERTIFIKAT_PRUEFEN,
@@ -161,32 +160,29 @@ impl Werkzeug for Abap {
     }
 
     /// `quiver-abap testen`: jedes eingetragene System wirklich anmelden.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · A4H Mandant 100 · DEVELOPER · 230 ms`: Systemname mit Mandant,
+    /// SAP-Benutzer und Dauer. Bei mehreren Systemen nennt sie deren Anzahl.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         let sammlung = Sammlung::aus_umgebung()?;
         if sammlung.ist_leer() {
             anyhow::bail!("{} ({UMGEBUNG} ist leer.)", hinweis_zugang(TITEL));
         }
 
-        let mut erreichbar = Vec::new();
+        let mut bericht = Bericht::neu();
         for system in sammlung.alle() {
             let client = Client::neu(system)?;
             // Der Aufruf holt Token und Cookies und meldet sich dabei an.
-            let antwort = client
+            client
                 .anfrage(&Anfrage::holen("/sap/bc/adt/core/discovery"))
                 .await?;
-            let bereiche = daten::discovery_titel(&antwort.text).unwrap_or_default();
-            erreichbar.push(format!(
-                "{} – angemeldet als {} ({} ADT-Bereich(e))",
-                system.name,
-                system.anmeldung(),
-                bereiche.len()
-            ));
+            bericht.ok(
+                format!("{} Mandant {}", system.name, system.mandant),
+                system.benutzer.clone(),
+            );
         }
-        Ok(format!(
-            "{} System(e) erreichbar:\n- {}",
-            erreichbar.len(),
-            erreichbar.join("\n- ")
-        ))
+        Ok(bericht.text())
     }
 }
 

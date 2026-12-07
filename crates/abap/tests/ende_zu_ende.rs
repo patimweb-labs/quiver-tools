@@ -620,10 +620,78 @@ fn testen_meldet_sich_an_der_attrappe_an() {
             String::from_utf8_lossy(&ausgabe.stderr)
         );
         let stdout = String::from_utf8_lossy(&ausgabe.stdout);
-        assert!(stdout.contains("1 System(e) erreichbar"), "{stdout}");
-        assert!(stdout.contains("angemeldet als"), "{stdout}");
+        // Die erste Zeile ist die Zusammenfassung für das quiver-Fenster:
+        // System mit Mandant, SAP-Benutzer, Dauer – und sonst nichts.
+        let erste = stdout.lines().next().unwrap_or_default();
+        assert!(
+            erste.starts_with("OK · dev-100 Mandant 100 · DEVELOPER · "),
+            "{stdout}"
+        );
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert_eq!(stdout.lines().count(), 1, "{stdout}");
         assert!(!stdout.contains(attrappe::PASSWORT), "{stdout}");
     });
+}
+
+#[test]
+fn testen_mit_falschem_passwort_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = attrappe::Attrappe::starte().await;
+        let mut zugaenge = zugaenge(&server.adresse);
+        zugaenge[0]["werte"]["password"] = json!("falsch-4711");
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge.to_string())
+            .output()
+            .expect("quiver-abap testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        // 401: Ursache und Abhilfe in einer Zeile, kein Passwort.
+        assert!(erste.contains("abgelehnt"), "{stderr}");
+        assert!(erste.contains("Passwort"), "{stderr}");
+        assert!(erste.contains("quiver-Fenster"), "{stderr}");
+        assert!(!stderr.contains("falsch-4711"), "{stderr}");
+        assert!(String::from_utf8_lossy(&ausgabe.stdout).is_empty());
+    });
+}
+
+#[test]
+fn testen_bei_nicht_erreichbarem_system_nennt_die_ursache() {
+    // Ein Port auf dem Loopback, auf dem nichts lauscht: das System ist nicht
+    // erreichbar, ohne dass ein echter Dienst im Spiel wäre.
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let frei = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = format!("http://{}", frei.local_addr().unwrap());
+        drop(frei);
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge(&adresse).to_string())
+            .output()
+            .expect("quiver-abap testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(erste.contains("Verbindung"), "{stderr}");
+        assert!(
+            erste.contains("Port") || erste.contains("Adresse"),
+            "{stderr}"
+        );
+    });
+}
+
+/// Der Eintrag trägt den Vertrag mit dem Client: `connectionTest`.
+#[test]
+fn der_eintrag_traegt_connection_test() {
+    let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
+        .arg("eintrag")
+        .output()
+        .unwrap();
+    assert!(ausgabe.status.success());
+    let eintrag: Value = serde_json::from_slice(&ausgabe.stdout).unwrap();
+    assert_eq!(eintrag["connectionTest"], json!(["testen"]), "{eintrag}");
 }
 
 #[test]

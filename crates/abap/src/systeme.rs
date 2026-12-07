@@ -6,10 +6,9 @@
 //! quiver übergibt **alle** Systeme als JSON in `QUIVER_ACCESS`
 //! (`quiver_domain::Mehrfach`): Name plus Werte der Felder `benutzer`, `url`,
 //! `mandant`, `sprache`, `passwort`, `zertifikat_pruefen`, `schreiben`,
-//! `execute`. Dieses Modul macht
-//! daraus geprüfte [`System`]e und wählt das richtige aus. Das Passwort bleibt
-//! im Speicher und erscheint in keiner Antwort – `Debug` zeigt nur, *ob* eines
-//! gesetzt ist.
+//! `execute`. Dieses Modul macht daraus geprüfte [`System`]e und wählt das
+//! richtige aus. Das Passwort bleibt im Speicher und erscheint in keiner
+//! Antwort – `Debug` zeigt nur, *ob* eines gesetzt ist.
 
 use std::collections::BTreeMap;
 

@@ -1207,6 +1207,14 @@ async fn ohne_schreiben_antworten_alle_schreibenden_werkzeuge_ohne_anfrage() {
             }),
         ),
         ("abap_delete", json!({ "name": "ZCL_DEMO" })),
+        (
+            "abap_ddic_put",
+            json!({
+                "name": "ZDOM",
+                "objectType": "DOMA/DD",
+                "xml": DOMAENE_XML
+            }),
+        ),
     ];
     for (name, argumente) in faelle {
         let text = antwort(&server, name, argumente).await;
@@ -1269,6 +1277,24 @@ async fn fremder_namensraum_wird_ohne_anfrage_abgelehnt() {
     .unwrap_err();
     assert!(
         fehler.message.contains("nicht erlaubt"),
+        "{}",
+        fehler.message
+    );
+
+    // DDIC: eine SAP-Domäne bleibt unberührt.
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_put",
+        json!({
+            "name": "BU_PARTNER",
+            "objectType": "DOMA/DD",
+            "xml": DOMAENE_XML
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum"),
         "{}",
         fehler.message
     );
@@ -2684,4 +2710,359 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(loeschen.contains("ENHO"), "{loeschen}");
     assert!(loeschen.contains("backup"), "{loeschen}");
     assert!(loeschen.contains("final"), "{loeschen}");
+
+    // Punkt 6: die Grenzen von Domäne und Datenelement.
+    let ddic_put = beschreibung("abap_ddic_put");
+    assert!(ddic_put.contains("DOMA/DD"), "{ddic_put}");
+    assert!(ddic_put.contains("DTEL/DE"), "{ddic_put}");
+    assert!(ddic_put.contains("10 characters"), "{ddic_put}");
+    assert!(ddic_put.contains("55"), "{ddic_put}");
+    assert!(ddic_put.contains("customer namespace"), "{ddic_put}");
+    assert!(ddic_put.contains("lockHandle"), "{ddic_put}");
+    let ddic_get = beschreibung("abap_ddic_get");
+    assert!(ddic_get.contains("TTYP/DA"), "{ddic_get}");
+    assert!(ddic_get.contains("media type"), "{ddic_get}");
+    assert!(ddic_get.contains("max_chars"), "{ddic_get}");
+}
+
+// ---------------------------------------------- DDIC als XML (Paket A3, Punkt 6)
+
+/// Eine Domäne als XML, wie `abap_ddic_get` sie liefert (v2+xml).
+const DOMAENE_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<doma:domain xmlns:doma="http://www.sap.com/dictionary/domain"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDOM" adtcore:type="DOMA/DD" adtcore:description="Demo-Domäne"
+  adtcore:language="DE" adtcore:masterLanguage="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+  <doma:content>
+    <doma:typeInformation>
+      <doma:datatype>CHAR</doma:datatype>
+      <doma:length>000002</doma:length>
+      <doma:decimals>000000</doma:decimals>
+    </doma:typeInformation>
+    <doma:valueInformation>
+      <doma:fixValues>
+        <doma:fixValue>
+          <doma:position>0001</doma:position>
+          <doma:low>AA</doma:low>
+          <doma:high>AA</doma:high>
+          <doma:text>Erster Wert</doma:text>
+        </doma:fixValue>
+        <doma:fixValue>
+          <doma:position>0002</doma:position>
+          <doma:low>BB</doma:low>
+          <doma:high>BB</doma:high>
+          <doma:text>Zweiter Wert</doma:text>
+        </doma:fixValue>
+      </doma:fixValues>
+    </doma:valueInformation>
+  </doma:content>
+</doma:domain>"#;
+
+/// Ein Datenelement als XML, wie `abap_ddic_get` es liefert.
+const DATENELEMENT_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<blue:wbobj xmlns:blue="http://www.sap.com/wbobj/dictionary/dtel"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  xmlns:dtel="http://www.sap.com/adt/dictionary/dataelements"
+  adtcore:name="ZDE" adtcore:type="DTEL/DE" adtcore:description="Demo-Datenelement"
+  adtcore:language="DE" adtcore:masterLanguage="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+  <dtel:dataElement>
+    <dtel:typeKind>domain</dtel:typeKind>
+    <dtel:typeName>ZDOM</dtel:typeName>
+    <dtel:predefinedAbapType/>
+    <dtel:shortFieldLabel>Art</dtel:shortFieldLabel>
+    <dtel:mediumFieldLabel>Flugart</dtel:mediumFieldLabel>
+    <dtel:longFieldLabel>Art des Fluges</dtel:longFieldLabel>
+    <dtel:headingFieldLabel>Art</dtel:headingFieldLabel>
+  </dtel:dataElement>
+</blue:wbobj>"#;
+
+#[tokio::test]
+async fn ddic_get_liest_das_xml_mit_dem_medientyp_der_art() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_ddic_get",
+        json!({ "name": "ZDOM", "objectType": "DOMA/DD" }),
+    )
+    .await;
+    assert!(ausgabe.contains("ZDOM (DOMA/DD"), "{ausgabe}");
+    assert!(
+        ausgabe.contains("/sap/bc/adt/ddic/domains/zdom"),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("<doma:domain"), "{ausgabe}");
+    assert!(ausgabe.contains("<doma:low>AA</doma:low>"), "{ausgabe}");
+
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/ddic/domains/zdom")
+        .expect("kein GET auf die Domäne");
+    assert_eq!(gelesen.methode, "GET");
+    // Der Medientyp der Art, sonst antwortet ADT mit 406.
+    assert_eq!(
+        gelesen.accept.as_deref(),
+        Some("application/vnd.sap.adt.domains.v2+xml")
+    );
+
+    // Ein Datenelement hat seinen eigenen Medientyp.
+    let ausgabe = antwort(
+        &server,
+        "abap_ddic_get",
+        json!({ "name": "zde", "objectType": "dtel/de" }),
+    )
+    .await;
+    assert!(ausgabe.contains("ZDE (DTEL/DE"), "{ausgabe}");
+    assert!(
+        ausgabe.contains("<dtel:shortFieldLabel>Art</dtel:shortFieldLabel>"),
+        "{ausgabe}"
+    );
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/ddic/dataelements/zde")
+        .expect("kein GET auf das Datenelement");
+    assert_eq!(
+        gelesen.accept.as_deref(),
+        Some("application/vnd.sap.adt.dataelements.v2+xml")
+    );
+}
+
+#[tokio::test]
+async fn ddic_get_kuerzt_mit_hinweis_vorn_und_meldet_unbekanntes() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_ddic_get",
+        json!({ "name": "ZDOM", "objectType": "DOMA/DD", "max_chars": 80 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    // Der Hinweis steht vor dem XML.
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("<doma:domain").unwrap(),
+        "{ausgabe}"
+    );
+    // Eine Vorlage, die nicht vollständig ist, ist keine Vorlage.
+    assert!(ausgabe.contains("keine** gültige Vorlage"), "{ausgabe}");
+
+    // Ein Objekt, das es nicht gibt.
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_get",
+        json!({ "name": "ZGIBTSNICHT", "objectType": "DOMA/DD" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("HTTP 404"), "{}", fehler.message);
+}
+
+#[tokio::test]
+async fn ddic_lehnt_tabellentypen_und_fremde_arten_ohne_anfrage_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // TTYP/DA ist offen: der Medientyp ist ungeprüft, also wird nicht geraten.
+    for werkzeug in ["abap_ddic_get", "abap_ddic_put"] {
+        let fehler = aufruf(
+            &server,
+            werkzeug,
+            json!({ "name": "ZTTYP", "objectType": "TTYP/DA", "xml": DOMAENE_XML }),
+        )
+        .await
+        .unwrap_err();
+        assert!(fehler.message.contains("offen"), "{}", fehler.message);
+        assert!(fehler.message.contains("Medientyp"), "{}", fehler.message);
+        assert!(fehler.message.contains("DOMA/DD"), "{}", fehler.message);
+    }
+
+    // Eine Art, die es gar nicht gibt.
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_get",
+        json!({ "name": "ZMARATYP", "objectType": "TABL/DT" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("liest und schreibt"),
+        "{}",
+        fehler.message
+    );
+
+    // Nichts davon ging an SAP.
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+#[tokio::test]
+async fn ddic_put_sperrt_schreibt_entsperrt_und_aktiviert() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    let url = "/sap/bc/adt/ddic/domains/zdom";
+
+    let ausgabe = antwort(
+        &server,
+        "abap_ddic_put",
+        json!({
+            "name": "ZDOM",
+            "objectType": "DOMA/DD",
+            "xml": DOMAENE_XML,
+            "transport": "DEVK900123",
+        }),
+    )
+    .await;
+    assert!(ausgabe.contains("ZDOM (DOMA/DD) geschrieben"), "{ausgabe}");
+    assert!(ausgabe.contains(url), "{ausgabe}");
+    assert!(ausgabe.contains("Lock freigegeben"), "{ausgabe}");
+    assert!(ausgabe.contains("Transport: DEVK900123"), "{ausgabe}");
+    assert!(ausgabe.contains("ZDOM ist aktiviert."), "{ausgabe}");
+
+    // Sperre am Objekt, nicht an einer Quelle.
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit(url, "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre auf das Objekt");
+    assert_eq!(sperre.feld("accessMode"), Some("MODIFY"));
+
+    // Geschrieben mit dem Medientyp der Art, dem Handle dieser Sitzung und dem
+    // Auftrag – und zwar genau das übergebene XML.
+    let geschrieben = attrappe.aufzeichnung.zu_mit(url, "PUT");
+    assert_eq!(geschrieben.len(), 1);
+    let put = &geschrieben[0];
+    assert_eq!(
+        put.content_type.as_deref(),
+        Some("application/vnd.sap.adt.domains.v2+xml")
+    );
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert_eq!(put.feld("corrNr"), Some("DEVK900123"));
+    assert_eq!(put.rumpf, DOMAENE_XML);
+    assert!(put.ist_stateful(), "der PUT lief nicht in der Sitzung");
+
+    // Was angekommen ist, liest der nächste GET zurück.
+    assert_eq!(attrappe.ddic_xml(url).as_deref(), Some(DOMAENE_XML));
+
+    // Entsperrt und aktiviert.
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/activation", "POST"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn ddic_put_lehnt_festwerte_und_bezeichner_ueber_der_grenze_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Festwert: höchstens 10 Zeichen.
+    let zu_lang = DOMAENE_XML.replace(
+        "<doma:low>AA</doma:low>",
+        "<doma:low>ABCDEFGHIJK</doma:low>",
+    );
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_put",
+        json!({ "name": "ZDOM", "objectType": "DOMA/DD", "xml": zu_lang }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Festwert"), "{}", fehler.message);
+    assert!(fehler.message.contains("11 Zeichen"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("nichts geschrieben"),
+        "{}",
+        fehler.message
+    );
+
+    // Bezeichner: kurz 10, mittel 20, lang 40, Überschrift 55.
+    let zu_lang = DATENELEMENT_XML.replace(
+        "<dtel:mediumFieldLabel>Flugart</dtel:mediumFieldLabel>",
+        &format!(
+            "<dtel:mediumFieldLabel>{}</dtel:mediumFieldLabel>",
+            "m".repeat(21)
+        ),
+    );
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_put",
+        json!({ "name": "ZDE", "objectType": "DTEL/DE", "xml": zu_lang }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("mittel"), "{}", fehler.message);
+    assert!(fehler.message.contains("20"), "{}", fehler.message);
+
+    // Ein leeres XML ist auch ein Fehler, kein Schreibauftrag.
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_put",
+        json!({ "name": "ZDOM", "objectType": "DOMA/DD", "xml": "  " }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("kein `xml`"), "{}", fehler.message);
+
+    // Nichts davon ging an SAP.
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+#[tokio::test]
+async fn ddic_put_gibt_die_sperre_auch_bei_einem_gescheiterten_schreiben_frei() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    attrappe.put_scheitert();
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_put",
+        json!({ "name": "ZDOM", "objectType": "DOMA/DD", "xml": DOMAENE_XML }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("500"), "{}", fehler.message);
+
+    // Wie `finally`: entsperrt, und nicht aktiviert.
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/activation", "POST"),
+        0
+    );
+    assert!(attrappe.ddic_xml("/sap/bc/adt/ddic/domains/zdom").is_none());
+}
+
+#[tokio::test]
+async fn ddic_put_lehnt_einen_fremden_handle_ohne_anfrage_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let fehler = aufruf(
+        &server,
+        "abap_ddic_put",
+        json!({
+            "name": "ZDOM",
+            "objectType": "DOMA/DD",
+            "xml": DOMAENE_XML,
+            "lockHandle": "LH999",
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Lock-Handle unbekannt"),
+        "{}",
+        fehler.message
+    );
+    assert!(attrappe.aufzeichnung.alle().is_empty());
 }

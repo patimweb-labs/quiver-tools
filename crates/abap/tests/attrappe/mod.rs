@@ -53,6 +53,8 @@ pub struct Aufruf {
     pub sessiontype: Option<String>,
     /// Der `Accept`-Kopf.
     pub accept: Option<String>,
+    /// Der `Content-Type`-Kopf (bei `PUT`/`POST`).
+    pub content_type: Option<String>,
 }
 
 impl Aufruf {
@@ -151,6 +153,8 @@ pub struct Lage {
     pub includes: BTreeMap<String, String>,
     /// Pfad → Rumpf des letzten erfolgreichen `PUT` (was wirklich ankam).
     pub geschrieben: BTreeMap<String, String>,
+    /// DDIC-Objektadresse → XML, wie es zuletzt geschrieben wurde.
+    pub ddic: BTreeMap<String, String>,
     /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
     pub geloescht: BTreeMap<String, Tadir>,
 }
@@ -338,6 +342,11 @@ impl Attrappe {
         griff(&self.zustand.lage).geschrieben.get(pfad).cloned()
     }
 
+    /// Das XML, das ein `PUT` auf dieses DDIC-Objekt zuletzt geschickt hat.
+    pub fn ddic_xml(&self, pfad: &str) -> Option<String> {
+        griff(&self.zustand.lage).ddic.get(pfad).cloned()
+    }
+
     /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
     pub fn include_da(&self, pfad: &str) -> bool {
         griff(&self.zustand.lage).includes.contains_key(pfad)
@@ -361,6 +370,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     let csrf = kopf_zeile(&kopf, "x-csrf-token");
     let sessiontype = kopf_zeile(&kopf, "x-sap-adt-sessiontype");
     let accept = kopf_zeile(&kopf, "accept");
+    let content_type = kopf_zeile(&kopf, "content-type");
     let stateful = sessiontype.as_deref() == Some("stateful");
 
     zustand.aufzeichnung.merken(Aufruf {
@@ -373,6 +383,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         csrf: csrf.clone(),
         sessiontype: sessiontype.clone(),
         accept: accept.clone(),
+        content_type,
     });
 
     // 1) Anmeldung: ohne richtige Basic-Auth gibt es nichts.
@@ -461,8 +472,20 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         None => {}
     }
 
-    // 8) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
-    //    Textelemente.
+    // 8) DDIC-Objekte als XML (`GET`/`PUT` auf `/ddic/domains/…` und
+    //    `/ddic/dataelements/…`). Die Quelltext-Adressen darunter
+    //    (`…/source/main`) gehen weiter den generischen Weg.
+    if pfad.starts_with("/sap/bc/adt/ddic/domains/")
+        || pfad.starts_with("/sap/bc/adt/ddic/dataelements/")
+    {
+        if methode == "PUT" {
+            return ddic_schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
+        }
+        return ddic_lesen(&zustand, &pfad);
+    }
+
+    // 8a) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
+    //     Textelemente.
     if methode == "PUT" {
         return schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
     }
@@ -509,11 +532,20 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
 
     // 13) Der eigentliche Endpunkt.
     match pfad.as_str() {
-        "/sap/bc/adt/activation" => mit_kopfzeilen(
-            StatusCode::OK,
-            vec![("content-type", "application/xml".to_string())],
-            AKTIVIERUNG,
-        ),
+        "/sap/bc/adt/activation" => {
+            // Ein gültiges DDIC-Objekt aktiviert sich ohne Meldung; die
+            // Klassen-Aktivierung der Attrappe hat Warnung und Fehler.
+            let inhalt = if rumpf.contains("/ddic/") {
+                AKTIVIERUNG_OHNE_MELDUNG
+            } else {
+                AKTIVIERUNG
+            };
+            mit_kopfzeilen(
+                StatusCode::OK,
+                vec![("content-type", "application/xml".to_string())],
+                inhalt,
+            )
+        }
         "/sap/bc/adt/core/discovery" | "/sap/bc/adt/discovery" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
@@ -875,28 +907,105 @@ fn schreiben(
     rumpf: &str,
     sitzung: &str,
 ) -> Response {
-    let handle = abfrage.get("lockHandle").cloned().unwrap_or_default();
-    let lage = griff(&zustand.lage);
-    let Some(sperre) = sperre_zu(&lage, pfad) else {
-        return antwort(StatusCode::LOCKED, "Das Objekt ist nicht gesperrt.");
-    };
-    drop(lage);
-    if sperre.sitzung != sitzung || sperre.handle != handle {
-        return antwort(
-            StatusCode::LOCKED,
-            "Die Sperre gehört zu einer anderen Sitzung oder der Handle stimmt nicht.",
-        );
-    }
-    if zustand.put_scheitert.swap(false, Ordering::SeqCst) {
-        return antwort(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Der Quelltext ließ sich nicht speichern.",
-        );
+    if let Some(abweisung) = schreib_sperre(zustand, pfad, abfrage, sitzung) {
+        return abweisung;
     }
     griff(&zustand.lage)
         .geschrieben
         .insert(pfad.to_string(), rumpf.to_string());
     antwort(StatusCode::OK, "Gespeichert.")
+}
+
+/// Darf diese Sitzung mit diesem Handle auf diesen Pfad schreiben?
+///
+/// Wie bei SAP: die Sperre gehört der Sitzung, der Handle muss stimmen, und ein
+/// `PUT` ohne Sperre bekommt `423`. `Some(Antwort)` heißt „abgelehnt“.
+fn schreib_sperre(
+    zustand: &Zustand,
+    pfad: &str,
+    abfrage: &BTreeMap<String, String>,
+    sitzung: &str,
+) -> Option<Response> {
+    let handle = abfrage.get("lockHandle").cloned().unwrap_or_default();
+    let lage = griff(&zustand.lage);
+    let Some(sperre) = sperre_zu(&lage, pfad) else {
+        return Some(antwort(
+            StatusCode::LOCKED,
+            "Das Objekt ist nicht gesperrt.",
+        ));
+    };
+    drop(lage);
+    if sperre.sitzung != sitzung || sperre.handle != handle {
+        return Some(antwort(
+            StatusCode::LOCKED,
+            "Die Sperre gehört zu einer anderen Sitzung oder der Handle stimmt nicht.",
+        ));
+    }
+    if zustand.put_scheitert.swap(false, Ordering::SeqCst) {
+        return Some(antwort(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Der Quelltext ließ sich nicht speichern.",
+        ));
+    }
+    None
+}
+
+/// Ein DDIC-Objekt als XML lesen.
+///
+/// Bekannt sind die beiden Objekte aus den Vorlagen; nach einem `PUT` kommt
+/// genau das zurück, was geschrieben wurde (so prüfen die Tests den Rundlauf).
+fn ddic_lesen(zustand: &Zustand, pfad: &str) -> Response {
+    let bekannt = griff(&zustand.lage)
+        .ddic
+        .get(pfad)
+        .cloned()
+        .or_else(|| ddic_vorlage(pfad));
+    match bekannt {
+        Some(xml) => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", ddic_medientyp(pfad).to_string())],
+            &xml,
+        ),
+        None => antwort(
+            StatusCode::NOT_FOUND,
+            &format!("Das DDIC-Objekt zu {pfad} gibt es in der Attrappe nicht."),
+        ),
+    }
+}
+
+/// Ein DDIC-Objekt als XML schreiben (`PUT`, nur mit der Sperre dieser Sitzung).
+fn ddic_schreiben(
+    zustand: &Zustand,
+    pfad: &str,
+    abfrage: &BTreeMap<String, String>,
+    rumpf: &str,
+    sitzung: &str,
+) -> Response {
+    if let Some(abweisung) = schreib_sperre(zustand, pfad, abfrage, sitzung) {
+        return abweisung;
+    }
+    griff(&zustand.lage)
+        .ddic
+        .insert(pfad.to_string(), rumpf.to_string());
+    antwort(StatusCode::OK, "Gespeichert.")
+}
+
+/// Der Medientyp, den ADT für dieses DDIC-Objekt führt (v2+xml).
+fn ddic_medientyp(pfad: &str) -> &'static str {
+    if pfad.starts_with("/sap/bc/adt/ddic/domains/") {
+        "application/vnd.sap.adt.domains.v2+xml"
+    } else {
+        "application/vnd.sap.adt.dataelements.v2+xml"
+    }
+}
+
+/// Die beiden DDIC-Objekte, die die Attrappe von sich aus kennt.
+fn ddic_vorlage(pfad: &str) -> Option<String> {
+    match pfad {
+        "/sap/bc/adt/ddic/domains/zdom" => Some(DOMAENE.to_string()),
+        "/sap/bc/adt/ddic/dataelements/zde" => Some(DATENELEMENT.to_string()),
+        _ => None,
+    }
 }
 
 /// Ein Objekt löschen (`DELETE <objekt-url>?lockHandle=…`).
@@ -1547,6 +1656,57 @@ const TRANSPORTDETAIL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 
 const TEXTELEMENTE: &str = "@MaxLength:30\n001=Anzahl\n002=Summe\n";
 
+/// Eine Domäne als XML (v2), wie ADT sie liefert: Festwerte als Kindelemente,
+/// Werte sechs- bzw. vierstellig mit Nullen.
+const DOMAENE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<doma:domain xmlns:doma="http://www.sap.com/dictionary/domain"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDOM" adtcore:type="DOMA/DD" adtcore:description="Demo-Domäne"
+  adtcore:language="DE" adtcore:masterLanguage="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+  <doma:content>
+    <doma:typeInformation>
+      <doma:datatype>CHAR</doma:datatype>
+      <doma:length>000002</doma:length>
+      <doma:decimals>000000</doma:decimals>
+    </doma:typeInformation>
+    <doma:outputInformation>
+      <doma:length>000002</doma:length>
+      <doma:outputStyle>Normal</doma:outputStyle>
+    </doma:outputInformation>
+    <doma:valueInformation>
+      <doma:fixValues>
+        <doma:fixValue>
+          <doma:position>0001</doma:position>
+          <doma:low>AA</doma:low>
+          <doma:high>AA</doma:high>
+          <doma:text>Erster Wert</doma:text>
+        </doma:fixValue>
+      </doma:fixValues>
+    </doma:valueInformation>
+  </doma:content>
+</doma:domain>"#;
+
+/// Ein Datenelement als XML (v2) mit Typbezug auf die Domäne und allen vier
+/// Feldbezeichnern.
+const DATENELEMENT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<blue:wbobj xmlns:blue="http://www.sap.com/wbobj/dictionary/dtel"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  xmlns:dtel="http://www.sap.com/adt/dictionary/dataelements"
+  adtcore:name="ZDE" adtcore:type="DTEL/DE" adtcore:description="Demo-Datenelement"
+  adtcore:language="DE" adtcore:masterLanguage="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+  <dtel:dataElement>
+    <dtel:typeKind>domain</dtel:typeKind>
+    <dtel:typeName>ZDOM</dtel:typeName>
+    <dtel:predefinedAbapType/>
+    <dtel:shortFieldLabel>Art</dtel:shortFieldLabel>
+    <dtel:mediumFieldLabel>Flugart</dtel:mediumFieldLabel>
+    <dtel:longFieldLabel>Art des Fluges</dtel:longFieldLabel>
+    <dtel:headingFieldLabel>Art</dtel:headingFieldLabel>
+  </dtel:dataElement>
+</blue:wbobj>"#;
+
 /// Was `out->write( )` eines Klassenlaufs liefert (Mandant, Benutzer).
 const KLASSENLAUF_AUSGABE: &str = "OK\t100\tDEVELOPER\n";
 
@@ -1566,6 +1726,12 @@ const AKTIVIERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
       <chkl:shortText><chkl:txt>Die Anweisung WRITE ist hier nicht erlaubt.</chkl:txt></chkl:shortText>
     </chkl:msg>
   </chkl:messages>
+</chkl:checkMessages>"#;
+
+/// Die Aktivierung eines DDIC-Objekts: gültig, also ohne Meldung.
+const AKTIVIERUNG_OHNE_MELDUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<chkl:checkMessages xmlns:chkl="http://www.sap.com/adt/checkrun">
+  <chkl:messages/>
 </chkl:checkMessages>"#;
 
 #[cfg(test)]

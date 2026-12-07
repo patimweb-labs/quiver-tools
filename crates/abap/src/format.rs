@@ -951,6 +951,74 @@ pub fn textelemente_geschrieben(
     format!("{anzahl} Textelement(e) der Art „{kategorie}“ für {name} geschrieben. {sperre}.")
 }
 
+/// `abap_ddic_get`: das XML einer Domäne oder eines Datenelements.
+///
+/// Der Kürzungshinweis steht **vorn** (wie bei [`quelltext`]): das XML ist die
+/// Vorlage für `abap_ddic_put`, und wer eine gekürzte Vorlage zurückschreibt,
+/// schreibt ein halbes Objekt.
+pub fn ddic_get(name: &str, art: &str, url: &str, xml: &str, max_zeichen: usize) -> String {
+    let (gekuerzt, weggelassen) = kuerzen(xml, max_zeichen);
+    let mut text = format!("{name} ({art}, {url}, {} Zeichen):", xml.chars().count());
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} Zeichen \
+             fehlen – so ist das XML **keine** gültige Vorlage für abap_ddic_put.",
+            gekuerzt.chars().count(),
+            xml.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
+/// Was `abap_ddic_put` geschrieben hat.
+#[derive(Debug, Clone)]
+pub struct DdicGeschrieben<'a> {
+    pub name: &'a str,
+    /// ADT-Kennung, z. B. `DOMA/DD`.
+    pub art: &'a str,
+    pub url: &'a str,
+    /// Länge des übergebenen XML in Zeichen.
+    pub zeichen: usize,
+    /// Wurde die selbst geholte Sperre wieder freigegeben?
+    pub freigegeben: bool,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+    /// Das Ergebnis der Aktivierung, falls sie lief.
+    pub aktivierung: Option<&'a Aktivierung>,
+    /// Warum die Aktivierung nicht lief (dann ist das Objekt nur geschrieben).
+    pub aktivierungsfehler: Option<&'a str>,
+}
+
+/// `abap_ddic_put`: geschrieben, aktiviert und mit welchem Auftrag.
+pub fn ddic_geschrieben(was: &DdicGeschrieben<'_>) -> String {
+    let sperre = if was.freigegeben {
+        "Lock freigegeben"
+    } else {
+        "Lock bleibt"
+    };
+    let mut text = format!(
+        "{} ({}) geschrieben: {} ({} Zeichen). {sperre}.",
+        was.name, was.art, was.url, was.zeichen
+    );
+    if let Some(auftrag) = was.auftrag {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    match (was.aktivierung, was.aktivierungsfehler) {
+        (Some(ergebnis), _) => {
+            text.push('\n');
+            text.push_str(&aktivierung(was.name, ergebnis));
+        }
+        (None, Some(fehler)) => text.push_str(&format!(
+            "\nAktivierung nicht möglich: {fehler}\nDas XML ist geschrieben, aber noch nicht \
+             aktiv – bitte mit abap_activate nachholen."
+        )),
+        (None, None) => {}
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

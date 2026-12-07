@@ -478,8 +478,9 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 | `adt::daten` | je Endpunkt ein reiner Leser: XML → Daten (auch Sperre und Aktivierung) | keiner |
 | `adt::fehler` | `AdtFehler`: Ausnahme, HTTP, 401, abgelaufene Sitzung – nie mit Geheimnis | keiner |
 | `schreiben` | Schutzregeln und Rümpfe der schreibenden Werkzeuge | keiner |
+| `ddic` | Domänen und Datenelemente als XML: Adressen, Medientypen, Grenzen vor dem `PUT` | keiner |
 | `format` | reine Funktionen: Daten → knapper Text, gekürzt über `mcp::kuerzen` | keiner |
-| `server` | die 28 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
+| `server` | die 30 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
 
 Datenfluss eines **lesenden** Aufrufs (zustandslos):
 

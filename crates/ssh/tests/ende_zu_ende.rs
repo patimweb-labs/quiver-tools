@@ -341,6 +341,87 @@ fn testen_ohne_zugaenge_endet_mit_fehler_und_nennt_die_variable() {
     assert!(stderr.contains("QUIVER_ACCESS"), "{stderr}");
 }
 
+/// Der Weg, den der Knopf im quiver-Fenster geht: die Verbindung wirklich
+/// öffnen, Exit 0, erste Zeile die Zusammenfassung.
+#[test]
+fn testen_oeffnet_die_verbindung_und_meldet_name_und_ziel() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = attrappe::Attrappe::starte().await;
+        let (daten, home) = pfade();
+        let zugaenge = json!([attrappe::zugang(
+            "web-01",
+            server.port,
+            Some(attrappe::PASSWORT),
+            None
+        )]);
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-ssh"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge.to_string())
+            .env("QUIVER_SSH_DATA", daten.path())
+            .env("HOME", home.path())
+            .env_remove("USERPROFILE")
+            .output()
+            .expect("quiver-ssh testen startet nicht");
+        assert!(
+            ausgabe.status.success(),
+            "testen scheiterte: {}",
+            String::from_utf8_lossy(&ausgabe.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&ausgabe.stdout);
+        let erste = stdout.lines().next().unwrap_or_default();
+        // Name aus der Liste, Ziel, Dauer.
+        assert!(
+            erste.starts_with(&format!(
+                "OK · web-01 · {}@127.0.0.1:{}",
+                attrappe::BENUTZER,
+                server.port
+            )),
+            "{stdout}"
+        );
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert!(!stdout.contains(attrappe::PASSWORT), "{stdout}");
+
+        server.stoppen().await;
+    });
+}
+
+/// Ein Port, an dem nichts lauscht: nicht erreichbar, in einer Zeile erklärt.
+#[test]
+fn testen_bei_nicht_erreichbarem_host_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let horcher = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = horcher.local_addr().unwrap().port();
+        drop(horcher);
+        let (daten, home) = pfade();
+        let zugaenge = json!([attrappe::zugang(
+            "web-01",
+            port,
+            Some(attrappe::PASSWORT),
+            None
+        )]);
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-ssh"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge.to_string())
+            .env("QUIVER_SSH_DATA", daten.path())
+            .env("HOME", home.path())
+            .env_remove("USERPROFILE")
+            .output()
+            .expect("quiver-ssh testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(!erste.is_empty(), "keine Meldung: {stderr}");
+        // Die Meldung nennt den Host und den Grund – nie das Passwort.
+        assert!(
+            erste.contains("127.0.0.1") || erste.contains("Verbindung"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains(attrappe::PASSWORT), "{stderr}");
+    });
+}
+
 #[test]
 fn hilfe_und_version_nennen_das_programm() {
     let hilfe = Command::new(env!("CARGO_BIN_EXE_quiver-ssh"))

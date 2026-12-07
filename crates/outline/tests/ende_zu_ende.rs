@@ -298,3 +298,77 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     assert!(stderr.contains("OUTLINE_URL"), "{stderr}");
     assert!(stderr.contains("OUTLINE_API_KEY"), "{stderr}");
 }
+
+/// Der Weg, den der Knopf im quiver-Fenster geht: Exit 0, erste Zeile die
+/// Zusammenfassung, keine Spur des Schlüssels.
+#[test]
+fn testen_meldet_arbeitsbereich_und_konto_in_der_ersten_zeile() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let mock = attrappe::Attrappe::starte().await;
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-outline"))
+            .arg("testen")
+            .env("OUTLINE_URL", &mock.adresse)
+            .env("OUTLINE_API_KEY", attrappe::SCHLUESSEL)
+            .output()
+            .expect("quiver-outline testen startet nicht");
+        assert!(
+            ausgabe.status.success(),
+            "testen scheiterte: {}",
+            String::from_utf8_lossy(&ausgabe.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&ausgabe.stdout);
+        let erste = stdout.lines().next().unwrap_or_default();
+        // Arbeitsbereich (team), Konto (user), Dauer – genau eine Zeile.
+        assert!(erste.starts_with("OK · Firma · Ada · "), "{stdout}");
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert_eq!(stdout.lines().count(), 1, "{stdout}");
+        assert!(!stdout.contains(attrappe::SCHLUESSEL), "{stdout}");
+    });
+}
+
+/// 401: die erste Zeile nennt die Ursache und die Abhilfe – und nie den Wert.
+#[test]
+fn testen_mit_abgelehntem_schluessel_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let mock = attrappe::Attrappe::starte().await;
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-outline"))
+            .arg("testen")
+            .env("OUTLINE_URL", format!("{}/abgelehnt", mock.adresse))
+            .env("OUTLINE_API_KEY", attrappe::SCHLUESSEL)
+            .output()
+            .expect("quiver-outline testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&ausgabe.stdout).is_empty());
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(erste.contains("Anmeldung"), "{stderr}");
+        assert!(erste.contains("quiver-Fenster"), "{stderr}");
+        // Der Schlüssel steht in keiner Zeile – auch nicht in der Ursache.
+        assert!(!stderr.contains(attrappe::SCHLUESSEL), "{stderr}");
+    });
+}
+
+/// Ein Port, an dem nichts lauscht: nicht erreichbar, in einer Zeile erklärt.
+#[test]
+fn testen_bei_nicht_erreichbarem_wiki_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let horcher = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = format!("http://{}", horcher.local_addr().unwrap());
+        drop(horcher);
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-outline"))
+            .arg("testen")
+            .env("OUTLINE_URL", adresse)
+            .env("OUTLINE_API_KEY", attrappe::SCHLUESSEL)
+            .output()
+            .expect("quiver-outline testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(erste.contains("Verbindung"), "{stderr}");
+        assert!(erste.contains("Adresse"), "{stderr}");
+        assert!(!stderr.contains(attrappe::SCHLUESSEL), "{stderr}");
+    });
+}

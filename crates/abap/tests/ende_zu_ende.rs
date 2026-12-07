@@ -663,9 +663,9 @@ fn testen_bei_nicht_erreichbarem_system_nennt_die_ursache() {
     // erreichbar, ohne dass ein echter Dienst im Spiel wäre.
     let laufzeit = tokio::runtime::Runtime::new().unwrap();
     laufzeit.block_on(async {
-        let frei = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let adresse = format!("http://{}", frei.local_addr().unwrap());
-        drop(frei);
+        // Port 1: dort lauscht nie etwas. Ein frei gewordener Zufallsport kann
+        // ein parallel laufender Test (eigene Attrappe) sofort wieder belegen.
+        let adresse = "http://127.0.0.1:1".to_string();
         let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
             .arg("testen")
             .env("QUIVER_ACCESS", zugaenge(&adresse).to_string())

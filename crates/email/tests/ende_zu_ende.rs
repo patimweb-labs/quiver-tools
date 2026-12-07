@@ -324,13 +324,9 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
 /// Klartext, das Passwort steht nirgends.
 #[test]
 fn testen_bei_nicht_erreichbarem_server_nennt_die_ursache() {
-    let laufzeit = tokio::runtime::Runtime::new().unwrap();
-    let port = laufzeit.block_on(async {
-        let horcher = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = horcher.local_addr().unwrap().port();
-        drop(horcher);
-        port
-    });
+    // Port 1 auf dem Loopback: dort lauscht nie etwas, und anders als ein frei
+    // gewordener Zufallsport kann ihn kein parallel laufender Test belegen.
+    let port = 1;
 
     let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-email"));
     befehl.arg("testen");

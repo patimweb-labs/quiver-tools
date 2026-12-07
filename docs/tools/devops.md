@@ -94,4 +94,20 @@ read-only until someone switches it on in the quiver window.
   call leaves the machine; a missing project is a hint, not a request with an
   empty project.
 
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Every organisation is asked for `connectionData`; the first line names the organisation and the account behind the PAT.
+
+```
+$ quiver-devops testen
+OK · beispiel · Alex Beispiel · 210 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 Decision record: [ADR 0007](../adr/0007-devops-mit-pat.md).

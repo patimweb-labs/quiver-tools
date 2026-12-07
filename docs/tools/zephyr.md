@@ -74,4 +74,20 @@ server** (`GET /projects/{id}`) and compared before anything is written.
   reading** calls; a create or update is never repeated.
 - Long texts are shortened via `max_chars` with a note.
 
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Asks `projects` with the token; the first line names the access and says that the token is valid.
+
+```
+$ quiver-zephyr testen
+OK · firma · Token gilt, 3 Projekt(e) sichtbar · 90 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 Decision record: [ADR 0010](../adr/0010-zephyr.md).

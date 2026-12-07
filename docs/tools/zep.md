@@ -170,4 +170,20 @@ What it does on its own:
   in `routine-locked.json`, so it survives restarts) until the next successful
   sign-in with the button. It never retries in a loop.
 
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Signs in at the ZEP MCP and asks for its tools; the first line names the account, the number of tools follows below.
+
+```
+$ quiver-zep testen
+OK · ZEP-MCP · anna · 800 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 Decision record: [ADR 0004](../adr/0004-zep-offizieller-mcp.md).

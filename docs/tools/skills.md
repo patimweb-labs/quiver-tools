@@ -141,3 +141,19 @@ exactly what `skills/list` and a `skill://<source>/<skill>/<file>` resource need
 What is missing is on the client side — today quiver passes only *tools* of an
 entry through to the agents, not resources or extensions. Open point in
 [ADR 0017](../adr/0017-skills.md).
+
+## Connection test
+
+The library entry carries **no** `connectionTest`, so quiver shows **no** button
+for this program. The skills are embedded in the program; there is no address and no account. `quiver-skills testen` counts them and names the filter – a report, not a connection test.
+
+```
+$ quiver-skills testen
+OK · 31 Skills · Filter keiner · 0 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

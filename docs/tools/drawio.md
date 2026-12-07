@@ -110,3 +110,19 @@ path instead.
 `DRAWIO_WRITE`), and for this tool it starts **on**: it only guards a folder the
 user chose. While it is off, the seven writing tools answer with a hint and write
 nothing. `drawio_oeffnen` is not gated — it only opens a browser.
+
+## Connection test
+
+The library entry carries **no** `connectionTest`, so quiver shows **no** button
+for this program. draw.io files live in a folder of this device: no address, no account and no certificate, so a green button would promise a connection that does not exist. `quiver-drawio testen` still checks the one thing that can be wrong – that the folder is set and readable.
+
+```
+$ quiver-drawio testen
+OK · Arbeitsordner /pfade/zeichnungen · 3 .drawio-Datei(en) · 2 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

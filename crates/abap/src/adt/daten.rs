@@ -892,13 +892,31 @@ pub fn dump_id_pruefen(id: &str) -> Result<String, String> {
     if id.is_empty() {
         return Err("Die Dump-Kennung ist leer – bitte `id` aus abap_dumps angeben.".to_string());
     }
-    if id
-        .chars()
-        .any(|zeichen| !(zeichen.is_ascii_alphanumeric() || "_-.".contains(zeichen)))
-    {
+    // Echte Kennungen tragen kodierte Leerzeichen (`…_A4H_00%20%20…DEVELOPER%20…1`).
+    // `%XX` bleibt erlaubt, solange das Zeichen dahinter harmlos ist – kein `/`,
+    // `?`, `#`, `\` und kein `.`, damit nichts aus dem Pfad herausführt.
+    let bytes = id.as_bytes();
+    let mut i = 0;
+    let mut gut = !id.contains("..");
+    while gut && i < bytes.len() {
+        let zeichen = bytes[i];
+        if zeichen == b'%' {
+            let dekodiert = id
+                .get(i + 1..i + 3)
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            gut = dekodiert.is_some_and(|b| {
+                (b.is_ascii_alphanumeric() || b" _-".contains(&b)) && b.is_ascii()
+            });
+            i += 3;
+        } else {
+            gut = zeichen.is_ascii_alphanumeric() || b"_-.".contains(&zeichen);
+            i += 1;
+        }
+    }
+    if !gut {
         return Err(format!(
-            "„{id}“ ist keine Dump-Kennung. Erlaubt sind Buchstaben, Ziffern, _ - und . – die \
-             Kennung steht in abap_dumps."
+            "„{id}“ ist keine Dump-Kennung. Erlaubt sind Buchstaben, Ziffern, _ - . und \
+             kodierte Leerzeichen (%20) – die Kennung steht in abap_dumps."
         ));
     }
     Ok(id.to_string())
@@ -1890,7 +1908,12 @@ mod tests {
             dump_id_pruefen("20260101-120000-1").unwrap(),
             "20260101-120000-1"
         );
-        for boese in ["", "  ", "../x", "a/b", "a?b", "a#b"] {
+        let echt = "20261106140302vhcala4hci_A4H_00%20%20%20DEVELOPER%20%20%201";
+        assert_eq!(dump_id_pruefen(echt).unwrap(), echt);
+        for boese in [
+            "", "  ", "../x", "a/b", "a?b", "a#b", "a%2Fb", "a%2fb", "%2e%2e", "a%3Fb", "a%5Cb",
+            "a%2", "a%zz", "a b",
+        ] {
             assert!(dump_id_pruefen(boese).is_err(), "{boese}");
         }
     }

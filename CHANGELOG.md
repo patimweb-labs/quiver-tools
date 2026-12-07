@@ -8,6 +8,54 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.8.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.7.1...v0.8.0) (2026-12-07)
+
+
+### Neu
+
+* **abap:** abap_classrun führt eine Klasse mit IF_OO_ADT_CLASSRUN aus ([620e6ff](https://github.com/patimweb-labs/quiver-tools/commit/620e6ffedeaf4142783dacdee0f4db809c21eca5))
+* **abap:** abap_classrun mit Schalter „Ausführen erlauben“, abap_delete ([42a0fbf](https://github.com/patimweb-labs/quiver-tools/commit/42a0fbf9817741afc70f26b2fd98a53e886d3859))
+* **abap:** abap_delete löscht Objekte und belegt es über TADIR ([b7dfdc3](https://github.com/patimweb-labs/quiver-tools/commit/b7dfdc3485b54d5f612f8b923682d37368020a6a))
+* **abap:** Dumps als Kopfdaten, abap_dump neu, Rückmeldungen aus echtem System ([9f582c5](https://github.com/patimweb-labs/quiver-tools/commit/9f582c5abce22a0f450a521041167b7719d435cd))
+* **abap:** Dumps als Kopfdaten, abap_dump, Rückmeldungen aus echtem System ([a2f4527](https://github.com/patimweb-labs/quiver-tools/commit/a2f4527634b8613ef3d8b59b75b2adbd1bee5ede))
+* **abap:** Klassen-Includes lesen, anlegen und schreiben ([7516126](https://github.com/patimweb-labs/quiver-tools/commit/7516126d59743ce8597102e8fe597df191d9aefa))
+* **abap:** Klassen-Includes, Kürzungsschutz, Originalsprache ([dbda575](https://github.com/patimweb-labs/quiver-tools/commit/dbda5754bf8532ed62766538ba323a139729d6b1))
+* **abap:** Kürzungsschutz und einheitliche Zeilenenden ([99bff2b](https://github.com/patimweb-labs/quiver-tools/commit/99bff2b4f0ad5ac5b18de3cb770902d6ff67fd61))
+* **abap:** Originalsprache, Tabellenquelle und Dump-Hinweis ([556989a](https://github.com/patimweb-labs/quiver-tools/commit/556989a536d5fec12d7848db0c1af1ab8954e9b1))
+* **abap:** Schalter „Ausführen erlauben“ je System ([4bcc9f6](https://github.com/patimweb-labs/quiver-tools/commit/4bcc9f62446fdbb56d5f1369ea0776c8f0d08ea8))
+* **abap:** testen meldet System, Mandant, Benutzer und Dauer in einer Zeile ([9302106](https://github.com/patimweb-labs/quiver-tools/commit/93021069546714bab909f791a253b9fc98986c03))
+* **devops,jira,confluence,zephyr:** testen meldet Site und Konto in einer Zeile ([8e76962](https://github.com/patimweb-labs/quiver-tools/commit/8e7696273deb78e7b7d8e0e4c4b7be60a12467b2))
+* **drawio,excalidraw,skills,rea:** kein Verbindungstest fuer lokale Werkzeuge ([5230b7d](https://github.com/patimweb-labs/quiver-tools/commit/5230b7d2eade839103e7a2e343bd31df6dbcb4b7))
+* **kern:** Verbindungstest mit Zusammenfassung, Frist und connectionTest ([9d40e0b](https://github.com/patimweb-labs/quiver-tools/commit/9d40e0bf883e383111132df306a903f665e2c901))
+* **outline,email,ssh,zep,blender:** testen meldet Site und Konto in einer Zeile ([4b72328](https://github.com/patimweb-labs/quiver-tools/commit/4b72328d534d78b85eadc13a0fcfea7c7b2b8dce))
+* Tools melden connectionTest für „Verbindung testen“ ([ca58c9a](https://github.com/patimweb-labs/quiver-tools/commit/ca58c9a01fd975f899203f8c498680c49ec59ee2))
+
+
+### Behoben
+
+* **abap:** Discovery für den Klassenlauf mit Core-Rückfallebene ([0bb141a](https://github.com/patimweb-labs/quiver-tools/commit/0bb141a43a5186bcc1c4aabb339a1a99cfd304c3))
+* **abap:** Dump-Kennungen mit kodierten Leerzeichen annehmen ([5591e0d](https://github.com/patimweb-labs/quiver-tools/commit/5591e0d5a8095429bf13b340c89f44c5f20bd8c0))
+* **abap:** Leerzeichen in zwei Fehlermeldungen ([8f1d368](https://github.com/patimweb-labs/quiver-tools/commit/8f1d368839d51c803dffaab2f83ec01349c51d98))
+* **abap:** Zeilenumbrüche in den Meldungen von Löschen und Backup ([fa83e23](https://github.com/patimweb-labs/quiver-tools/commit/fa83e23ec96830a5fb8c74d376b99125e73f32b7))
+* **deps:** serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650) ([255cda6](https://github.com/patimweb-labs/quiver-tools/commit/255cda643da5ecfeab34f49dcd47cbac5b0be85a))
+* **deps:** serde_json 1.0.157 (RUSTSEC-2026-0649/0650) ([c11ffbb](https://github.com/patimweb-labs/quiver-tools/commit/c11ffbb4cb70ebf7bb4c9761ef4ff56a45ff2edc))
+* **kern:** verweigerte Verbindung unter Windows erkennen ([8baa15e](https://github.com/patimweb-labs/quiver-tools/commit/8baa15ec4c911aa80baaa0dd3a35458fc9568905))
+
+
+### Umgebaut
+
+* **abap:** Include-Erkennung in abap_write knapper ([468ae77](https://github.com/patimweb-labs/quiver-tools/commit/468ae773ecb965d58d786e2884e9bd5e3f873d4d))
+* **kern:** testen oeffentlich fuer Programme mit eigenem Befehlssatz ([117898d](https://github.com/patimweb-labs/quiver-tools/commit/117898db988bc55ec0cf5dbcc566b09b7305a04e))
+
+
+### Dokumentation
+
+* **abap:** Grenze der TADIR-Prüfung beim Löschen nennen ([4f097cd](https://github.com/patimweb-labs/quiver-tools/commit/4f097cd45b163401e2332c27dc7f76346dcfda1e))
+* **abap:** Includes, Quelltext-Grenzen und Originalsprache beschreiben ([4c38c09](https://github.com/patimweb-labs/quiver-tools/commit/4c38c092a7143c86d0eaa553770b3dc65859aa2f))
+* **abap:** Klassenlauf, Löschen und der Schalter „Ausführen“ ([a60fcb1](https://github.com/patimweb-labs/quiver-tools/commit/a60fcb113a5b5b3ad4b0f85f62300802bfe8b0a6))
+* **abap:** Modulkopf in systeme.rs umbrechen ([71a5a92](https://github.com/patimweb-labs/quiver-tools/commit/71a5a9220c27310f9baafe9da1063ebb34019b82))
+* Verbindungstest im Eintrag, Ausgabeformat und je Tool ([09b1d6e](https://github.com/patimweb-labs/quiver-tools/commit/09b1d6e765331d476af51d14b7da63af81a1cbe0))
+
 ## [0.7.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.7.0...v0.7.1) (2026-12-02)
 
 

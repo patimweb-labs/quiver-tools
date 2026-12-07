@@ -715,6 +715,33 @@ pub fn namensraum(name: &str) -> String {
     )
 }
 
+/// `abap_classrun`: die Ausgabe des Laufs, unverändert und gekürzt.
+///
+/// Die Ausgabe ist das Ergebnis (`out->write( … )`), darum steht sie ohne
+/// Umschweife im Text. Ein Kürzungshinweis steht **vorn**, damit die Ausgabe
+/// nicht für vollständig gehalten wird.
+pub fn klassenlauf(name: &str, ausgabe: &str, max_zeichen: usize) -> String {
+    let zeichen = ausgabe.chars().count();
+    let (gekuerzt, weggelassen) = kuerzen(ausgabe, max_zeichen);
+    let mut text = format!("Ausgabe von {name}:");
+    if zeichen == 0 {
+        text.push_str(
+            "\n(keine) – die Klasse ist gelaufen, hat aber nichts mit `out->write( )` ausgegeben.",
+        );
+        return text;
+    }
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {zeichen} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+             Zeichen fehlen.",
+            gekuerzt.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
 /// `abap_lock`: Handle, Objekt, Transport und der Hinweis zum Freigeben.
 pub fn sperre(objekt: &str, url: &str, sperre: &Sperre) -> String {
     let mut text = format!(

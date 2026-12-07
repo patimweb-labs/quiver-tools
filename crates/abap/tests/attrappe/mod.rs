@@ -164,6 +164,9 @@ struct Zustand {
     put_scheitert: AtomicBool,
     /// Die nächste stateful Anfrage meldet „Session timed out“.
     sitzung_ablaufen: AtomicBool,
+    /// Steht `/sap/bc/adt/oo/classrun` im Discovery-Dokument? Aus heißt: das
+    /// System kennt den Dienst nicht (Release ohne `IF_OO_ADT_CLASSRUN`).
+    klassenlauf_im_discovery: AtomicBool,
 }
 
 /// Eine laufende Attrappe.
@@ -192,6 +195,7 @@ impl Attrappe {
             csrf_erneuern_in_sitzung: AtomicBool::new(false),
             put_scheitert: AtomicBool::new(false),
             sitzung_ablaufen: AtomicBool::new(false),
+            klassenlauf_im_discovery: AtomicBool::new(true),
         });
 
         let app = Router::new().fallback(adt).with_state(zustand.clone());
@@ -237,6 +241,15 @@ impl Attrappe {
     /// Die nächste stateful Anfrage meldet „Session timed out“.
     pub fn sitzung_ablaufen(&self) {
         self.zustand.sitzung_ablaufen.store(true, Ordering::SeqCst);
+    }
+
+    /// Das System bietet `/sap/bc/adt/oo/classrun` **nicht** an: der Eintrag
+    /// fehlt im Discovery-Dokument, wie auf einem Release ohne
+    /// `IF_OO_ADT_CLASSRUN`.
+    pub fn ohne_klassenlauf(&self) {
+        self.zustand
+            .klassenlauf_im_discovery
+            .store(false, Ordering::SeqCst);
     }
 
     /// Wie oft ein CSRF-Token (und damit eine Sitzung) geholt wurde.
@@ -429,17 +442,23 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return include_lesen(&zustand, &pfad, &kopf);
     }
 
-    // 12) Der eigentliche Endpunkt.
+    // 12) Eine Klasse mit `IF_OO_ADT_CLASSRUN` ausführen
+    //     (`POST /sap/bc/adt/oo/classrun/<KLASSE>`).
+    if pfad.starts_with("/sap/bc/adt/oo/classrun/") {
+        return klassenlauf(&pfad);
+    }
+
+    // 13) Der eigentliche Endpunkt.
     match pfad.as_str() {
         "/sap/bc/adt/activation" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
             AKTIVIERUNG,
         ),
-        "/sap/bc/adt/core/discovery" => mit_kopfzeilen(
+        "/sap/bc/adt/core/discovery" | "/sap/bc/adt/discovery" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
-            DISCOVERY,
+            &discovery(zustand.klassenlauf_im_discovery.load(Ordering::SeqCst)),
         ),
         "/sap/bc/adt/repository/informationsystem/search" => {
             if abfrage.get("query").map(String::as_str) == Some("ZFEHLER") {
@@ -598,6 +617,44 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         sonst => antwort(
             StatusCode::NOT_FOUND,
             &format!("Kein ADT-Endpunkt für {sonst}."),
+        ),
+    }
+}
+
+/// Das Discovery-Dokument; ohne Klassenlauf fehlt der Dienst darin.
+fn discovery(mit_klassenlauf: bool) -> String {
+    if mit_klassenlauf {
+        return DISCOVERY.to_string();
+    }
+    DISCOVERY.replace(KLASSENLAUF_DIENST, "")
+}
+
+/// Eine Klasse mit `IF_OO_ADT_CLASSRUN` ausführen.
+///
+/// Wie ein echtes System: die Ausgabe ist der Rumpf. Zwei Sonderfälle:
+/// `YCL_DUMP_RUN` läuft in einen Kurzspeicherauszug (HTTP 500 mit HTML-Seite,
+/// wie das Portal sie schickt), `YCL_LEER_RUN` schreibt nichts.
+fn klassenlauf(pfad: &str) -> Response {
+    let name = pfad
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    match name.as_str() {
+        "YCL_DUMP_RUN" => mit_kopfzeilen(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            vec![("content-type", "text/html; charset=utf-8".to_string())],
+            DUMP_SEITE,
+        ),
+        "YCL_LEER_RUN" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            "",
+        ),
+        _ => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            KLASSENLAUF_AUSGABE,
         ),
     }
 }
@@ -921,10 +978,15 @@ const GRAPH: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <compatibility:edges/>
 </compatibility:graph>"#;
 
+/// Der Eintrag, den ein System mit `IF_OO_ADT_CLASSRUN` im Discovery-Dokument
+/// führt. Fehlt er, kennt das System den Dienst nicht.
+const KLASSENLAUF_DIENST: &str = "    <app:collection href=\"/sap/bc/adt/oo/classrun\"><atom:title>Klassenlauf</atom:title></app:collection>\n";
+
 const DISCOVERY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <app:service xmlns:app="http://www.w3.org/2007/app" xmlns:atom="http://www.w3.org/2005/Atom">
   <app:workspace>
     <atom:title>Objekte</atom:title>
+    <app:collection href="/sap/bc/adt/oo/classrun"><atom:title>Klassenlauf</atom:title></app:collection>
     <app:collection href="/sap/bc/adt/repository/informationsystem/search"><atom:title>Suche</atom:title></app:collection>
   </app:workspace>
   <app:workspace>
@@ -1312,6 +1374,14 @@ const TRANSPORTDETAIL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 
 const TEXTELEMENTE: &str = "@MaxLength:30\n001=Anzahl\n002=Summe\n";
 
+/// Was `out->write( )` eines Klassenlaufs liefert (Mandant, Benutzer).
+const KLASSENLAUF_AUSGABE: &str = "OK\t100\tDEVELOPER\n";
+
+/// So antwortet das Portal, wenn der Lauf in einen Kurzspeicherauszug läuft:
+/// HTTP 500 und eine HTML-Seite, die einem Agenten nichts sagt.
+const DUMP_SEITE: &str = "<!DOCTYPE html><html><head><title>Runtime Error</title></head>\
+<body><h1>Runtime Error</h1><p>Runtime Errors:  MESSAGE_TYPE_X</p></body></html>";
+
 /// Die Antwort der Aktivierung: eine Warnung und ein Fehler in Zeile 3.
 const AKTIVIERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <chkl:checkMessages xmlns:chkl="http://www.sap.com/adt/checkrun">
@@ -1340,6 +1410,21 @@ mod form_tests {
         assert!(KLASSE.contains(r#"class:includeType="definitions""#));
         // Kein `https://…`: ADT nennt Pfade relativ zur Wurzel.
         assert!(!KLASSE.contains("https://"), "{KLASSE}");
+    }
+
+    /// Das Discovery-Dokument führt den Klassenlauf-Eintrag genau so, wie ihn
+    /// `discovery(false)` wieder herausnimmt – sonst bliebe der Dienst stehen.
+    #[test]
+    fn das_discovery_dokument_traegt_den_klassenlauf() {
+        assert!(DISCOVERY.contains(KLASSENLAUF_DIENST), "{DISCOVERY}");
+        assert!(discovery(true).contains("/sap/bc/adt/oo/classrun"));
+        assert!(
+            !discovery(false).contains("classrun"),
+            "{}",
+            discovery(false)
+        );
+        // Beide Dokumente bleiben lesbares XML mit ihren Bereichen.
+        assert!(discovery(false).contains("/sap/bc/adt/repository/informationsystem/search"));
     }
 
     #[test]

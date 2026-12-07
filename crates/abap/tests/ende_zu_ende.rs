@@ -187,7 +187,7 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
         let mut kind = Kind::starte(&umgebung);
         let werkzeuge = kind.begruessen();
         let namen = namen(&werkzeuge);
-        assert_eq!(namen.len(), 27, "unerwartete Werkzeuge: {namen:?}");
+        assert_eq!(namen.len(), 28, "unerwartete Werkzeuge: {namen:?}");
         for erwartet in [
             "abap_status",
             "abap_test_connection",
@@ -215,6 +215,7 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
             "abap_activate",
             "abap_create_object",
             "abap_set_text_elements",
+            "abap_classrun",
             "abap_profile",
         ] {
             assert!(namen.contains(&erwartet.to_string()), "{erwartet} fehlt");
@@ -228,7 +229,8 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
                 "abap_write"
                 | "abap_activate"
                 | "abap_create_object"
-                | "abap_set_text_elements" => (false, true),
+                | "abap_set_text_elements"
+                | "abap_classrun" => (false, true),
                 "abap_lock" | "abap_unlock" => (false, false),
                 _ => (true, false),
             };
@@ -385,7 +387,7 @@ fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
     let mut kind = Kind::starte(&[]);
 
     let werkzeuge = kind.begruessen();
-    assert_eq!(namen(&werkzeuge).len(), 27);
+    assert_eq!(namen(&werkzeuge).len(), 28);
     let (text, fehler) = kind.aufrufen(3, "abap_read", json!({ "name": "ZCL_DEMO" }));
     assert!(!fehler, "{text}");
     assert!(text.contains("Zugang fehlt"), "{text}");

@@ -1416,6 +1416,29 @@ pub fn discovery_titel(xml: &str) -> Result<Vec<String>, AdtFehler> {
         .collect())
 }
 
+/// Steht dieser Dienst im Discovery-Dokument (`/sap/bc/adt/discovery`)?
+///
+/// ADT nennt jeden Dienst als `app:collection href="/sap/bc/adt/…"`. Fehlt der
+/// Eintrag, kann das System den Dienst nicht – ein Release ohne
+/// `IF_OO_ADT_CLASSRUN` etwa kennt `…/oo/classrun` nicht. Verglichen wird ohne
+/// Schrägstrich am Ende und ohne Rücksicht auf Groß- und Kleinschreibung, weil
+/// Systeme beides schicken.
+pub fn discovery_hat(xml: &str, pfad: &str) -> Result<bool, AdtFehler> {
+    let baum = baum(xml)?;
+    let gesucht = pfad.trim().trim_end_matches('/');
+    Ok(baum
+        .alle("collection")
+        .into_iter()
+        .filter_map(|dienst| dienst.attr_gefuellt("href"))
+        .any(|href| {
+            href.split(['?', '#'])
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches('/')
+                .eq_ignore_ascii_case(gesucht)
+        }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2149,6 +2172,27 @@ mod tests {
           <app:workspace><atom:title>Daten</atom:title></app:workspace>
         </app:service>"#;
         assert_eq!(discovery_titel(xml).unwrap(), vec!["Objekte", "Daten"]);
+    }
+
+    /// Der Dienst steht als `app:collection href=…` im Dokument; fehlt er,
+    /// kann das System ihn nicht.
+    #[test]
+    fn discovery_sagt_ob_ein_dienst_da_ist() {
+        let xml = r#"<app:service xmlns:app="a">
+          <app:workspace>
+            <app:collection href="/sap/bc/adt/repository/informationsystem/search"/>
+            <app:collection href="/sap/bc/adt/oo/classrun/"/>
+            <app:collection href="/sap/bc/adt/x?version=1"/>
+          </app:workspace>
+        </app:service>"#;
+        assert!(discovery_hat(xml, "/sap/bc/adt/oo/classrun").unwrap());
+        // Schrägstrich am Ende und Schreibweise ändern nichts.
+        assert!(discovery_hat(xml, "/SAP/BC/ADT/OO/ClassRun/").unwrap());
+        assert!(discovery_hat(xml, "/sap/bc/adt/x").unwrap());
+        assert!(!discovery_hat(xml, "/sap/bc/adt/oo/classrun/ycl").unwrap());
+        assert!(
+            !discovery_hat("<app:service xmlns:app=\"a\"/>", "/sap/bc/adt/oo/classrun").unwrap()
+        );
     }
 
     #[test]

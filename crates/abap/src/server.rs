@@ -74,6 +74,10 @@ const TRANSPORTE: &str = "/sap/bc/adt/cts/transportrequests";
 const DISCOVERY: &str = "/sap/bc/adt/core/discovery";
 /// Aktivieren (`POST`, `api/activate.js`).
 const AKTIVIERUNG: &str = "/sap/bc/adt/activation";
+/// Eigene ABAP-Klasse mit `IF_OO_ADT_CLASSRUN` ausführen (Punkt 1 der Vorgabe).
+const KLASSENLAUF: &str = "/sap/bc/adt/oo/classrun";
+/// Das Discovery-Dokument des Systems – es nennt die vorhandenen Dienste.
+const ADT_DISCOVERY: &str = "/sap/bc/adt/discovery";
 
 /// So viele Zeichen kommen höchstens aus `abap_read`.
 const MAX_ZEICHEN_STANDARD: u32 = 20_000;
@@ -406,6 +410,19 @@ impl AbapServer {
                  the object – ADT cannot write translations; they need a helper class run. Without \
                  `lockHandle` the object is locked, written and unlocked.",
             ),
+            schreibend::<KlassenlaufParam>(
+                "abap_classrun",
+                "Run ABAP class",
+                "Runs a class that implements `IF_OO_ADT_CLASSRUN` (its `main` method) and returns \
+                 what it wrote with `out->write( )` unchanged (shortened with `max_chars`, default \
+                 20000). **The run can change data**: the code executes with the rights of the \
+                 signed-in user. Therefore only classes in the customer namespace (Z*, Y*, /…/), \
+                 and only when the system's own switch \"Ausführen erlauben\" (`execute`) is on – \
+                 it does not depend on `write`. The tool first checks `/sap/bc/adt/oo/classrun` in \
+                 `/sap/bc/adt/discovery` and says so when the system does not offer it. A short \
+                 dump during the run (HTTP 500 with an HTML page) is reported as a runtime error \
+                 with a pointer to abap_dumps.",
+            ),
         ]
     }
 
@@ -438,6 +455,7 @@ impl AbapServer {
             "abap_activate" => self.aktivieren(argumente).await,
             "abap_create_object" => self.anlegen(argumente).await,
             "abap_set_text_elements" => self.textelemente_schreiben(argumente).await,
+            "abap_classrun" => self.klassenlauf(argumente).await,
             "abap_profile" => self.profile(argumente),
             sonst => Err(McpError::invalid_params(
                 format!("Unbekanntes Werkzeug „{sonst}“."),
@@ -1635,6 +1653,83 @@ impl AbapServer {
         )))
     }
 
+    /// `abap_classrun`: eigenen ABAP-Code ausführen (Punkt 1 der Vorgabe).
+    ///
+    /// Der Lauf hängt am **eigenen** Schalter „Ausführen“ und nicht an
+    /// „Schreiben“: der Code läuft mit den Rechten des Benutzers und kann
+    /// alles ändern, auch wenn niemand Quelltext schreiben darf. Vor dem Lauf
+    /// wird geprüft, ob das System den Dienst überhaupt anbietet.
+    async fn klassenlauf(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: KlassenlaufParam = argumente(roh)?;
+        let system = match self.ausfuehren_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        // Groß geschrieben: ADT nimmt den Namen so, und SAP-Objekte heißen so.
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        if !schreiben::im_kundennamensraum(&name) {
+            return Err(McpError::invalid_params(format::namensraum(&name), None));
+        }
+
+        let client = Self::client(&system)?;
+        self.klassenlauf_pruefen(&client, &system).await?;
+        let geantwortet = client
+            .anfrage(
+                // Kein Rumpf: die Klasse steht in der Adresse.
+                &Anfrage::ohne_inhalt(Methode::Post, format!("{KLASSENLAUF}/{name}"))
+                    .mit_annahme("text/plain"),
+            )
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max_zeichen = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::klassenlauf(
+            &name,
+            &geantwortet.text,
+            max_zeichen,
+        )))
+    }
+
+    /// Steht `…/oo/classrun` im Discovery-Dokument dieses Systems?
+    ///
+    /// Fehlt der Dienst (Release ohne `IF_OO_ADT_CLASSRUN`, oder in der SICF
+    /// gesperrt), sagt die Antwort das – statt eines nackten `404` mitten im
+    /// Lauf.
+    async fn klassenlauf_pruefen(&self, client: &Client, system: &System) -> Result<(), McpError> {
+        let xml = client
+            .holen(&Anfrage::holen(ADT_DISCOVERY))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        let vorhanden = daten::discovery_hat(&xml, KLASSENLAUF)
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        if vorhanden {
+            return Ok(());
+        }
+        Err(McpError::internal_error(
+            format!(
+                "{} bietet `{KLASSENLAUF}` nicht an: der Dienst fehlt im Discovery-Dokument \
+                 ({ADT_DISCOVERY}). Das System kennt `IF_OO_ADT_CLASSRUN` dann nicht, oder der \
+                 Dienst ist in der SICF gesperrt – bitte auf dem System prüfen. Es geht keine \
+                 Klasse verloren: es wurde nichts ausgeführt.",
+                system.name
+            ),
+            None,
+        ))
+    }
+
+    /// Das System – aber nur, wenn der Schalter „Ausführen“ an ist.
+    ///
+    /// Aus heißt: der Hinweis kommt **ohne** Anfrage an SAP. Der Schalter hängt
+    /// ausdrücklich nicht an „Schreiben“.
+    fn ausfuehren_erlaubt(&self, name: Option<&str>) -> Result<System, OhneProfil> {
+        let system = self.waehlen(name)?;
+        if !system.ausfuehren_erlaubt() {
+            return Err(OhneProfil::Hinweis(antwort(format::ausfuehren_aus(
+                &system.name,
+            ))));
+        }
+        Ok(system)
+    }
+
     /// Das System – aber nur, wenn der Schalter „schreiben“ an ist.
     ///
     /// Ist er aus, kommt der Hinweis **ohne** Anfrage an SAP.
@@ -2732,6 +2827,19 @@ impl SchreibParam {
     }
 }
 
+/// Parameter von `abap_classrun`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct KlassenlaufParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Klasse mit `IF_OO_ADT_CLASSRUN`, z. B. `ZCL_DEMO_RUN`.
+    pub name: String,
+    /// So viele Zeichen der Ausgabe kommen höchstens zurück. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
 /// Parameter von `abap_activate`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct AktivierParam {
@@ -2933,13 +3041,14 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 27, "26 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 28, "27 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
             "abap_activate",
             "abap_create_object",
             "abap_set_text_elements",
+            "abap_classrun",
         ];
         let aendernd = ["abap_lock", "abap_unlock"];
 
@@ -2979,7 +3088,8 @@ mod tests {
         let namen: Vec<&str> = werkzeuge.iter().map(|w| w.name.as_ref()).collect();
         assert_eq!(namen[20], "abap_lock");
         assert_eq!(namen[25], "abap_set_text_elements");
-        assert_eq!(namen[26], "abap_profile");
+        assert_eq!(namen[26], "abap_classrun");
+        assert_eq!(namen[27], "abap_profile");
     }
 
     #[test]

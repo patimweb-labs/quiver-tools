@@ -30,6 +30,19 @@ fn eintrag(adresse: &str, name: &str, passwort: &str) -> Eintrag {
 
 /// Ein System mit gewähltem Schalter `schreiben`.
 fn eintrag_mit(adresse: &str, name: &str, passwort: &str, schreiben: bool) -> Eintrag {
+    eintrag_mit_schaltern(adresse, name, passwort, schreiben, schreiben)
+}
+
+/// Ein System mit **beiden** Schaltern einzeln gewählt: „Schreiben“ und
+/// „Ausführen“ hängen nicht aneinander.
+fn eintrag_mit_schaltern(
+    adresse: &str,
+    name: &str,
+    passwort: &str,
+    schreiben: bool,
+    ausfuehren: bool,
+) -> Eintrag {
+    let an_aus = |an: bool| if an { "an" } else { "aus" };
     Eintrag {
         name: name.to_string(),
         werte: [
@@ -38,7 +51,8 @@ fn eintrag_mit(adresse: &str, name: &str, passwort: &str, schreiben: bool) -> Ei
             ("client", "100"),
             ("language", "DE"),
             ("password", passwort),
-            ("write", if schreiben { "an" } else { "aus" }),
+            ("write", an_aus(schreiben)),
+            ("execute", an_aus(ausfuehren)),
         ]
         .into_iter()
         .map(|(feld, wert)| (feld.to_string(), wert.to_string()))
@@ -66,6 +80,17 @@ fn server_mit_passwort(adresse: &str, passwort: &str) -> AbapServer {
     AbapServer::mit(
         Zugang::mit_umgebung(&Abap, |_| None),
         Ok(Sammlung::aus_zugaengen(vec![eintrag(adresse, "dev-100", passwort)]).unwrap()),
+    )
+}
+
+/// Ein Server mit genau einem System und beiden Schaltern einzeln.
+fn server_mit_schaltern(adresse: &str, schreiben: bool, ausfuehren: bool) -> AbapServer {
+    AbapServer::mit(
+        Zugang::mit_umgebung(&Abap, |_| None),
+        Ok(Sammlung::aus_zugaengen(vec![eintrag_mit_schaltern(
+            adresse, "dev-100", PASSWORT, schreiben, ausfuehren,
+        )])
+        .unwrap()),
     )
 }
 
@@ -2247,6 +2272,147 @@ async fn anlegen_nimmt_die_originalsprache() {
     assert_eq!(attrappe.aufzeichnung.anzahl_mit("oo/classes", "POST"), 1);
 }
 
+// ------------------------------------------ Klassenlauf (Paket A2, Punkt 1)
+
+#[tokio::test]
+async fn classrun_haengt_am_eigenen_schalter_und_nicht_an_schreiben() {
+    let attrappe = Attrappe::starte().await;
+
+    // Schreiben an, Ausführen aus: der Hinweis kommt ohne eine einzige Anfrage.
+    let zu = server_mit_schaltern(&attrappe.adresse, true, false);
+    let text = antwort(&zu, "abap_classrun", json!({ "name": "YCL_DEMO_RUN" })).await;
+    assert!(text.contains("Ausführen ist für dev-100 aus"), "{text}");
+    assert!(text.contains("Ausführen erlauben"), "{text}");
+    assert!(text.contains("Schreiben erlauben‘ genügt"), "{text}");
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+
+    // Ausführen an, Schreiben aus: der Lauf geht – der Schalter hängt nicht an
+    // `write`, denn der Lauf kann Daten ändern, auch ohne Quelltext zu schreiben.
+    let auf = server_mit_schaltern(&attrappe.adresse, false, true);
+    let text = antwort(&auf, "abap_classrun", json!({ "name": "ycl_demo_run" })).await;
+    assert!(text.contains("OK\t100\tDEVELOPER"), "{text}");
+}
+
+#[tokio::test]
+async fn classrun_prueft_den_dienst_und_gibt_die_ausgabe_unveraendert() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(&server, "abap_classrun", json!({ "name": "ycl_demo_run" })).await;
+    assert!(text.contains("Ausgabe von YCL_DEMO_RUN:"), "{text}");
+    assert!(text.contains("OK\t100\tDEVELOPER"), "{text}");
+
+    // 1) Erst der Dienst im Discovery-Dokument, dann der Lauf.
+    let discovery = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/discovery", "GET")
+        .pop()
+        .expect("kein Discovery");
+    assert_eq!(discovery.pfad, "/sap/bc/adt/discovery");
+
+    // 2) Der Lauf: Name groß in der Adresse, kein Rumpf, Klartext als Annahme.
+    let lauf = attrappe
+        .aufzeichnung
+        .zu_mit("/oo/classrun", "POST")
+        .pop()
+        .expect("kein Klassenlauf");
+    assert_eq!(lauf.pfad, "/sap/bc/adt/oo/classrun/YCL_DEMO_RUN");
+    assert!(lauf.rumpf.is_empty(), "{:?}", lauf.rumpf);
+    assert_eq!(lauf.annahme().as_deref(), Some("text/plain"));
+    // Ein Lauf braucht keine Sitzung.
+    assert!(!lauf.ist_stateful());
+}
+
+#[tokio::test]
+async fn classrun_kuerzt_die_ausgabe_und_sagt_es() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_classrun",
+        json!({ "name": "YCL_DEMO_RUN", "max_chars": 5 }),
+    )
+    .await;
+    assert!(text.contains("GEKÜRZT"), "{text}");
+    assert!(text.contains("max_chars=5"), "{text}");
+    // 17 Zeichen hat die Ausgabe; gekürzt wird an der Wortgrenze.
+    assert!(text.contains("nur 2 von 17 Zeichen"), "{text}");
+    assert!(!text.contains("DEVELOPER"), "{text}");
+
+    // Eine Klasse, die nichts schreibt, sagt das – statt einer leeren Antwort.
+    let text = antwort(&server, "abap_classrun", json!({ "name": "YCL_LEER_RUN" })).await;
+    assert!(text.contains("Ausgabe von YCL_LEER_RUN:"), "{text}");
+    assert!(text.contains("(keine)"), "{text}");
+    assert!(text.contains("out->write"), "{text}");
+}
+
+#[tokio::test]
+async fn classrun_sagt_wenn_das_system_den_dienst_nicht_hat() {
+    let attrappe = Attrappe::starte().await;
+    attrappe.ohne_klassenlauf();
+    let server = server(&attrappe.adresse);
+
+    let fehler = aufruf(&server, "abap_classrun", json!({ "name": "YCL_DEMO_RUN" }))
+        .await
+        .unwrap_err();
+    assert!(fehler.message.contains("classrun"), "{}", fehler.message);
+    assert!(fehler.message.contains("Discovery"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("IF_OO_ADT_CLASSRUN"),
+        "{}",
+        fehler.message
+    );
+    // Nichts wurde ausgeführt.
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/oo/classrun", "POST"), 0);
+}
+
+#[tokio::test]
+async fn classrun_meldet_einen_laufzeitfehler_ohne_die_html_seite() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let fehler = aufruf(&server, "abap_classrun", json!({ "name": "YCL_DUMP_RUN" }))
+        .await
+        .unwrap_err();
+    assert!(
+        fehler.message.contains("Laufzeitfehler"),
+        "{}",
+        fehler.message
+    );
+    assert!(fehler.message.contains("abap_dumps"), "{}", fehler.message);
+    // Die Portal-Seite geht nicht hinaus.
+    assert!(!fehler.message.contains("<html"), "{}", fehler.message);
+    assert!(
+        !fehler.message.contains("Runtime Error"),
+        "{}",
+        fehler.message
+    );
+    assert!(!fehler.message.contains(PASSWORT), "{}", fehler.message);
+}
+
+#[tokio::test]
+async fn classrun_bleibt_im_kundennamensraum() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    for name in ["CL_ABAP_TYPEDESCR", "IF_OO_ADT_CLASSRUN"] {
+        let fehler = aufruf(&server, "abap_classrun", json!({ "name": name }))
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("Kundennamensraum"),
+            "{name}: {}",
+            fehler.message
+        );
+    }
+    // Auch eine leere Angabe ist ein Parameterfehler, keine Anfrage.
+    assert!(aufruf(&server, "abap_classrun", json!({ "name": "  " }))
+        .await
+        .is_err());
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
 #[tokio::test]
 async fn die_beschreibungen_nennen_die_grenzen() {
     let server = server("http://127.0.0.1:1");
@@ -2283,4 +2449,13 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     let anlegen = beschreibung("abap_create_object");
     assert!(anlegen.contains("masterLanguage"), "{anlegen}");
     assert!(anlegen.contains("language"), "{anlegen}");
+
+    // Punkt 1: der Lauf kann Daten ändern und braucht den eigenen Schalter.
+    let lauf = beschreibung("abap_classrun");
+    assert!(lauf.contains("IF_OO_ADT_CLASSRUN"), "{lauf}");
+    assert!(lauf.contains("change data"), "{lauf}");
+    assert!(lauf.contains("execute"), "{lauf}");
+    assert!(lauf.contains("customer namespace"), "{lauf}");
+    assert!(lauf.contains("discovery"), "{lauf}");
+    assert!(lauf.contains("runtime error"), "{lauf}");
 }

@@ -44,7 +44,7 @@ with the reason instead.
 
 Twenty-one tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other four writing tools carry
+read-only nor destructive; the other five writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -76,6 +76,45 @@ read-only nor destructive; the other four writing tools carry
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
 | `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
+| `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
+
+## Running a class
+
+`abap_classrun` runs a class that implements `IF_OO_ADT_CLASSRUN`:
+`POST /sap/bc/adt/oo/classrun/<CLASS>` (name upper case), no body,
+`Accept: text/plain`. The answer body is what `out->write( )` produced and is
+returned unchanged, shortened with `max_chars` (default 20000) with the cut
+announced at the start.
+
+The run executes with the rights of the signed-in user, so it can change data —
+that is the whole point of a helper class, and the reason for the separate
+switch:
+
+- **Only with `execute` on** (default off, see *Execute switch*). `write` is not
+  enough and does not help.
+- **Only classes in the customer namespace** (`Z*`, `Y*`, `/…/`); everything
+  else is refused without a request.
+- **Availability is checked first**: `/sap/bc/adt/oo/classrun` has to appear in
+  `/sap/bc/adt/discovery`. If it does not, the answer says so (a release without
+  `IF_OO_ADT_CLASSRUN`, or the service is locked in SICF). A bare `404` in the
+  middle of the run is what this check replaces — nothing is executed then.
+- **A short dump during the run** arrives as HTTP 500 with the portal's HTML page.
+  That page is not passed on; the answer says it was a runtime error and points
+  at `abap_dumps` (ST22).
+
+A typical helper class for `$TMP`:
+
+```abap
+CLASS ycl_demo_run DEFINITION PUBLIC FINAL CREATE PUBLIC.
+  PUBLIC SECTION.
+    INTERFACES if_oo_adt_classrun.
+ENDCLASS.
+CLASS ycl_demo_run IMPLEMENTATION.
+  METHOD if_oo_adt_classrun~main.
+    out->write( |OK\t{ sy-mandt }\t{ sy-uname }| ).
+  ENDMETHOD.
+ENDCLASS.
+```
 
 ## Class includes
 

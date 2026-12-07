@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::anmeldung::Anmeldung;
 use crate::browser::{Browser, KeinBrowser};
@@ -218,6 +218,11 @@ impl Werkzeug for Zep {
         ]
     }
 
+    /// `quiver-zep testen`: wirklich anmelden und den ZEP-MCP fragen.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · ZEP-MCP · anna · 800 ms`: angemeldetes Konto und Dauer. Die Zahl
+    /// der Werkzeuge, die der ZEP-MCP meldet, steht in der zweiten Zeile.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
         let konfig = ZepKonfig::aus_profil(profil)?;
         let benutzer = konfig.benutzer.clone();
@@ -231,13 +236,16 @@ impl Werkzeug for Zep {
             .werkzeuge()
             .await
             .map_err(|fehler| anyhow::anyhow!(fehler.to_string()))?;
+        let mut bericht = Bericht::neu();
         let wer = if benutzer.is_empty() {
-            "Angemeldet".to_string()
+            "angemeldet".to_string()
         } else {
-            format!("Angemeldet als {benutzer}")
+            benutzer
         };
+        bericht.ok("ZEP-MCP", wer);
         Ok(format!(
-            "{wer} – der ZEP-MCP meldet {} Werkzeug(e).",
+            "{}\n- der ZEP-MCP meldet {} Werkzeug(e).",
+            bericht.text(),
             werkzeuge.len()
         ))
     }

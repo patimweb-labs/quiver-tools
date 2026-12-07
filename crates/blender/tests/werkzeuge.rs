@@ -19,7 +19,7 @@ use quiver_blender::addon::Ziel;
 use quiver_blender::finden::Fund;
 use quiver_blender::werkzeug::Blender;
 use quiver_blender::werkzeuge::{self, DEFINITIONEN};
-use quiver_blender::{BlenderServer, Zugang};
+use quiver_blender::{BlenderServer, Werkzeug as _, Zugang};
 use rmcp::model::{CallToolResult, JsonObject, Tool};
 use serde_json::{json, Value};
 
@@ -795,4 +795,61 @@ async fn die_doku_suche_geht_ueber_den_verteiler() {
         .expect("API-Suche");
     let inhalt: Value = serde_json::from_str(&self::text(&antwort)).expect("JSON");
     assert_eq!(inhalt["hits"][0]["path"], "api/bpy.types.IntProperty.rst");
+}
+
+// ---------------------------------------------------------------------------
+// `testen` – der Weg, den der Knopf im quiver-Fenster geht.
+
+/// Ein Zugang als Profil, wie ihn der Kern aus der Umgebung baut.
+fn profil(port: u16, ausfuehren: bool) -> quiver_blender::Profil {
+    let mut profil = quiver_blender::Profil::leer();
+    profil
+        .werte
+        .insert("mcp_host".to_string(), "127.0.0.1".to_string());
+    profil
+        .werte
+        .insert("mcp_port".to_string(), port.to_string());
+    profil.werte.insert(
+        "execute_code".to_string(),
+        if ausfuehren { "an" } else { "aus" }.to_string(),
+    );
+    profil
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn testen_nennt_blender_und_ziel_in_der_ersten_zeile() {
+    let attrappe = Attrappe::starten(Some(Verhalten::Antwort(json!({
+        "status": "ok",
+        "result": {"version": "5.1.0", "filepath": "/tmp/szene.blend", "is_dirty": false},
+    }))));
+    let text = Blender
+        .testen(&profil(attrappe.port, true))
+        .await
+        .expect("testen");
+    let erste = text.lines().next().unwrap_or_default();
+    assert!(erste.starts_with("OK · Blender 5.1.0 · "), "{text}");
+    assert!(
+        erste.contains(&format!("127.0.0.1:{}", attrappe.port)),
+        "{text}"
+    );
+    assert!(erste.ends_with(" ms"), "{text}");
+    // Das Weitere steht darunter, nicht in der Zusammenfassung.
+    assert!(text.contains("geöffnet: /tmp/szene.blend"), "{text}");
+    assert!(text.contains("Python-Code ist erlaubt"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn testen_ohne_add_on_nennt_die_ursache_und_das_ziel() {
+    let port = attrappe::toter_port();
+    let fehler = Blender
+        .testen(&profil(port, true))
+        .await
+        .expect_err("kein Add-on");
+    let text = quiver_tools_kern::verbindung::fehlerzeile(&fehler);
+    let erste = text.lines().next().unwrap_or_default();
+    assert!(!erste.is_empty(), "{text}");
+    assert!(
+        erste.contains("Blender") || erste.contains("127.0.0.1") || erste.contains("Verbindung"),
+        "{text}"
+    );
 }

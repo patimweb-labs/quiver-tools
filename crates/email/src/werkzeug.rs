@@ -9,7 +9,7 @@
 //! Bibliothekseintrag setzt. Das Passwort liegt in der Tresor-Datei und steht in
 //! keiner Antwort.
 
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::domain::{schalter, zahl, ImapKonfiguration, Konto, Sicherheit, SmtpKonfiguration};
 use crate::fehler::MailFehler;
@@ -189,14 +189,20 @@ impl Werkzeug for Email {
         ]
     }
 
+    /// `quiver-email testen`: IMAP und SMTP wirklich anmelden.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · IMAP imap.example.test und SMTP smtp.example.test · name@example.test · 230 ms`.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
         let konto = konto(profil)?;
         ImapPostfach::neu(konto.imap.clone()).pruefen().await?;
         LettreVersand::neu(&konto)?.pruefen().await?;
-        let mut text = format!(
-            "IMAP und SMTP erreichbar, angemeldet als {}",
-            konto.benutzer()
+        let mut bericht = Bericht::neu();
+        bericht.ok(
+            format!("IMAP {} und SMTP {}", konto.imap.host, konto.smtp.host),
+            konto.adresse.clone(),
         );
+        let mut text = bericht.text();
         if let Some(warnung) = konto.zertifikat_warnung.as_deref() {
             text.push_str(&format!("\nAchtung: {warnung}"));
         }

@@ -9,7 +9,7 @@
 //! `mehrfach` und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
-use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::anmeldung;
 use crate::pfade::Pfade;
@@ -108,6 +108,10 @@ impl Werkzeug for Ssh {
     }
 
     /// `quiver-ssh testen`: jede eingetragene Verbindung wirklich öffnen.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · web-01 · anna@web.example.test · 230 ms`: Name aus der Liste,
+    /// Ziel und Dauer.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         let pfade = Pfade::aus_umgebung();
         let sammlung = Sammlung::aus_umgebung()?;
@@ -115,21 +119,17 @@ impl Werkzeug for Ssh {
             anyhow::bail!("{} ({UMGEBUNG} ist leer.)", hinweis_zugang(TITEL));
         }
 
-        let mut erreichbar = Vec::new();
+        let mut bericht = Bericht::neu();
         for verbindung in sammlung.alle() {
             let bereit = anmeldung::bereit(verbindung, &pfade).await?;
             bereit.sitzung.beenden().await;
-            let mut zeile = verbindung.ziel();
+            let mut ziel = verbindung.ziel();
             if let Some(hinweis) = bereit.hinweis {
-                zeile = format!("{zeile} – {hinweis}");
+                ziel = format!("{ziel} – {hinweis}");
             }
-            erreichbar.push(zeile);
+            bericht.ok(verbindung.name.clone(), ziel);
         }
-        Ok(format!(
-            "{} Verbindung(en) erreichbar:\n- {}",
-            erreichbar.len(),
-            erreichbar.join("\n- ")
-        ))
+        Ok(bericht.text())
     }
 }
 

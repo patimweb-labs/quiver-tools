@@ -73,3 +73,19 @@ files.
 2. In quiver: **Tools → Outline-Wiki** → enter the workspace address and the key.
    The entry carries a link to the token page of that workspace.
 3. Check it: `quiver-outline testen` (exit 0 = reachable and signed in).
+
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. `auth.info` with the API key; the first line names the workspace and the user the key belongs to.
+
+```
+$ quiver-outline testen
+OK · Firma · Ada · 12 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

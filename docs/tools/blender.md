@@ -178,4 +178,21 @@ quiver-blender eintrag    # the library entry for mcp-quiver (JSON)
 `quiver-blender` is a derivative of GPL code and therefore stands under
 **GPL-3.0-or-later**; the rest of quiver-tools stays MIT. It depends only on MIT
 and Apache licensed crates, and no MIT crate of this repository depends on it.
+
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Asks the add-on in the running Blender for its version; the first line names Blender and the address. No answer means Blender is not running or the add-on is off.
+
+```
+$ quiver-blender testen
+OK · Blender 5.1.0 · localhost:9876 · 40 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 See [ADR 0015](../adr/0015-blender.md).

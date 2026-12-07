@@ -20,6 +20,7 @@ pub mod schutz;
 pub mod start;
 pub mod umgebung;
 pub mod umzug;
+pub mod verbindung;
 pub mod zugaenge;
 
 pub use ablage::Ablage;
@@ -28,8 +29,9 @@ pub use mcp::{antwort, kuerzen, zugang, OhneProfil};
 pub use profil::{Profil, ProfilFehler};
 pub use schluessel::{schluessel_vom_client, werkzeug_daten, Schluessel, Vertrag};
 pub use schutz::{schreibschutz, FELD_SCHREIBEN, TITEL_SCHREIBEN};
-pub use start::{aufruf_aus_args, starten, Aufruf};
+pub use start::{aufruf_aus_args, starten, testen, Aufruf, TESTEN};
 pub use umgebung::{env_with_legacy, mit_rueckfall, Zugang};
+pub use verbindung::Bericht;
 
 /// Art eines Feldes im quiver-Fenster.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,8 +85,26 @@ pub trait Werkzeug: Send + Sync + 'static {
     fn mehrfach(&self) -> Option<(&'static str, &'static str)> {
         None
     }
+    /// Bietet das quiver-Fenster für dieses Werkzeug „Verbindung testen“ an?
+    ///
+    /// `true` (der Standard) heißt: der Bibliothekseintrag trägt
+    /// `connectionTest: ["testen"]` und quiver zeigt je Zugang einen Knopf, der
+    /// [`Werkzeug::testen`] ausführt. `false` ist für Werkzeuge richtig, bei
+    /// denen es **nichts zu verbinden** gibt – sie arbeiten nur auf Dateien
+    /// dieses Geräts, ohne Adresse, Konto oder Zertifikat. Ein Knopf, der dann
+    /// grün meldet, verspräche eine Verbindung, die es nicht gibt.
+    fn verbindungstest(&self) -> bool {
+        true
+    }
+
     /// Verbindung prüfen; `Ok` mit einer kurzen Meldung („Angemeldet als …“).
     /// Fehlertexte dürfen keine Geheimnisse enthalten.
+    ///
+    /// Die **erste Zeile** ist die Zusammenfassung für das quiver-Fenster und
+    /// passt in eine Zeile ([`crate::Bericht`]); ein Fehler nennt Ursache und
+    /// Abhilfe ([`crate::verbindung::fehlerzeile`]) und endet mit Exit ≠ 0.
+    /// Der Kern setzt die Frist ([`crate::verbindung::FRIST`]), das Werkzeug
+    /// braucht keine eigene.
     fn testen(
         &self,
         profil: &Profil,

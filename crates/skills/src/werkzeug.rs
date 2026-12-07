@@ -11,7 +11,7 @@
 //! | `install` | dürfen `skill_install` und `skill_uninstall` überhaupt erscheinen? Standard **aus** |
 //! | `filter` | Kategorien oder Namen, kommagetrennt; leer heißt alle |
 
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::katalog::Katalog;
 
@@ -69,6 +69,12 @@ impl Werkzeug for Skills {
         ]
     }
 
+    /// Kein Knopf „Verbindung testen“: die Skills sind in das Programm
+    /// eingebettet; es gibt keine Adresse und kein Konto.
+    fn verbindungstest(&self) -> bool {
+        false
+    }
+
     /// `quiver-skills testen`: zählen, was eingebettet ist, und den Schalter
     /// nennen. Es gibt nichts zu verbinden – der Test ist eine Auskunft.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
@@ -83,16 +89,20 @@ impl Werkzeug for Skills {
             .map(|quelle| format!("{}@{} ({})", quelle.id, quelle.commit, quelle.lizenz))
             .collect::<Vec<_>>()
             .join(", ");
-        let schalter = if install_an(profil) { "an" } else { "aus" };
         let filter = if katalog.filter().is_empty() {
             "keiner".to_string()
         } else {
             katalog.filter()
         };
+        let mut bericht = Bericht::neu();
+        bericht.ok(
+            format!("{} Skills", katalog.anzahl()),
+            format!("Filter {filter}"),
+        );
         Ok(format!(
-            "{} Skills aus {} eingebettet; Filter: {filter}; Installieren ist {schalter}.",
-            katalog.anzahl(),
-            quellen
+            "{}\n- Quellen: {quellen}; Installieren ist {}.",
+            bericht.text(),
+            if install_an(profil) { "an" } else { "aus" }
         ))
     }
 }
@@ -148,14 +158,18 @@ mod tests {
             .build()
             .unwrap();
         let meldung = laufzeit.block_on(Skills.testen(&profil(&[]))).unwrap();
+        let erste = meldung.lines().next().unwrap_or_default();
+        // Die erste Zeile ist die Zusammenfassung für das quiver-Fenster.
+        assert!(erste.starts_with("OK · "), "{meldung}");
+        assert!(erste.contains(" Skills · Filter keiner · "), "{meldung}");
+        assert!(erste.ends_with(" ms"), "{meldung}");
         assert!(meldung.contains("mattpocock@"), "{meldung}");
         assert!(meldung.contains("Installieren ist aus"), "{meldung}");
-        assert!(meldung.contains("Filter: keiner"), "{meldung}");
 
         let gefiltert = laufzeit
             .block_on(Skills.testen(&profil(&[(FILTER, "misc")])))
             .unwrap();
-        assert!(gefiltert.contains("Filter: misc"), "{gefiltert}");
+        assert!(gefiltert.contains("Filter misc"), "{gefiltert}");
 
         let leer = laufzeit.block_on(Skills.testen(&profil(&[(FILTER, "quatsch")])));
         assert!(leer.is_err(), "{leer:?}");

@@ -94,4 +94,20 @@ it the state read stays, so a published page never turns into a draft by acciden
 - **204 is success.** Lists show `limit` entries (default 25, at most 100) and say
   whether there are more; long texts are shortened via `max_chars` with a note.
 
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Every site in the list is logged on; the first line names the site and the account behind the token.
+
+```
+$ quiver-confluence testen
+OK · Firma · Ada · 120 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 Decision record: [ADR 0009](../adr/0009-confluence.md).

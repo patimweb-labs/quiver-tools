@@ -18,8 +18,15 @@ use std::process::ExitCode;
 use crate::eintrag;
 use crate::profil::Profil;
 use crate::umgebung::Zugang;
+use crate::verbindung::{fehlerzeile, zeitueberschreitung, FRIST};
 use crate::{hinweis_zugang, Werkzeug};
 use rmcp::ServiceExt;
+
+/// Das Argument, mit dem ein Programm seinen Zugang prüft.
+///
+/// Derselbe Text steht im Bibliothekseintrag unter `connectionTest`
+/// (`quiver_domain::Eintrag`): quiver ruft `quiver-<tool> testen` auf.
+pub const TESTEN: &str = "testen";
 
 /// Was auf der Kommandozeile stand.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +55,7 @@ pub fn aufruf_aus_args(args: impl IntoIterator<Item = String>) -> Aufruf {
                 Ok(befehl) => Aufruf::Eintrag { befehl },
                 Err(argument) => Aufruf::Unbekannt(argument),
             },
-            "testen" => Aufruf::Testen,
+            sonst if sonst == TESTEN => Aufruf::Testen,
             "--version" | "-V" | "version" => Aufruf::Version,
             "--help" | "-h" | "help" => Aufruf::Hilfe,
             sonst => Aufruf::Unbekannt(sonst.to_string()),
@@ -204,20 +211,20 @@ where
 /// Die Meldung geht im Erfolgsfall nach stdout, ein Fehler nach stderr. Fehlt
 /// der Zugang, nennt die Ausgabe die fehlenden Umgebungsvariablen – aber nie
 /// einen Wert.
-async fn testen<W: Werkzeug>(werkzeug: W) -> ExitCode {
+///
+/// Die **erste Zeile** ist die, die das quiver-Fenster zeigt: im Erfolgsfall die
+/// Zusammenfassung des Werkzeugs ([`crate::Bericht`]), im Fehlerfall Ursache und
+/// Abhilfe ([`fehlerzeile`]). Die Frist ([`FRIST`]) gilt hier für **jedes**
+/// Werkzeug und ist kürzer als die des Clients: eine Zeitüberschreitung kommt
+/// damit als Meldung an, statt dass quiver den Prozess abbricht.
+///
+/// Öffentlich, weil ein Programm mit eigenem Befehlssatz (`quiver-rea`,
+/// `quiver-zep`) den Weg nicht selbst nachbauen soll.
+pub async fn testen<W: Werkzeug>(werkzeug: W) -> ExitCode {
     // Mehrere Zugänge: die Liste liest das Werkzeug selbst (QUIVER_ACCESS);
     // ein einzelnes Profil gibt es dafür nicht.
     if werkzeug.mehrfach().is_some() {
-        return match werkzeug.testen(&Profil::leer()).await {
-            Ok(meldung) => {
-                println!("{meldung}");
-                ExitCode::SUCCESS
-            }
-            Err(fehler) => {
-                eprintln!("{}: {fehler}", werkzeug.titel());
-                ExitCode::FAILURE
-            }
-        };
+        return melden(werkzeug.testen(&Profil::leer())).await;
     }
 
     let zugang = Zugang::neu(&werkzeug);
@@ -236,13 +243,26 @@ async fn testen<W: Werkzeug>(werkzeug: W) -> ExitCode {
         }
     };
 
-    match werkzeug.testen(&profil).await {
-        Ok(meldung) => {
+    melden(werkzeug.testen(&profil)).await
+}
+
+/// Das Ergebnis eines Tests ausgeben: Meldung auf stdout, Fehler auf stderr.
+async fn melden<F>(test: F) -> ExitCode
+where
+    F: std::future::Future<Output = anyhow::Result<String>>,
+{
+    match tokio::time::timeout(FRIST, test).await {
+        // Eigene Frist: das Werkzeug hat zu lange gebraucht.
+        Err(_) => {
+            eprintln!("{}", zeitueberschreitung());
+            ExitCode::FAILURE
+        }
+        Ok(Ok(meldung)) => {
             println!("{meldung}");
             ExitCode::SUCCESS
         }
-        Err(fehler) => {
-            eprintln!("{}: {fehler}", werkzeug.titel());
+        Ok(Err(fehler)) => {
+            eprintln!("{}", fehlerzeile(&fehler));
             ExitCode::FAILURE
         }
     }

@@ -165,9 +165,16 @@ pub fn adresse_erlaubt(roh: &str, unverschluesselt_erlauben: bool) -> Result<Url
 
 /// Der Hinweis zu einer unverschlüsselten Adresse – für den Status und das Log.
 ///
-/// `None` heißt: die Adresse ist verschlüsselt und es gibt nichts zu sagen.
+/// `None` heißt: es gibt nichts zu sagen – die Adresse ist verschlüsselt, oder
+/// sie gehört zur eigenen Maschine (Loopback). Auf dem Loopback ist `http`
+/// ohnehin ohne Schalter erlaubt (Attrappe, lokale Brücke); eine Warnung dort
+/// füllte nur die erste Zeile von `quiver-<tool> testen`, und die ist für die
+/// Ursache eines Fehlers reserviert.
 pub fn adresse_warnung(url: &Url) -> Option<String> {
     if url.scheme() != "http" {
+        return None;
+    }
+    if url.host().is_some_and(|host| host_ist_loopback(&host)) {
         return None;
     }
     let text = format!(
@@ -351,12 +358,22 @@ mod tests {
     }
 
     #[test]
-    fn die_warnung_nennt_nur_http() {
-        let http = Url::parse("http://127.0.0.1:8080").unwrap();
+    fn die_warnung_nennt_nur_http_und_nicht_die_eigene_maschine() {
+        let http = Url::parse("http://sap.example.test").unwrap();
         let text = adresse_warnung(&http).expect("Warnung");
         assert!(text.contains(TITEL_UNVERSCHLUESSELT), "{text}");
         let https = Url::parse("https://firma.example.test").unwrap();
         assert_eq!(adresse_warnung(&https), None);
+        // Auf dem Loopback ist http der Normalfall (Attrappe, lokale Brücke):
+        // keine Warnung, die in `testen` die erste Zeile füllte.
+        for lokal in [
+            "http://127.0.0.1:8080",
+            "http://localhost:8080",
+            "http://[::1]:8080",
+        ] {
+            let url = Url::parse(lokal).unwrap();
+            assert_eq!(adresse_warnung(&url), None, "{lokal}");
+        }
     }
 
     #[test]

@@ -143,9 +143,11 @@ Geheimnis drucken.
   Umgebungsvariable im eigenen Prozess.
 - Nie in Log, Fehlertext, Tool-Antwort, Kommandozeile oder einer Datei des Tools. `Debug`-Ausgaben des
   Kerns zeigen Geheimnisse nur als Feldnamen.
-- `Werkzeug::testen` bleibt bestehen (für einen späteren „Testen“-Knopf in quiver), wird aber von
-  keinem MCP-Weg aufgerufen. `quiver-<tool> testen` prüft den Zugang von Hand: es liest die Umgebung,
-  gibt die Meldung aus und endet mit Exit 0 (erreichbar) oder 1 (fehlt/fehlgeschlagen).
+- `Werkzeug::testen` bleibt bestehen und ist der Weg des Knopfes **„Verbindung testen“**
+  im quiver-Fenster ([docs/verbindung.md](docs/verbindung.md)): `quiver-<tool> testen` prüft
+  den Zugang aus der Umgebung, schreibt die Meldung auf stdout und endet mit Exit 0
+  (erreichbar) oder 1 (fehlt/fehlgeschlagen). Die erste Zeile ist die Zusammenfassung, ein
+  Fehler nennt dort Ursache und Abhilfe. Kein MCP-Weg ruft es auf.
 
 ## 4. Das Programm und der Bibliothekseintrag
 
@@ -171,6 +173,14 @@ Der Eintrag hat das Format von `quiver_domain::Eintrag`:
   Darstellung: `text`, `passwort`, `zahl`, `schalter`, `url` oder
   `auswahl { optionen: [ { wert, anzeige } ] }` (snake_case, wie `quiver_domain::FeldArt`).
 - **Kein `einrichtung`-Feld**: es gibt keine Seite, die quiver öffnen könnte.
+- `connectionTest: ["testen"]`: mit diesem Feld bietet der Client je Zugang den Knopf
+  **„Verbindung testen“** an. Er startet dasselbe Programm mit diesem Argument und genau
+  einem Zugang in der Umgebung und zeigt die ersten drei Zeilen (Exit 0 grün, sonst rot).
+  Gesteuert von `Werkzeug::verbindungstest()`; Werkzeuge ohne Verbindung (nur Dateien dieses
+  Geräts) tragen das Feld nicht und bekommen keinen Knopf. Die erste Zeile der Ausgabe ist
+  die Zusammenfassung (`OK · <Site/System> · <Konto> · <ms> ms`), ein Fehler nennt dort
+  Ursache und Abhilfe, und die Frist im Programm (20 s) ist kürzer als die des Clients
+  (30 s) – Begründung in [docs/verbindung.md](docs/verbindung.md).
 
 ## 5. Aufbau
 

@@ -21,7 +21,7 @@
 //! Blender aus. Darum verbindet dieses Werkzeug nur auf den eingestellten Host,
 //! und `blender_status` warnt, sobald der nicht der eigene Rechner ist.
 
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::addon::{self, Ziel};
 
@@ -156,6 +156,11 @@ impl Werkzeug for Blender {
     }
 
     /// `quiver-blender testen`: das Add-on ansprechen und Blender nennen.
+    /// `quiver-blender testen`: das Add-on im laufenden Blender fragen.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · Blender 5.1.0 · localhost:9876 · 40 ms`; alles Weitere folgt
+    /// darunter.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
         let ziel = Ziel::aus_profil(profil);
         let abfrage = "import bpy\n\
@@ -187,16 +192,18 @@ impl Werkzeug for Blender {
             .and_then(|wert| wert.as_bool())
             .unwrap_or(false);
 
-        let mut text = format!("Blender {version} antwortet auf {}", ziel.als_text());
+        let mut bericht = Bericht::neu();
+        bericht.ok(format!("Blender {version}"), ziel.als_text());
+        let mut text = bericht.text();
         match datei {
-            Some(datei) => text.push_str(&format!("; geöffnet: {datei}")),
-            None => text.push_str("; keine Datei geöffnet"),
+            Some(datei) => text.push_str(&format!("\n- geöffnet: {datei}")),
+            None => text.push_str("\n- keine Datei geöffnet"),
         }
         if schmutzig {
             text.push_str(" (mit ungesicherten Änderungen)");
         }
         text.push_str(&format!(
-            ". Python-Code ist {}.",
+            "\n- Python-Code ist {}.",
             if ausfuehren_erlaubt(profil) {
                 "erlaubt"
             } else {
@@ -204,8 +211,7 @@ impl Werkzeug for Blender {
             }
         ));
         if let Some(warnung) = warnung_fremder_host(&ziel) {
-            text.push(' ');
-            text.push_str(&warnung);
+            text.push_str(&format!("\n- {warnung}"));
         }
         Ok(text)
     }

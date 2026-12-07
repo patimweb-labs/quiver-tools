@@ -263,3 +263,19 @@ selbst ist MIT, `openpgp@6.3.2` (transitive Abhängigkeit) steht unter
   nächsten Start entfernt (nicht sofort beim Installieren des Programms).
 - Der Bau hängt am npm-Registry und an `nodejs.org/dist` (nur im CI und lokal
   beim Bauen).
+
+## Connection test
+
+The library entry carries **no** `connectionTest`, so quiver shows **no** button
+for this program. rea works only on files of this device, and its Ghidra runtime is fetched on demand. `quiver-rea testen` unpacks the embedded runtime and asks it for its version.
+
+```
+$ quiver-rea testen
+OK · rea 1.5.0 · Node v22.9.0 · 4200 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

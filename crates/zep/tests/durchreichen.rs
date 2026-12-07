@@ -589,7 +589,13 @@ fn testen_und_status_gegen_die_attrappe() {
         String::from_utf8_lossy(&testen.stderr)
     );
     let meldung = String::from_utf8_lossy(&testen.stdout);
-    assert!(meldung.contains("Angemeldet als"), "{meldung}");
+    // Die erste Zeile ist die Zusammenfassung: ZEP-MCP, Konto, Dauer.
+    let erste = meldung.lines().next().unwrap_or_default();
+    assert!(
+        erste.starts_with(&format!("OK · ZEP-MCP · {} · ", attrappe::BENUTZER)),
+        "{meldung}"
+    );
+    assert!(erste.ends_with(" ms"), "{meldung}");
     assert!(meldung.contains("Werkzeug"), "{meldung}");
     assert!(!meldung.contains(PASSWORT), "{meldung}");
     assert_eq!(mock.login_posts(), 1);

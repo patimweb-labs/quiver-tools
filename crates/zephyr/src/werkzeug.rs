@@ -9,10 +9,10 @@
 //! und nicht am Eintrag selbst.
 
 use quiver_tools_kern::zugaenge::UMGEBUNG;
-use quiver_tools_kern::{hinweis_zugang, Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::client::{Anfrage, Client};
-use crate::format;
+use crate::daten;
 use crate::zugaenge::{
     Sammlung, BASIS_URL, CA_ZERTIFIKAT, NUR, PROJEKT, SCHREIBEN, STANDARD_BASIS_URL, TOKEN,
     UNVERSCHLUESSELT,
@@ -129,14 +129,16 @@ impl Werkzeug for Zephyr {
     /// `quiver-zephyr testen`: jeden eingetragenen Zugang wirklich anmelden.
     ///
     /// Zephyr nennt keinen Benutzernamen; geprüft wird darum, ob das Token gilt
-    /// und welche Projekte sichtbar sind (`/projects?maxResults=1`).
+    /// und welche Projekte sichtbar sind (`/projects?maxResults=1`). Die erste
+    /// Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · firma · Token gilt · 230 ms`.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         let sammlung = Sammlung::aus_umgebung()?;
         if sammlung.ist_leer() {
             anyhow::bail!("{} ({UMGEBUNG} ist leer.)", hinweis_zugang(TITEL));
         }
 
-        let mut erreichbar = Vec::new();
+        let mut bericht = Bericht::neu();
         for zugang in sammlung.alle() {
             let client =
                 Client::neu(zugang).map_err(|fehler| anyhow::anyhow!(fehler.to_string()))?;
@@ -144,13 +146,14 @@ impl Werkzeug for Zephyr {
                 .json(&Anfrage::holen("projects").mit_abfrage("maxResults", "1"))
                 .await
                 .map_err(|fehler| anyhow::anyhow!(fehler.to_string()))?;
-            erreichbar.push(format::testen(zugang, &antwort));
+            let gesamt = daten::gesamt(&antwort)
+                .unwrap_or_else(|| daten::liste(&antwort, "values").len() as i64);
+            bericht.ok(
+                zugang.name.clone(),
+                format!("Token gilt, {gesamt} Projekt(e) sichtbar"),
+            );
         }
-        Ok(format!(
-            "{} Zugang/Zugänge erreichbar:\n- {}",
-            erreichbar.len(),
-            erreichbar.join("\n- ")
-        ))
+        Ok(bericht.text())
     }
 }
 

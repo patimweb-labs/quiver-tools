@@ -97,3 +97,19 @@ automatic overwrite.
 the password to stdin. It appears in no command line, no output, no error text and
 no log. A wrong password is reported as such (from sudo's own output); a missing
 one is a hint to fill it in in the quiver window.
+
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Every connection in the list is really opened and closed again; the first line names the entry and the target.
+
+```
+$ quiver-ssh testen
+OK · web-01 · anna@web.example.test · 40 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

@@ -115,6 +115,15 @@ pub struct Eintrag {
     /// keine `umgebung`: die Werte kommen als JSON in `QUIVER_ACCESS`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mehrfach: Option<Mehrfach>,
+    /// Mit diesen Argumenten testet quiver den Zugang (Feld `connectionTest`
+    /// aus `quiver_domain::Eintrag`): `["testen"]`. Der Client startet dafür
+    /// dasselbe Programm mit genau **einem** Zugang in der Umgebung und zeigt
+    /// die ersten drei Zeilen – grün bei Exit 0, sonst rot.
+    ///
+    /// `None` heißt: kein Knopf. Das gilt für Werkzeuge ohne Verbindung
+    /// (`Werkzeug::verbindungstest` = `false`).
+    #[serde(rename = "connectionTest", skip_serializing_if = "Option::is_none")]
+    pub connection_test: Option<Vec<String>>,
 }
 
 /// Eine Liste benannter Zugänge, die der User selbst pflegt.
@@ -175,7 +184,19 @@ pub fn eintrag<W: Werkzeug>(werkzeug: &W, befehl: Option<String>) -> Eintrag {
         },
         felder,
         mehrfach,
+        connection_test: argumente_fuer_den_test(werkzeug),
     }
+}
+
+/// Die Argumente, mit denen quiver den Zugang testet – oder `None`.
+///
+/// Der Vertrag mit dem Client ist `["testen"]`; das Programm kennt den Aufruf
+/// ([`crate::Aufruf::Testen`]). Ein Werkzeug ohne Verbindung bekommt keinen
+/// Eintrag dafür, damit kein Knopf erscheint, der nichts prüfen kann.
+fn argumente_fuer_den_test<W: Werkzeug>(werkzeug: &W) -> Option<Vec<String>> {
+    werkzeug
+        .verbindungstest()
+        .then(|| vec![crate::TESTEN.to_string()])
 }
 
 /// Ein Feld des Werkzeugs als Feld des Bibliothekseintrags.
@@ -378,6 +399,10 @@ mod tests {
             pub aktiv: bool,
             #[serde(default)]
             pub mehrfach: Option<Mehrfach>,
+            /// Feld aus Aufgabe 42 in mcp-quiver; ältere Clients kennen es nicht
+            /// und überlesen es, weil hier kein `deny_unknown_fields` steht.
+            #[serde(default, rename = "connectionTest")]
+            pub connection_test: Option<Vec<String>>,
         }
 
         #[derive(Debug, Deserialize)]
@@ -550,6 +575,73 @@ mod tests {
         assert!(json.get("einrichtung").is_none(), "{json}");
         // Ein Zugang: keine Liste.
         assert!(json.get("mehrfach").is_none(), "{json}");
+        // Der Knopf „Verbindung testen“: der Vertrag mit dem Client, wörtlich.
+        assert_eq!(json["connectionTest"], json!(["testen"]), "{json}");
+        assert_eq!(gelesen.connection_test, Some(vec!["testen".to_string()]));
+    }
+
+    /// Ein Werkzeug ohne Verbindung bekommt keinen Knopf – und damit kein Feld.
+    #[test]
+    fn ohne_verbindungstest_kein_connection_test_im_json() {
+        struct OhneVerbindung;
+
+        impl Werkzeug for OhneVerbindung {
+            fn name(&self) -> &'static str {
+                "lokal"
+            }
+
+            fn titel(&self) -> &'static str {
+                "Lokales Werkzeug"
+            }
+
+            fn beschreibung(&self) -> &'static str {
+                "Arbeitet nur auf Dateien dieses Geräts."
+            }
+
+            fn felder(&self) -> Vec<KernFeld> {
+                vec![KernFeld {
+                    name: "ordner",
+                    titel: "Arbeitsordner",
+                    art: FeldArt::Url,
+                    pflicht: true,
+                    standard: None,
+                    hilfe: "Ordner auf diesem Gerät.",
+                    link: None,
+                }]
+            }
+
+            fn verbindungstest(&self) -> bool {
+                false
+            }
+
+            async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
+                Ok("Ordner ist bereit".to_string())
+            }
+        }
+
+        let json = serde_json::to_value(eintrag(&OhneVerbindung, None)).unwrap();
+        assert!(json.get("connectionTest").is_none(), "{json}");
+        let gelesen: quiver_domain::Eintrag = serde_json::from_value(json).unwrap();
+        assert_eq!(gelesen.connection_test, None);
+    }
+
+    /// Ein älterer Client kennt `connectionTest` nicht: er darf den Eintrag
+    /// trotzdem lesen. Der Vertrag aus Aufgabe 42 verlangt genau das, und in
+    /// `quiver_domain` steht kein `deny_unknown_fields` im Weg.
+    #[test]
+    fn ein_eintrag_mit_connection_test_ist_lesbar() {
+        let json = json!({
+            "id": "attrappe",
+            "version": "0.7.1",
+            "titel": "Attrappen-Tool",
+            "beschreibung": "Attrappe für Tests.",
+            "herkunft": "eigen",
+            "laufzeit": { "art": "stdio", "befehl": "quiver-attrappe" },
+            "felder": [],
+            "connectionTest": ["testen"]
+        });
+        let gelesen: quiver_domain::Eintrag = serde_json::from_value(json).unwrap();
+        assert_eq!(gelesen.connection_test, Some(vec!["testen".to_string()]));
     }
 
     /// Je Art die richtige JSON-Ausgabe: snake_case, Auswahl mit `optionen`.

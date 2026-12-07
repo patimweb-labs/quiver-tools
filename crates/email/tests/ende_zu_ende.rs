@@ -320,6 +320,43 @@ fn testen_ohne_umgebung_endet_mit_fehler_und_nennt_die_variablen() {
     assert!(stderr.contains("EMAIL_PASSWORD"), "{stderr}");
 }
 
+/// Ein Port, an dem nichts lauscht: die erste Zeile nennt die Ursache in
+/// Klartext, das Passwort steht nirgends.
+#[test]
+fn testen_bei_nicht_erreichbarem_server_nennt_die_ursache() {
+    // Port 1 auf dem Loopback: dort lauscht nie etwas, und anders als ein frei
+    // gewordener Zufallsport kann ihn kein parallel laufender Test belegen.
+    let port = 1;
+
+    let mut befehl = Command::new(env!("CARGO_BIN_EXE_quiver-email"));
+    befehl.arg("testen");
+    for (name, wert) in [
+        ("EMAIL_ADRESSE", "test@example.test".to_string()),
+        ("EMAIL_IMAP_HOST", "127.0.0.1".to_string()),
+        ("EMAIL_IMAP_PORT", port.to_string()),
+        ("EMAIL_IMAP_SICHERHEIT", "keine".to_string()),
+        ("EMAIL_SMTP_HOST", "127.0.0.1".to_string()),
+        ("EMAIL_SMTP_PORT", port.to_string()),
+        ("EMAIL_SMTP_SICHERHEIT", "keine".to_string()),
+        ("EMAIL_PASSWORT", "attrappe-passwort-4711".to_string()),
+    ] {
+        befehl.env(name, wert);
+    }
+    let ausgabe = befehl.output().expect("quiver-email testen startet nicht");
+    assert_eq!(ausgabe.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&ausgabe.stdout).is_empty());
+    let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+    let erste = stderr.lines().next().unwrap_or_default();
+    // Ursache und Abhilfe in **einer** Zeile – der Kern klassifiziert den
+    // Netzfehler, das Werkzeug muss es nicht selbst tun.
+    assert!(!erste.is_empty(), "keine Meldung: {stderr}");
+    assert!(
+        erste.contains("Verbindung") || erste.contains("Adresse"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("attrappe-passwort-4711"), "{stderr}");
+}
+
 #[test]
 fn version_und_hilfe_nennen_das_programm() {
     let version = Command::new(env!("CARGO_BIN_EXE_quiver-email"))

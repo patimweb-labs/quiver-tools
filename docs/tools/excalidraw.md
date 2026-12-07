@@ -99,3 +99,19 @@ drawn and the answer names type and id.
 `EXCALIDRAW_WRITE`), and for this tool it starts **on**: it only guards a folder
 the user chose, and reading, drawing and opening need no switch. While it is off,
 the six writing tools answer with a hint and write nothing.
+
+## Connection test
+
+The library entry carries **no** `connectionTest`, so quiver shows **no** button
+for this program. Excalidraw files live in a folder of this device, for the same reason as draw.io. `quiver-excalidraw testen` checks that the folder is set and readable.
+
+```
+$ quiver-excalidraw testen
+OK · Arbeitsordner /pfade/zeichnungen · 3 .excalidraw-Datei(en) · 2 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

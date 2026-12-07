@@ -8,7 +8,7 @@
 //! Vorlage sie liest: ein nackter Host, ein Schrägstrich am Ende, `/api` oder
 //! `/mcp` aus der Dokumentation – alles wird zur Wurzel des Arbeitsbereichs.
 
-use quiver_tools_kern::{Feld, FeldArt, Profil, Werkzeug};
+use quiver_tools_kern::{Bericht, Feld, FeldArt, Profil, Werkzeug};
 
 use crate::client::Client;
 use crate::domain::Info;
@@ -115,12 +115,21 @@ impl Werkzeug for Outline {
         ]
     }
 
+    /// `quiver-outline testen`: `auth.info` mit dem Schlüssel aufrufen.
+    ///
+    /// Die erste Zeile ist die Zusammenfassung für das quiver-Fenster, z. B.
+    /// `OK · Firma · Ada · 230 ms`: Arbeitsbereich, angemeldetes Konto, Dauer.
     async fn testen(&self, profil: &Profil) -> anyhow::Result<String> {
         let client = Client::aus_profil(profil)?;
         let antwort = client
             .aufrufen::<Info>("auth.info", serde_json::json!({}))
             .await?;
-        Ok(format::info(&antwort.daten))
+        let mut bericht = Bericht::neu();
+        bericht.ok(
+            format::arbeitsbereich(&antwort.daten),
+            format::konto(&antwort.daten),
+        );
+        Ok(bericht.text())
     }
 }
 

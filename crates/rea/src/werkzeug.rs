@@ -82,6 +82,12 @@ impl Werkzeug for Rea {
         }]
     }
 
+    /// Kein Knopf „Verbindung testen“: rea arbeitet nur auf Dateien dieses
+    /// Geräts, ohne Adresse und ohne Anmeldung.
+    fn verbindungstest(&self) -> bool {
+        false
+    }
+
     /// `quiver-rea testen`: Baum bereitstellen und die Laufzeit fragen.
     async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
         crate::laufzeit::testen()

@@ -98,4 +98,20 @@ same applies to a parent issue. When creating, the project key is always read
 - Long texts are shortened via `max_chars` (default 4000) **with a note**; lists
   show `limit` entries (default 25, at most 100) and say whether there are more.
 
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Every site is asked for `myself`; the first line names the site and the account behind the token.
+
+```
+$ quiver-jira testen
+OK · firma · Alex Beispiel · 130 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 Decision record: [ADR 0008](../adr/0008-jira.md).

@@ -38,3 +38,8 @@ quiver-<tool> eintrag    # the library entry for mcp-quiver (JSON)
 quiver-<tool> testen     # check the access from the environment (exit 0 = ok)
 quiver-<tool>            # MCP over stdio
 ```
+
+`testen` is also what the **“Verbindung testen”** button in the quiver window runs. The
+entry carries `connectionTest: ["testen"]` for every program that has something to
+connect to, and nothing for the ones that only work on local files. How the output is
+shaped, why, and which program gets a button: [connection test](../verbindung.md).

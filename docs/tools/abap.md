@@ -351,6 +351,22 @@ valid in the session that obtained it.
 - When the process ends (stdin closed or SIGTERM) all known locks are released,
   at most 5 s; errors only to the log.
 
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. Every system in the list is logged on for real; the first line names the system with its client, the SAP user and the duration. A rejected password is final and never retried (`401`).
+
+```
+$ quiver-abap testen
+OK · A4H Mandant 100 · DEVELOPER · 158 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).
+
 Decision records: [ADR 0005](../adr/0005-adt-client-in-rust.md),
 [ADR 0006](../adr/0006-abap-schreiben.md),
 [ADR 0019](../adr/0019-abap-ausfuehren-und-loeschen.md).

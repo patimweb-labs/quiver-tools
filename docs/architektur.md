@@ -29,14 +29,15 @@ eingebunden.
 |---|---|---|
 | `umgebung` | `Zugang`: Felder aus `<NAME>_<FELD>` lesen, Pflichtfelder prüfen, `Profil` bauen | Umgebung des Prozesses |
 | `profil` | `Profil { name, werte, geheim }`, `ProfilFehler`; `Debug` zeigt Geheimnisse nie | keiner |
-| `eintrag` | `quiver_domain::Eintrag` als JSON: id, version, titel, beschreibung, laufzeit, felder | keiner |
+| `eintrag` | `quiver_domain::Eintrag` als JSON: id, version, titel, beschreibung, laufzeit, felder, `connectionTest` | keiner |
 | `net` | ein HTTP-Client (keine Weiterleitung, Frist, 8 MB), Adress- und Zertifikatsregel | keiner |
 | `schutz` | Schreibschutz aus der Werkzeugliste: was nicht `read_only_hint` ist, braucht `schreiben` | keiner |
 | `ablage` | Dateien nur im Arbeitsordner: relative Namen, keine Symlinks, kein Überschreiben | Dateisystem |
 | `schluessel` | Vertrag „Schlüssel vom Client“: `schluessel_vom_client`, `werkzeug_daten`, `auftrag`; Schlüssel wird beim Verwerfen genullt, `Debug` zeigt ihn nie | stdin + Umgebung |
 | `rechte` | Rechte an Tresor und Schlüsseln: Unix 0700/0600, Windows eine DACL ohne Vererbung nur für den Benutzer | Dateisystem |
 | `mcp` | `zugang`, `profile_tool`, `profile_antwort`, `server_info`, `kuerzen` | keiner |
-| `start` | `starten`, `aufruf_aus_args`, `Aufruf` (MCP, eintrag, testen, version, hilfe) | Prozess |
+| `start` | `starten`, `testen`, `aufruf_aus_args`, `Aufruf` (MCP, eintrag, testen, version, hilfe) | Prozess |
+| `verbindung` | `Bericht` (erste Zeile `OK · <was> · <wer> · <ms> ms`), `fehlerzeile` (Ursache + Abhilfe), `FRIST` 20 s – der Weg des Knopfes „Verbindung testen“ | keiner |
 | `zugaenge` | `Zugang { name, werte }`, `zugaenge()`, `mit_umgebung()` aus `QUIVER_ACCESS` (früher `QUIVER_ZUGAENGE`) | Umgebungsvariable |
 | `umzug` | Dateien und Ordner im Datenordner umbenennen, Verdrängtes als `<name>.old-<UTC>` beiseitelegen | Dateisystem |
 
@@ -141,6 +142,13 @@ Hinweis. Lange Texte über `mcp::kuerzen` an Wortgrenzen kürzen.
 | `--version` | Version auf stdout |
 | `--help` | kurze Hilfe auf stdout |
 | sonst | Meldung auf stderr, Exit 2 |
+
+`testen` ist auch der Weg des Knopfes **„Verbindung testen“** im quiver-Fenster:
+der Eintrag trägt dafür `connectionTest: ["testen"]`, gesteuert über
+`Werkzeug::verbindungstest`. Die erste Zeile der Ausgabe ist die Zusammenfassung
+für das Fenster, ein Fehler nennt dort Ursache und Abhilfe; die Frist im Programm
+ist mit 20 s kürzer als die 30 s des Clients. Alles dazu steht in
+[verbindung.md](verbindung.md).
 
 Begründung in [adr/0001-programm-geruest.md](adr/0001-programm-geruest.md) und
 [adr/0002-zugang-ueber-quiver-felder.md](adr/0002-zugang-ueber-quiver-felder.md).

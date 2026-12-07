@@ -45,19 +45,24 @@ pub fn zustandszeichen(dokument: &Dokument) -> String {
     }
 }
 
-/// Was `Werkzeug::testen` meldet (Unterbefehl `testen`).
-pub fn info(info: &Info) -> String {
-    let name = info
-        .user
-        .as_ref()
-        .and_then(|nutzer| nutzer.name.as_deref())
-        .unwrap_or("(unbekannt)");
-    let team = info
-        .team
+/// Der Arbeitsbereich aus `auth.info` – die „Site“ in der Zusammenfassung des
+/// Verbindungstests (`OK · <Arbeitsbereich> · <Konto> · <ms>`).
+pub fn arbeitsbereich(info: &Info) -> String {
+    info.team
         .as_ref()
         .and_then(|team| team.name.as_deref())
-        .unwrap_or("(unbekannter Arbeitsbereich)");
-    format!("Angemeldet als {name} in {team}")
+        .unwrap_or("(unbekannter Arbeitsbereich)")
+        .to_string()
+}
+
+/// Das angemeldete Konto aus `auth.info` – der Schlüssel gehört zu diesem
+/// Benutzer.
+pub fn konto(info: &Info) -> String {
+    info.user
+        .as_ref()
+        .and_then(|nutzer| nutzer.name.as_deref())
+        .unwrap_or("(unbekannt)")
+        .to_string()
 }
 
 /// Die Sammlungen eines Wikis.
@@ -369,13 +374,20 @@ mod tests {
     }
 
     #[test]
-    fn info_ist_ein_satz_ohne_geheimnis() {
+    fn arbeitsbereich_und_konto_bleiben_ohne_geheimnis() {
         let daten: Info = serde_json::from_value(json!({
             "user": { "name": "Ada", "email": "ada@example.test" },
             "team": { "name": "Firma", "url": "https://firma.getoutline.com" }
         }))
         .unwrap();
-        assert_eq!(f::info(&daten), "Angemeldet als Ada in Firma");
+        assert_eq!(f::arbeitsbereich(&daten), "Firma");
+        assert_eq!(f::konto(&daten), "Ada");
+
+        // Eine Antwort ohne `user` und `team` ist kein Fehler: der Test nennt
+        // trotzdem etwas, statt leer zu bleiben.
+        let leer: Info = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(f::arbeitsbereich(&leer), "(unbekannter Arbeitsbereich)");
+        assert_eq!(f::konto(&leer), "(unbekannt)");
     }
 
     #[test]

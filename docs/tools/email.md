@@ -100,3 +100,19 @@ switch.
 self-signed certificate. Because the host is loopback, the tool stays silent.
 The same switch also works for a real host (ADR 0018): it then means “accept any
 certificate”, and the answer says so with a warning.
+
+## Connection test
+
+The library entry carries `connectionTest: ["testen"]`, so quiver shows a
+**“Verbindung testen”** button for every access in this program. IMAP **and** SMTP are logged on; the first line names both servers and the address. A switched-off certificate check is reported in a line below.
+
+```
+$ quiver-email testen
+OK · IMAP imap.example.test und SMTP smtp.example.test · name@example.test · 120 ms
+```
+
+The first line is the summary the window shows. A failure ends with exit 1 and puts
+cause and remedy in the first line on stderr (certificate → the `ca_certificate`
+field, `401` → user, password or token, DNS or timeout → address and VPN). No
+password, token or header appears in any line. Background:
+[connection test](../verbindung.md).

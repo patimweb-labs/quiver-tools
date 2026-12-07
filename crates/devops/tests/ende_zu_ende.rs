@@ -475,8 +475,14 @@ fn testen_meldet_sich_an_der_attrappe_an() {
             String::from_utf8_lossy(&ausgabe.stderr)
         );
         let stdout = String::from_utf8_lossy(&ausgabe.stdout);
-        assert!(stdout.contains("1 Organisation(en) erreichbar"), "{stdout}");
-        assert!(stdout.contains(attrappe::BENUTZER), "{stdout}");
+        // Die erste Zeile ist die Zusammenfassung: Organisation, Konto, Dauer.
+        let erste = stdout.lines().next().unwrap_or_default();
+        assert!(
+            erste.starts_with(&format!("OK · beispiel · {} · ", attrappe::BENUTZER)),
+            "{stdout}"
+        );
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert_eq!(stdout.lines().count(), 1, "{stdout}");
         assert!(!stdout.contains(attrappe::PAT_A), "{stdout}");
 
         // `connectionData` ist Vorschau: mit `7.1` antwortet der Dienst mit
@@ -484,6 +490,56 @@ fn testen_meldet_sich_an_der_attrappe_an() {
         let aufrufe = server.aufzeichnung.zu("connectionData");
         assert_eq!(aufrufe.len(), 1, "{:?}", aufrufe.len());
         assert_eq!(aufrufe[0].api_version(), Some(attrappe::VORSCHAU_VERSION));
+    });
+}
+
+/// 401: die erste Zeile nennt die Ursache und die Abhilfe – und nie den PAT.
+#[test]
+fn testen_mit_ungueltigem_pat_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = attrappe::Attrappe::starte().await;
+        let mut zugaenge = zugaenge(&server.adresse, false);
+        zugaenge[0]["werte"]["pat"] = json!("pat-falsch-4711");
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-devops"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge.to_string())
+            .output()
+            .expect("quiver-devops testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&ausgabe.stdout).is_empty());
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(!erste.is_empty(), "keine Meldung: {stderr}");
+        assert!(
+            erste.contains("ungültig") || erste.contains("Anmeldung"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("pat-falsch-4711"), "{stderr}");
+    });
+}
+
+/// Ein Port, an dem nichts lauscht: nicht erreichbar, in einer Zeile erklärt.
+#[test]
+fn testen_bei_nicht_erreichbarer_organisation_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let horcher = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adresse = format!("http://{}", horcher.local_addr().unwrap());
+        drop(horcher);
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-devops"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge(&adresse, false).to_string())
+            .output()
+            .expect("quiver-devops testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(
+            erste.contains("Verbindung") || erste.contains("Adresse"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains(attrappe::PAT_A), "{stderr}");
     });
 }
 

@@ -38,23 +38,14 @@ fn main() -> ExitCode {
         }
         Aufruf::Testen => {
             // `testen` ist im Kern asynchron; hier genügt ein kleiner Lauf.
+            // Der Weg bleibt der des Kerns: gleiche Frist, gleiche Meldungen.
             let laufzeit = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build();
-            let ergebnis = match laufzeit {
-                Ok(laufzeit) => laufzeit.block_on(quiver_tools_kern::Werkzeug::testen(
-                    &Rea,
-                    &quiver_tools_kern::Profil::leer(),
-                )),
-                Err(fehler) => Err(anyhow::anyhow!("Laufzeit: {fehler}")),
-            };
-            match ergebnis {
-                Ok(text) => {
-                    println!("{text}");
-                    ExitCode::SUCCESS
-                }
+            match laufzeit {
+                Ok(laufzeit) => laufzeit.block_on(quiver_tools_kern::testen(Rea)),
                 Err(fehler) => {
-                    eprintln!("quiver-rea: {fehler}");
+                    eprintln!("quiver-rea: Laufzeit: {fehler}");
                     ExitCode::FAILURE
                 }
             }

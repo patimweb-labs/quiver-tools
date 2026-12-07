@@ -497,10 +497,42 @@ fn testen_meldet_sich_an_der_attrappe_an() {
             String::from_utf8_lossy(&ausgabe.stderr)
         );
         let stdout = String::from_utf8_lossy(&ausgabe.stdout);
-        assert!(stdout.contains("1 Site(s) erreichbar"), "{stdout}");
-        assert!(stdout.contains(attrappe::BENUTZER), "{stdout}");
+        // Die erste Zeile ist die Zusammenfassung: Site, Konto, Dauer.
+        let erste = stdout.lines().next().unwrap_or_default();
+        assert!(
+            erste.starts_with(&format!("OK · firma · {} · ", attrappe::BENUTZER)),
+            "{stdout}"
+        );
+        assert!(erste.ends_with(" ms"), "{stdout}");
+        assert_eq!(stdout.lines().count(), 1, "{stdout}");
         assert!(!stdout.contains(attrappe::TOKEN_A), "{stdout}");
         assert!(!stdout.contains(attrappe::EMAIL), "{stdout}");
+    });
+}
+
+/// 401: die erste Zeile nennt die Ursache und die Abhilfe – und nie das Token.
+#[test]
+fn testen_mit_ungueltigem_token_nennt_die_ursache() {
+    let laufzeit = tokio::runtime::Runtime::new().unwrap();
+    laufzeit.block_on(async {
+        let server = attrappe::Attrappe::starte().await;
+        let mut zugaenge = zugaenge(&server.adresse, false);
+        zugaenge[0]["werte"]["api_token"] = json!("token-falsch-4711");
+        let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-confluence"))
+            .arg("testen")
+            .env("QUIVER_ACCESS", zugaenge.to_string())
+            .output()
+            .expect("quiver-confluence testen startet nicht");
+        assert_eq!(ausgabe.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&ausgabe.stdout).is_empty());
+        let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+        let erste = stderr.lines().next().unwrap_or_default();
+        assert!(!erste.is_empty(), "keine Meldung: {stderr}");
+        assert!(
+            erste.contains("Anmeldung") || erste.contains("Token"),
+            "{stderr}"
+        );
+        assert!(!stderr.contains("token-falsch-4711"), "{stderr}");
     });
 }
 

@@ -9,10 +9,18 @@
 //! | Art | lesen | schreiben |
 //! |---|---|---|
 //! | `main` | Objektstruktur (`sourceUri`, oft `…/includes/implementations`) | dieselbe Adresse |
-//! | `testclasses` | `…/includes/testclasses` | `…/includes/testclasses/source/main` |
-//! | `definitions` | `…/includes/definitions` | `…/includes/definitions/source/main` |
-//! | `implementations` | `…/includes/implementations` | `…/includes/implementations/source/main` |
-//! | `macros` | `…/includes/macros` | `…/includes/macros/source/main` |
+//! | `testclasses` | `…/includes/testclasses` | `…/includes/testclasses` |
+//! | `definitions` | `…/includes/definitions` | `…/includes/definitions` |
+//! | `implementations` | `…/includes/implementations` | `…/includes/implementations` |
+//! | `macros` | `…/includes/macros` | `…/includes/macros` |
+//!
+//! **Ein Klassen-Include wird ohne `/source/main` geschrieben** (Abnahme am
+//! echten System, F2): ein `PUT` auf `…/includes/<art>/source/main` antwortet
+//! dort mit `404 No suitable resource found`, ein `PUT` auf `…/includes/<art>`
+//! mit `lockHandle` und optional `corrNr` nimmt den Quelltext an. Nur `main`
+//! behält seine Adresse aus der Objektstruktur (bei Klassen ist das
+//! `…/includes/implementations`, bei einem Programm `…/programs/…/source/main`).
+//! Die Sperre liegt in beiden Fällen auf dem Objekt, nicht auf dem Include.
 //!
 //! Zwei Regeln der Vorgabe stehen hier, weil sie **vor** jeder Anfrage gelten:
 //!
@@ -92,11 +100,15 @@ impl Art {
     }
 
     /// Die Adresse zum **Schreiben** (`PUT …?lockHandle=…&corrNr=…`).
+    ///
+    /// Ein Klassen-Include nimmt den Quelltext **ohne** `/source/main` an –
+    /// mit dem Zusatz antwortet SAP mit `404 No suitable resource found`
+    /// (Abnahme F2). `main` bleibt bei der Adresse aus der Objektstruktur.
     pub fn schreib_url(&self, objekt_url: &str, haupt_url: &str) -> String {
         if self.ist_haupt() {
             return haupt_url.to_string();
         }
-        format!("{}/includes/{}/source/main", basis(objekt_url), self.name())
+        format!("{}/includes/{}", basis(objekt_url), self.name())
     }
 }
 
@@ -259,13 +271,19 @@ mod tests {
             Art::Testclasses.lese_url(KLASSE, "egal"),
             "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses"
         );
+        // Geschrieben wird **ohne** `/source/main`: mit dem Zusatz antwortet
+        // SAP mit 404 „No suitable resource found“ (Abnahme F2).
         assert_eq!(
             Art::Testclasses.schreib_url(KLASSE, "egal"),
-            "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses/source/main"
+            "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses"
         );
         assert_eq!(
             Art::Definitions.schreib_url("/sap/bc/adt/oo/classes/zcl_demo/", "egal"),
-            "/sap/bc/adt/oo/classes/zcl_demo/includes/definitions/source/main"
+            "/sap/bc/adt/oo/classes/zcl_demo/includes/definitions"
+        );
+        assert_eq!(
+            Art::Implementations.schreib_url(KLASSE, "egal"),
+            "/sap/bc/adt/oo/classes/zcl_demo/includes/implementations"
         );
         assert_eq!(
             Art::Macros.lese_url(KLASSE, "egal"),
@@ -277,7 +295,12 @@ mod tests {
                 "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses",
                 "egal"
             ),
-            "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses/source/main"
+            "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses"
+        );
+        // Lesen und Schreiben sind für ein Include dieselbe Adresse.
+        assert_eq!(
+            Art::Macros.schreib_url(KLASSE, "egal"),
+            Art::Macros.lese_url(KLASSE, "egal")
         );
         assert_eq!(
             anlege_url(KLASSE),

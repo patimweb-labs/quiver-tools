@@ -616,8 +616,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     }
 
     // 8a) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
-    //     Textelemente.
+    //     Textelemente. Ein Klassen-Include schreibt SAP **ohne**
+    //     `/source/main`; mit dem Zusatz antwortet es mit 404 (Abnahme F2).
     if methode == "PUT" {
+        if pfad.contains("/includes/")
+            && pfad.ends_with("/source/main")
+            && !pfad.contains("/groups/")
+        {
+            return antwort(StatusCode::NOT_FOUND, "No suitable resource found");
+        }
         return schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
@@ -1463,6 +1470,15 @@ fn include_lesen(zustand: &Zustand, pfad: &str, kopf: &HeaderMap) -> Response {
     }
     let art = pfad.rsplit('/').next().unwrap_or_default();
     let lage = griff(&zustand.lage);
+    // Geschrieben wird unter der Adresse des Includes selbst; wer es danach
+    // liest, bekommt genau diesen Quelltext (Rundlauf).
+    if let Some(inhalt) = lage.geschrieben.get(pfad) {
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            inhalt,
+        );
+    }
     let inhalt = match art {
         "main" | "implementations" => Some(QUELLTEXT.to_string()),
         "definitions" => Some(DEFINITIONS.to_string()),

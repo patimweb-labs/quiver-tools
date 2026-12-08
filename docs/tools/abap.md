@@ -244,10 +244,19 @@ object, so the lock goes to the class and not to the include.
   text/plain”, and a class without that include used to produce the misleading
   “… does not have any inactive version”. Now the answer says
   `ZCL_DEMO hat kein Include macros` and names the ones that exist.
-- **Writing** goes to `<class-url>/includes/<name>/source/main`; the lock is on
-  the **class**. The `testclasses` include is read first and created only when it
-  is missing (`POST <class-url>/includes` with `class:includeType`); a second POST
-  on an existing include is refused by SAP.
+- **Writing** goes to `<class-url>/includes/<name>` — **without**
+  `/source/main`. With the suffix SAP answers `404 No suitable resource found`
+  for `testclasses`, `definitions`, `implementations` and `macros`; only the main
+  source keeps its address from the object structure. Sanity check from the
+  acceptance run: `PUT …/includes/testclasses/source/main` → 404,
+  `PUT …/includes/testclasses?lockHandle=…` → 200. The lock is on the **class**
+  in both cases.
+- **Creating an include** happens only when reading it answers `404` (a class
+  that was just created and never activated). The `POST <class-url>/includes`
+  with `class:includeType` runs first, then the write. Any other error while
+  reading — wrong media type, server error — is no proof of a missing include
+  and creates nothing; a second POST on an existing include is refused by SAP
+  (“could not be successfully created”).
 - **One lock, several includes.** With `lockHandle` from `abap_lock`, main source
   and test classes can be written one after the other under the same lock —
   session, cookies and lock survive the tool calls, and one `abap_activate` at the

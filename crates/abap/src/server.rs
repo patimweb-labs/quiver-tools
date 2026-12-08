@@ -1550,7 +1550,7 @@ impl AbapServer {
         // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört – und
         // über die **Leseadresse** des Includes, die auch bei einer
         // Funktionsgruppe `/programs/includes` bleibt (Vorgabe 4).
-        let leseadresse = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
+        let leseadresse = art.lese_url(&objekt.objekt_url, &objekt.quelltext_url);
         if !p.allow_shrink.unwrap_or(false) {
             if let Some(gespeichert) = self.gespeicherte_quelle(&system, &leseadresse).await {
                 if teile::zu_kurz(&p.source, &gespeichert) {
@@ -2807,6 +2807,35 @@ impl AbapServer {
         }
     }
 
+    /// Liefert ADT für dieses Include ein „gibt es nicht“ (404)?
+    ///
+    /// Nur dann legt `teil_schreiben` das Include an. Ein anderer Fehler – ein
+    /// falscher Medientyp, ein Serverfehler – ist **kein** Beweis für ein
+    /// fehlendes Include; ein `POST` darauf würde bei SAP mit „could not be
+    /// successfully created“ enden.
+    async fn fehlt_das_include(&self, system: &System, url: &str) -> bool {
+        let Ok(client) = Self::client(system) else {
+            return false;
+        };
+        match client
+            .anfrage(&Anfrage::holen(url).mit_annahme("text/plain"))
+            .await
+        {
+            Ok(_) => false,
+            Err(fehler) => {
+                let fehlt = fehlt_das_ziel(&fehler);
+                if !fehlt {
+                    tracing::debug!(
+                        system = %system.name,
+                        ziel = %url,
+                        "Include nicht lesbar: {fehler}"
+                    );
+                }
+                fehlt
+            }
+        }
+    }
+
     /// Eine gespeicherte Quelle lesen, um sie mit der neuen zu vergleichen.
     ///
     /// Kein Fehler, wenn es sie nicht gibt (ein Include entsteht erst): dann
@@ -2854,16 +2883,18 @@ impl AbapServer {
             .await;
         let mut angelegt = false;
 
-        // Das Test-Include gibt es erst, wenn es angelegt ist. Ein POST auf ein
-        // vorhandenes Include lehnt ADT ab, deshalb immer erst lesen.
-        if art == teile::Art::Testclasses
+        // Ein Include gibt es erst, wenn es angelegt ist – und zwar jedes, nicht
+        // nur `testclasses`. Ein POST auf ein vorhandenes Include lehnt ADT ab
+        // („could not be successfully created“), deshalb entscheidet ein `GET`
+        // vorher: nur ein **404** führt zum Anlegen (Abnahme F2). Ein anderer
+        // Fehler (etwa 406 oder 500) legt nichts an – der `PUT` meldet ihn dann.
+        if !art.ist_haupt()
             && self
-                .gespeicherte_quelle(
+                .fehlt_das_include(
                     system,
                     &art.lese_url(&objekt.objekt_url, &objekt.quelltext_url),
                 )
                 .await
-                .is_none()
         {
             let anfrage = mit_transport(
                 Anfrage::senden(

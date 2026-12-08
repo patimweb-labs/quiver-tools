@@ -1872,17 +1872,19 @@ async fn ein_testklassen_include_wird_erst_geprueft_dann_angelegt() {
         anlegen.rumpf
     );
 
-    // Geschrieben wird auf `/source/main` des Includes, in derselben Sitzung.
+    // Geschrieben wird unter der Adresse des Includes selbst – **ohne**
+    // `/source/main` (Abnahme F2) – in derselben Sitzung.
     let put = attrappe
         .aufzeichnung
-        .zu_mit("/includes/testclasses/source/main", "PUT")
-        .pop()
+        .zu_mit("/includes/testclasses", "PUT")
+        .into_iter()
+        .find(|aufruf| aufruf.pfad == "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses")
         .expect("kein PUT auf das Include");
     assert_eq!(put.feld("lockHandle"), Some("LH1"));
     assert!(put.ist_stateful());
     assert_eq!(put.cookie, anlegen.cookie, "dieselbe Sitzung");
     let angekommen = attrappe
-        .geschrieben("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses/source/main")
+        .geschrieben("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses")
         .expect("kein Rumpf angekommen");
     assert_eq!(angekommen, TESTQUELLE.replace('\n', "\r\n"));
 
@@ -1910,6 +1912,92 @@ async fn ein_testklassen_include_wird_erst_geprueft_dann_angelegt() {
     .await;
     assert!(text.contains("ist freigegeben"), "{text}");
     assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn ein_include_wird_ohne_source_main_geschrieben() {
+    // Am echten System nachgestellt: `PUT <klasse>/includes/<art>/source/main`
+    // antwortet mit 404 „No suitable resource found“. Richtig ist
+    // `PUT <klasse>/includes/<art>?lockHandle=…&corrNr=…`; die Sperre bleibt auf
+    // der Klasse (Abnahme F2). Ein Include, das es noch nicht gibt, wird
+    // vorher per POST angelegt.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let sperre = antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(sperre.contains("Lock-Handle: LH1"), "{sperre}");
+
+    for (art, quelle) in [
+        ("testclasses", TESTQUELLE),
+        (
+            "definitions",
+            "CLASS lcl_helper DEFINITION.\n  PUBLIC SECTION.\n    METHODS help.\n  ENDMETHOD.\nENDCLASS.",
+        ),
+        ("implementations", TESTQUELLE),
+        ("macros", "DEFINE demo.\n  WRITE 'Hallo'.\nEND-OF-DEFINITION."),
+    ] {
+        let text = antwort(
+            &server,
+            "abap_write",
+            json!({
+                "name": "ZCL_DEMO",
+                "include": art,
+                "source": quelle,
+                "lockHandle": "LH1",
+                "allow_shrink": true
+            }),
+        )
+        .await;
+        assert!(text.contains(&format!("Include {art}")), "{art}: {text}");
+
+        let erwartet = format!("/sap/bc/adt/oo/classes/zcl_demo/includes/{art}");
+        let put = attrappe
+            .aufzeichnung
+            .zu_mit(&format!("/includes/{art}"), "PUT")
+            .into_iter()
+            .find(|aufruf| aufruf.pfad == erwartet)
+            .unwrap_or_else(|| panic!("kein PUT auf {erwartet}"));
+        assert_eq!(put.feld("lockHandle"), Some("LH1"), "{art}");
+        assert!(put.ist_stateful(), "{art}");
+        // Die alte Adresse mit `/source/main` bekommt keinen einzigen PUT –
+        // SAP antwortet dort mit 404.
+        assert_eq!(
+            attrappe
+                .aufzeichnung
+                .anzahl_mit(&format!("/includes/{art}/source/main"), "PUT"),
+            0,
+            "{art}: mit /source/main antwortet SAP mit 404"
+        );
+
+        // Ein Include, das es nicht gab, wurde vorher angelegt (`macros` in
+        // dieser Klasse nicht, `testclasses` auch nicht).
+        if art == "macros" {
+            assert!(
+                attrappe.include_da(&format!(
+                    "/sap/bc/adt/oo/classes/zcl_demo/includes/{art}"
+                )),
+                "macros wurde nicht angelegt"
+            );
+        }
+
+        // Und was geschrieben wurde, kommt beim Lesen wieder heraus.
+        let gelesen = antwort(&server, "abap_read", json!({ "name": "ZCL_DEMO", "include": art })).await;
+        let erste_zeile = quelle.lines().next().unwrap_or_default();
+        assert!(gelesen.contains(erste_zeile), "{art}: {gelesen}");
+    }
+
+    // Die Sperre blieb die ganze Zeit auf der Klasse und ist noch da.
+    assert_eq!(attrappe.offene_locks(), 1);
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu_mit("/sap/bc/adt/oo/classes/zcl_demo", "POST")
+            .into_iter()
+            .filter(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+            .count(),
+        1,
+        "eine Sperre für alle Includes"
+    );
 }
 
 #[tokio::test]
@@ -1993,7 +2081,7 @@ async fn ein_leerer_quelltext_leert_das_include_und_sagt_es() {
     assert_eq!(
         attrappe
             .aufzeichnung
-            .anzahl_mit("/includes/testclasses/source/main", "PUT"),
+            .anzahl_mit("/includes/testclasses", "PUT"),
         1
     );
 }
@@ -2093,7 +2181,7 @@ async fn eine_include_adresse_geht_auf_die_klasse_und_ihr_include() {
     assert_eq!(sperre.pfad, "/sap/bc/adt/oo/classes/zcl_demo");
     let put = attrappe
         .aufzeichnung
-        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .zu_mit("/includes/testclasses", "PUT")
         .pop()
         .expect("kein PUT");
     assert_eq!(put.cookie, sperre.cookie, "dieselbe Sitzung");
@@ -2139,7 +2227,7 @@ async fn eine_aufgabe_wird_ueber_e070_zum_auftrag() {
     );
     let put = attrappe
         .aufzeichnung
-        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .zu_mit("/includes/testclasses", "PUT")
         .pop()
         .expect("kein PUT");
     assert_eq!(

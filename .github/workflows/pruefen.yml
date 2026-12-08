@@ -108,6 +108,22 @@ jobs:
       - name: Doctests
         run: cargo test --doc --workspace
 
+      # Dieselbe Datei, die am Release als `ENTRIES.json` neben den Archiven
+      # liegt (`verteilung/eintraege.sh`), hier aus den frisch gebauten
+      # Programmen: je Werkzeug muss `eintrag` gültiges JSON mit `id` und
+      # `version` gleich der Arbeitsbereichs-Version liefern. Ein Programm, das
+      # den Befehl verliert oder eine falsche Version meldet, fällt hier auf
+      # statt erst beim Veröffentlichen. Einmal genügt — der Eintrag ist
+      # plattformneutral.
+      - name: Bibliothekseinträge
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --workspace --bins
+          verteilung/eintraege.sh \
+            "${CARGO_TARGET_DIR:-target}/debug" \
+            "$(verteilung/version.sh)" \
+            "$RUNNER_TEMP/ENTRIES.json"
+
   nur_doku:
     name: Nur Doku
     needs: umfang

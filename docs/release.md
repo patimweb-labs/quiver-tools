@@ -185,6 +185,50 @@ läuft, hilft niemandem.
 - `--locked`: gebaut wird genau der Stand aus `Cargo.lock`, damit ein Release
   reproduzierbar ist.
 
+## Die Bibliothekseinträge im Release
+
+Neben den Archiven liegt am Release **`ENTRIES.json`**: die Bibliothekseinträge
+**aller** Programme in einer Datei, je Eintrag genau das, was
+`quiver-<tool> eintrag` ausgibt — nichts umbenannt, nichts ergänzt, nach `id`
+sortiert:
+
+```json
+{
+ "version": "0.9.0",
+ "entries": [
+  { "id": "abap", "version": "0.9.0", "titel": "ABAP", "laufzeit": { … }, "mehrfach": { … }, "connectionTest": ["testen"] },
+  { "id": "blender", "version": "0.9.0", … }
+ ]
+}
+```
+
+Wozu: mcp-quiver hält die Einträge in seiner Datenbank. Ein neues Release ändert
+dort nichts — ein neues Feld (etwa der Schalter `execute` bei ABAP) oder
+`connectionTest` käme nie an. Mit `ENTRIES.json` gleicht der Server seine
+Bibliothek gegen das Release ab, statt die Programme einzeln zu fragen.
+
+Erzeugt wird die Datei von **`verteilung/eintraege.sh <ordner> <version>
+[ausgabedatei]`** — damit lokal und im Workflow derselbe Weg gilt:
+
+- Grundlage sind die **gebauten** Programme, nicht `cargo run`: geprüft und
+  ausgeliefert wird dasselbe Programm, und der Lauf braucht keinen zweiten Bau.
+  Im Release-Lauf ist das der entpackte **Linux-x86_64**-Tarball (die Programme
+  laufen auf dem Läufer); der Eintrag ist plattformneutral, denn `laufzeit.befehl`
+  ist `quiver-<tool>` und nie ein Pfad.
+- Der Lauf bricht ab, wenn ein Programm `eintrag` nicht kann, die Ausgabe kein
+  gültiges JSON-Objekt ist, `id` oder `version` fehlt, eine `version` nicht der
+  Release-Version entspricht oder eine Kennung doppelt vorkommt.
+- Verglichen wird mit den `[[bin]]`-Abschnitten in `crates/*/Cargo.toml`: ein
+  Programm, das fehlt, fällt auf, statt still aus der Datei zu verschwinden.
+- Die Datei entsteht **vor** den Prüfsummen (`SHA256SUMS` deckt sie mit ab) und
+  steht mit im Release-Text.
+
+Derselbe Aufruf läuft im Prüflauf (`pruefen.yml`, Linux): dort entsteht die Datei
+aus den frisch gebauten Programmen, und je Werkzeug muss `eintrag` gültiges JSON
+mit `id` und `version` gleich der Arbeitsbereichs-Version liefern. Ein Programm,
+das den Befehl verliert oder eine falsche Version meldet, fällt dort auf statt
+erst beim Veröffentlichen.
+
 ## Die Prüfung vor der Veröffentlichung
 
 `verteilung/pruefen.sh` arbeitet auf dem **Archiv**, nicht auf `target/` — geprüft
@@ -235,6 +279,16 @@ verteilung/version.sh                  # Version aus [workspace.package]
 verteilung/release-ziel.sh             # was dieser Lauf täte (braucht EREIGNIS, REF, …)
 verteilung/paket.sh                    # bauen, strippen, signieren, dist/*.tar.gz
 verteilung/pruefen.sh dist/quiver-tools-*.tar.gz
+```
+
+`verteilung/eintraege.sh <ordner> <version> [ausgabedatei]` will einen Ordner mit
+fertigen Programmen — das Release nimmt dafür den entpackten Linux-x86_64-Tarball,
+lokal genügt der Debug-Bau:
+
+```bash
+cargo build --workspace --bins
+verteilung/eintraege.sh "${CARGO_TARGET_DIR:-target}/debug" "$(verteilung/version.sh)" ENTRIES.json
+```
 ```
 
 `quiver-rea` allein, ohne das ganze Archiv:

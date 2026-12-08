@@ -3,6 +3,9 @@ target-pi/
 .env
 .DS_Store
 dist/
+# `verteilung/eintraege.sh` schreibt ohne Zielpfad hierher; die Datei entsteht
+# am Release aus den gebauten Programmen und gehört nicht ins Repo.
+ENTRIES.json
 
 # Die Nutzlast für quiver-rea: Node, rea und Lizenzen, gepackt beim Bau
 # (`verteilung/rea-bauen.sh`); bis zu 300 MB, nie im Repo.

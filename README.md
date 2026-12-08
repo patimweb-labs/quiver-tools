@@ -79,6 +79,12 @@ quiver-outline             # MCP over stdio
 
 Archives per system and `SHA256SUMS` are on the
 [releases page](https://github.com/patimweb-labs/quiver-tools/releases/latest).
+Next to them lies `ENTRIES.json`: the library entries of **all** programs in one
+file (`{ "version", "entries" }`, each entry exactly what `quiver-<tool> eintrag`
+prints, sorted by `id`). The quiver server compares its library against it, so a
+new field or `connectionTest` reaches existing setups with the next release
+instead of waiting for someone to re-enter it by hand
+([Releases](docs/release.md)).
 
 ## Documentation
 

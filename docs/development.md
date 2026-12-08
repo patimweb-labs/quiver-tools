@@ -98,7 +98,17 @@ Two kinds of test keep the contracts honest:
   without a switch every writing tool really is blocked. A second contract test
   (`crates/kern/tests/eintrag_namen.rs`) pins the field names of every library
   entry, because quiver stores the user's values and secrets under exactly those
-  names.
+  names — and checks that every entry carries the workspace version.
+- **The release file** (`verteilung/eintraege.sh`) turns the built programs into
+  `ENTRIES.json`: `quiver-<tool> eintrag` for every program, validated and sorted
+  by `id`. The same call runs in `pruefen.yml` (Linux) against freshly built
+  binaries, so a program that loses `eintrag` fails the pull request, not the
+  release. Locally:
+
+  ```bash
+  cargo build --workspace --bins
+  verteilung/eintraege.sh "${CARGO_TARGET_DIR:-target}/debug" "$(verteilung/version.sh)"
+  ```
 
 The mocks answer in the *service shape* of the real API, not in a shape that suits
 the tool: REST 7.1 envelopes (`count`, `value`, `url`, `_links`, `rev`), real ADT

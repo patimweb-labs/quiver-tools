@@ -667,7 +667,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                 "Das Paket liegt nicht im Kundennamensraum.",
             );
         }
-        let lokal = name.starts_with('$');
+        // Ein Paket unter einem lokalen Oberpaket ist selbst lokal: SAP nimmt
+        // dort keinen Transport, also braucht es auch keine Aufzeichnung.
+        let oberpaket = rumpf
+            .split("<pak:superPackage adtcore:name=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or_default()
+            .to_string();
+        let lokal = name.starts_with('$') || oberpaket.starts_with('$');
         if !lokal && !rumpf.contains("pak:recordChanges=\"true\"") {
             return antwort(
                 StatusCode::BAD_REQUEST,

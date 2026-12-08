@@ -428,7 +428,8 @@ impl AbapServer {
                 "abap_create_object",
                 "Create object",
                 "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, TABL/DT, \
-                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is `$TMP` or a customer \
+                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is a local one (`$…`, \
+                 e.g. `$TMP` or a sub-package like `$TMP_DEMO`) or a customer \
                  has to be in the customer namespace. `language` is the original language (default \
                  `EN`) for `adtcore:language` and `adtcore:masterLanguage`. A function module \
                  (`FUGR/FF`) needs `functionGroup`: the group has to exist (checked first), the \
@@ -486,8 +487,8 @@ impl AbapServer {
             schreibend::<MeldungsklasseAnlegenParam>(
                 "abap_messageclass_create",
                 "Create message class",
-                "Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its \
-                 address. `language` is the original language (default `EN`). Only with `write` \
+                "Creates a message class (`MSAG/N`) in a local package (`$…`, e.g. `$TMP`) or a \
+                 customer package and returns its address. `language` is the original language (default `EN`). Only with `write` \
                  switched on and only in the customer namespace (Z*, Y*, /…/). Messages are set \
                  afterwards with abap_messages_set.",
             ),
@@ -508,7 +509,8 @@ impl AbapServer {
                 "Create package",
                 "Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages` and returns its \
                  address. Only `$…` and customer packages (Z*, Y*, /…/); `superPackage` has to be \
-                 `$TMP` or a customer package, and a package under a local one becomes local too. \
+                 a local package (`$…`) or a customer package, and a package under a local one \
+                 becomes local too. \
                  A local package gets software component `LOCAL`, no transport layer and no change \
                  recording; a transportable one needs `recordChanges=\"true\"` (otherwise SAP \
                  answers “Change recording must be activated”), and its `softwareComponent` and \
@@ -526,8 +528,8 @@ impl AbapServer {
                  (table and structure), DOMA and DTEL; **not** for function groups, search helps, \
                  maintenance views or TOBJ entries — those need the object catalogue (SE03), and \
                  the tool refuses them before any request. Source and target package have to be \
-                 `$TMP` or a customer package; `transport` is the request, the object is moved into \
-                 it.",
+                 a local package (`$…`) or a customer package; `transport` is the request, the \
+                 object is moved into it.",
             ),
         ]
     }
@@ -1849,13 +1851,7 @@ impl AbapServer {
         } else {
             let paket = pflicht(p.parent_name.as_deref().unwrap_or_default(), "parentName")?;
             if !schreiben::paket_erlaubt(paket) {
-                return Err(McpError::invalid_params(
-                    format!(
-                        "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                         Kundenpakete (Z*, Y*, /…/)."
-                    ),
-                    None,
-                ));
+                return Err(paket_nicht_erlaubt("Paket", paket));
             }
             paket
         };
@@ -2158,13 +2154,7 @@ impl AbapServer {
         }
         let paket = pflicht(&p.package, "package")?;
         if !schreiben::paket_erlaubt(paket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
+            return Err(paket_nicht_erlaubt("Paket", paket));
         }
         let beschreibung = pflicht(&p.description, "description")?;
         let sprache = sprache(p.language.as_deref())?;
@@ -2330,13 +2320,7 @@ impl AbapServer {
             ));
         }
         if !schreiben::paket_erlaubt(&oberpaket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Oberpaket „{oberpaket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
+            return Err(paket_nicht_erlaubt("Oberpaket", &oberpaket));
         }
         let art = paket::Art::aus_text(p.package_type.as_deref())
             .map_err(|text| McpError::invalid_params(text, None))?;
@@ -2440,13 +2424,7 @@ impl AbapServer {
         self.namensraum_pruefen(&objekt_param)?;
         let neues_paket = pflicht(&p.new_package, "newPackage")?.to_uppercase();
         if !schreiben::paket_erlaubt(&neues_paket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Zielpaket „{neues_paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
+            return Err(paket_nicht_erlaubt("Zielpaket", &neues_paket));
         }
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
@@ -3292,6 +3270,22 @@ fn ddic_art(wert: &str) -> Result<ddic::Art, McpError> {
 }
 
 /// Die Meldung zu einem Handle, der nicht aus dieser Sitzung stammt.
+/// Die Meldung, wenn ein Paket außerhalb des erlaubten Bereichs liegt.
+///
+/// Erlaubt sind **alle** lokalen Pakete (`$…` – SAP transportiert sie nie) und
+/// Kundenpakete (`Z*`, `Y*`, `/…/`). `$TMP` ist nur der bekannteste lokale
+/// Fall (Abnahme am echten System, F1).
+fn paket_nicht_erlaubt(was: &str, paket: &str) -> McpError {
+    McpError::invalid_params(
+        format!(
+            "Das {was} „{paket}“ ist nicht erlaubt – erlaubt sind lokale Pakete (`$…`, jedes \
+             Paket, das mit `$` beginnt, z. B. `$TMP` oder `$TMP_DEMO`) und Kundenpakete \
+             (Z*, Y*, /…/)."
+        ),
+        None,
+    )
+}
+
 fn unbekannter_handle() -> McpError {
     McpError::invalid_params(
         "Lock-Handle unbekannt – erst abap_lock aufrufen. Ein Handle gilt nur in der Sitzung, \
@@ -3968,7 +3962,7 @@ pub struct AnlegenParam {
     pub object_type: String,
     /// Name des neuen Objekts, z. B. `ZCL_NEU`.
     pub name: String,
-    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/). Bei
+    /// Paket, in das angelegt wird (lokal `$…`, z. B. `$TMP`, sonst Z*, Y*, /…/). Bei
     /// `FUGR/FF` nicht nötig: der Baustein liegt im Paket der Funktionsgruppe.
     #[serde(default, rename = "parentName")]
     pub parent_name: Option<String>,
@@ -4076,7 +4070,7 @@ pub struct MeldungsklasseAnlegenParam {
     pub system: Option<String>,
     /// Name der neuen Nachrichtenklasse, z. B. `ZDEMO_MSG`.
     pub name: String,
-    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/).
+    /// Paket, in das angelegt wird (lokal `$…`, z. B. `$TMP`, sonst Z*, Y*, /…/).
     #[serde(rename = "package", alias = "parentName")]
     pub package: String,
     /// Beschreibung der Nachrichtenklasse.

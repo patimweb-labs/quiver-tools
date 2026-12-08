@@ -83,7 +83,7 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
-| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in a local package (`$…`) or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
 | `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
 | `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
@@ -132,9 +132,10 @@ ENDCLASS.
 `POST /sap/bc/adt/packages` with
 `application/vnd.sap.adt.packages.v2+xml` as `Content-Type` **and** `Accept`.
 
-- **Only customer packages**: `$…`, `Z*`, `Y*`, `/ns/…`. `superPackage` has to
-  be `$TMP` or a customer package as well; a customer package below a SAP
-  package would not be maintainable.
+- **Only customer packages**: every local package (`$…` — `$TMP` is just the
+  best-known one, `$TMP_ADT_DEVELOPMENT` or `$TMP_DEMO` behave the same), `Z*`,
+  `Y*`, `/ns/…`. `superPackage` has to be a local or a customer package as
+  well; a customer package below a SAP package would not be maintainable.
 - **A package below a local one is local.** `$…` or a super package of `$…`
   means software component `LOCAL`, no transport layer,
   `recordChanges="false"` and **no `corrNr`** — a local package is not
@@ -168,8 +169,9 @@ ENDCLASS.
    `200` alone does not. Anything else is reported as a failure, naming the
    package TADIR still holds.
 
-Source and target package both have to be `$TMP` or a customer package, and an
-object that already sits in the target is refused before any request.
+Source and target package both have to be a local package (`$…`) or a
+customer package, and an object that already sits in the target is refused
+before any request.
 
 The refactoring does **not** work for everything: it is verified for classes
 (`CLAS`), interfaces (`INTF`), tables and structures (`TABL`), domains (`DOMA`)
@@ -468,8 +470,8 @@ Three guards stand in front of every change:
    system by accident.
 2. **Customer namespace only.** Writing, locking and creating only touch objects
    named `Z*`, `Y*` or `/namespace/name`; for `abap_create_object` the package
-   must be `$TMP` or a customer package as well. Everything else is rejected
-   without a request.
+   must be a local package (`$…`) or a customer package as well. Everything
+   else is rejected without a request.
 3. **`source` up to 2 MB**, otherwise an error without a request.
 
 ## Execute switch

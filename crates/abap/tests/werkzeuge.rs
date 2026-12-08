@@ -4313,3 +4313,72 @@ async fn ein_paketwechsel_ohne_bestaetigung_von_tadir_ist_kein_erfolg() {
         fehler.message
     );
 }
+
+// ------------------------- Lokale Unterpakete (Abnahme am echten System, F1)
+
+#[tokio::test]
+async fn ein_lokales_unterpaket_traegt_jedes_anlegende_werkzeug() {
+    // `$TMP_DEMO` ist ein lokales Paket wie `$TMP`: SAP transportiert es nie.
+    // Bis zur Abnahme galt nur `$TMP` selbst als erlaubt, jedes Unterpaket
+    // wurde mit „ist nicht erlaubt“ abgelehnt.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // 1) Ein Objekt darin anlegen.
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "CLAS/OC",
+            "name": "ZCL_DEMO_LOKAL",
+            "parentName": "$TMP_DEMO",
+            "description": "Demo"
+        }),
+    )
+    .await;
+    assert!(text.contains("ZCL_DEMO_LOKAL"), "{text}");
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/oo/classes", "POST")
+        .pop()
+        .expect("kein POST zum Anlegen");
+    assert!(
+        angelegt
+            .rumpf
+            .contains("<adtcore:packageRef adtcore:name=\"$TMP_DEMO\"/>"),
+        "{}",
+        angelegt.rumpf
+    );
+
+    // 2) Eine Nachrichtenklasse darin anlegen.
+    let text = antwort(
+        &server,
+        "abap_messageclass_create",
+        json!({ "name": "ZDEMO_QV_MSG", "package": "$TMP_DEMO", "description": "Demo" }),
+    )
+    .await;
+    assert!(text.contains("in $TMP_DEMO angelegt"), "{text}");
+
+    // 3) Ein Paket unter einem lokalen Oberpaket: es erbt dessen Lokalität.
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({ "name": "ZDEMO_LOKAL", "superPackage": "$TMP_DEMO", "description": "Demo" }),
+    )
+    .await;
+    assert!(
+        text.contains("Paket ZDEMO_LOKAL in $TMP_DEMO angelegt"),
+        "{text}"
+    );
+    assert!(text.contains("Lokales Paket"), "{text}");
+    assert_eq!(attrappe.paket_angelegt("ZDEMO_LOKAL").as_deref(), Some(""));
+
+    // 4) Ein Objekt in ein lokales Paket verschieben.
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "$TMP_DEMO" }),
+    )
+    .await;
+    assert!(text.contains("nach $TMP_DEMO gewechselt"), "{text}");
+}

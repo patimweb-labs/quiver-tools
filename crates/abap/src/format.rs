@@ -1444,6 +1444,44 @@ pub fn bsp_datei(app: &str, pfad: &str, url: &str, inhalt: &str, max_zeichen: us
     text
 }
 
+/// `abap_adt_get`: ein allgemeiner lesender ADT-Aufruf (Punkt 18).
+///
+/// Der Kürzungshinweis steht **vorn** und nennt die Gesamtlänge – wer nur den
+/// Anfang sieht, soll nicht glauben, das sei die ganze Antwort.
+pub fn adt_get(
+    pfad: &str,
+    abfrage: &[(String, String)],
+    inhalt: &str,
+    max_zeichen: usize,
+) -> String {
+    let zusatz: Vec<String> = abfrage
+        .iter()
+        .map(|(name, wert)| format!("{name}={wert}"))
+        .collect();
+    let adresse = if zusatz.is_empty() {
+        pfad.to_string()
+    } else {
+        format!("{pfad}?{}", zusatz.join("&"))
+    };
+    let (gekuerzt, weggelassen) = kuerzen(inhalt, max_zeichen);
+    let mut text = format!(
+        "GET {adresse} ({} Zeichen, {} Zeile(n)):",
+        inhalt.chars().count(),
+        inhalt.lines().count()
+    );
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} Zeichen \
+             fehlen – die Antwort ist unvollständig.",
+            gekuerzt.chars().count(),
+            inhalt.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

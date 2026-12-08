@@ -19,6 +19,17 @@
 /// Wie viele Zeichen eine Entity höchstens lang ist (`&#x1F600;`).
 const ENTITY_MAX: usize = 10;
 
+/// Sieht die Antwort wie eine HTML-Seite aus?
+///
+/// Nur dann wird sie in Text gewandelt: eine XML-Antwort enthält `<` als
+/// Struktur, und ein Quelltext darf nicht angefasst werden. Geprüft wird der
+/// **Anfang** des Rumpfes, denn `<html>` steht bei einer Seite vorn (davor
+/// höchstens ein Dokumenttyp).
+pub fn ist_html(text: &str) -> bool {
+    let anfang: String = text.chars().take(200).collect::<String>().to_lowercase();
+    anfang.contains("<!doctype html") || anfang.contains("<html")
+}
+
 /// HTML zu Text.
 pub fn text(html: &str) -> String {
     let zeichen: Vec<char> = html.chars().collect();

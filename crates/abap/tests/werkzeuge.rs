@@ -2917,6 +2917,13 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(bsp.contains("folder listing"), "{bsp}");
     assert!(bsp.contains("%2f"), "{bsp}");
     assert!(bsp.contains("Read only"), "{bsp}");
+
+    // Punkt 18: der allgemeine Aufruf – GET only, kein freier Kopf.
+    let adt_get = beschreibung("abap_adt_get");
+    assert!(adt_get.contains("GET only"), "{adt_get}");
+    assert!(adt_get.contains("/sap/bc/adt/"), "{adt_get}");
+    assert!(adt_get.contains("TTYP/DA"), "{adt_get}");
+    assert!(adt_get.contains("Content-Type"), "{adt_get}");
     let setzen = beschreibung("abap_messages_set");
     assert!(setzen.contains("73"), "{setzen}");
     assert!(setzen.contains("fresh"), "{setzen}");
@@ -3379,6 +3386,130 @@ async fn table_settings_zeigt_datenart_groesse_und_pufferung() {
         .expect("kein GET auf die Einstellungen");
     assert_eq!(gelesen.methode, "GET");
     assert_eq!(gelesen.accept.as_deref(), Some("*/*"));
+}
+
+/// Punkt 18: der allgemeine lesende Aufruf – Pfad, Abfrage, Accept.
+#[tokio::test]
+async fn adt_get_holt_einen_pfad_mit_abfrage_und_accept() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_adt_get",
+        json!({
+            "path": "/sap/bc/adt/discovery",
+            "query": { "type": "tabletype", "name": "z ttyp" },
+        }),
+    )
+    .await;
+    assert!(
+        ausgabe.starts_with("GET /sap/bc/adt/discovery?name=z ttyp&type=tabletype ("),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("<app:service"), "{ausgabe}");
+    assert!(ausgabe.contains("Klassenlauf"), "{ausgabe}");
+
+    let geholt = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/discovery")
+        .expect("kein GET auf den Pfad");
+    assert_eq!(geholt.methode, "GET");
+    // Ohne Angabe: `*/*`, und die beiden SAP-Parameter kommen vom Client.
+    assert_eq!(geholt.accept.as_deref(), Some("*/*"));
+    assert_eq!(geholt.feld("type"), Some("tabletype"));
+    assert_eq!(geholt.feld("name"), Some("z ttyp"));
+    assert_eq!(geholt.feld("sap-client"), Some("100"));
+
+    // Ein eigener Accept-Kopf gilt.
+    let _ = antwort(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/discovery", "accept": "application/xml" }),
+    )
+    .await;
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu("/sap/bc/adt/discovery")
+            .last()
+            .and_then(|aufruf| aufruf.accept.clone())
+            .as_deref(),
+        Some("application/xml")
+    );
+}
+
+/// Eine HTML-Antwort wird zu Text; gekürzt wird mit dem Hinweis **vorn**.
+#[tokio::test]
+async fn adt_get_wandelt_html_in_text_und_kuerzt_vorn() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/core/htmlseite" }),
+    )
+    .await;
+    assert!(ausgabe.contains("Runtime Error"), "{ausgabe}");
+    assert!(!ausgabe.contains("<html"), "{ausgabe}");
+    assert!(!ausgabe.contains("<h1>"), "{ausgabe}");
+
+    let ausgabe = antwort(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/discovery", "max_chars": 40 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("<?xml").unwrap(),
+        "{ausgabe}"
+    );
+}
+
+/// Kein Schema, kein Host, kein `..`, kein `?`: abgelehnt ohne Anfrage.
+#[tokio::test]
+async fn adt_get_lehnt_alles_ausser_einem_adt_pfad_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    for pfad in [
+        "https://sap.example.test/sap/bc/adt/discovery",
+        "//sap.example.test/sap/bc/adt/discovery",
+        "/sap/bc/gui/x",
+        "/sap/bc/adt/../public/ping",
+        "/sap/bc/adt/%2e%2e/%2e%2e/x",
+        "/sap/bc/adt/discovery?x=1",
+        "/sap/bc/adt/discovery#start=1",
+        "/sap/bc/adt/",
+        "/sap/bc/adt",
+        "  ",
+    ] {
+        let fehler = aufruf(&server, "abap_adt_get", json!({ "path": pfad }))
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("`path`") || fehler.message.contains("darf nicht leer"),
+            "{pfad}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "ein abgelehnter Pfad darf keine Anfrage auslösen"
+    );
+
+    // Ein leerer Name in `query` ist auch ein Parameterfehler.
+    let fehler = aufruf(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/discovery", "query": { " ": "x" } }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("`query`"), "{}", fehler.message);
+    assert!(attrappe.aufzeichnung.alle().is_empty());
 }
 
 /// Punkt 17: die Ordnerliste einer UI5-App und eine Datei daraus.

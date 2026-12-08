@@ -1145,6 +1145,13 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             )],
             ERWEITERUNG,
         ),
+        // Eine HTML-Seite, wie das Portal sie auf einen Fehler schickt – für
+        // den allgemeinen Leseaufruf (`abap_adt_get`, Paket C, Punkt 18).
+        "/sap/bc/adt/core/htmlseite" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/html; charset=utf-8".to_string())],
+            DUMP_SEITE,
+        ),
         // BSP-/UI5-Dateien (Paket C, Punkt 17): Ordnerliste und Datei.
         _ if pfad.starts_with(BSP_WURZEL) => bsp(&pfad),
         // Technische Einstellungen einer Tabelle (Paket C, Punkt 16).

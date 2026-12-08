@@ -1594,6 +1594,29 @@ pub fn tabelleneinstellungen(xml: &str, tabelle: &str) -> Result<Tabelleneinstel
     })
 }
 
+/// Die Einträge einer Ordnerliste im UI5-BSP-Ablage (Paket C, Punkt 17).
+///
+/// Die Antwort ist XML und am echten System nicht geprüft. Darum werden alle
+/// Elemente gesammelt, die wie ein Eintrag aussehen (`file`, `folder`,
+/// `resource`, `entry`, `object`, `item`); jeder Eintrag nennt seinen Namen in
+/// einem Attribut (`path`, `name`, `uri`, `href`) oder als Kindelement
+/// (`title`). Ergibt das keine Zeile, ist die Liste leer und der Aufrufer gibt
+/// den Rohtext aus.
+pub fn dateiliste(xml: &str) -> Result<Vec<String>, AdtFehler> {
+    let baum = baum(xml)?;
+    let mut eintraege: Vec<String> = Vec::new();
+    for name in ["file", "folder", "resource", "entry", "object", "item"] {
+        for knoten in baum.alle(name) {
+            let wert = wert_aus(knoten, &["path", "name", "uri", "href", "title"]);
+            let wert = wert.trim();
+            if !wert.is_empty() && !eintraege.iter().any(|vorhanden| vorhanden == wert) {
+                eintraege.push(wert.to_string());
+            }
+        }
+    }
+    Ok(eintraege)
+}
+
 // --------------------------------------------------------- Sperren (Teil 2)
 
 /// Ein Sperrvermerk aus der Antwort von `?_action=LOCK`.
@@ -2642,6 +2665,28 @@ mod tests {
         assert!(fremd.unbekannt());
         assert_eq!(fremd.name, "ZFOO");
         assert!(tabelleneinstellungen("", "ZFOO").is_err());
+    }
+
+    /// Die Ordnerliste wird aus Attributen oder `<title>` gelesen; Doppeltes
+    /// (ein Eintrag ist zugleich `entry` und `item`) steht nur einmal da.
+    #[test]
+    fn eine_dateiliste_liest_namen_und_titel() {
+        let xml = r#"<f:files xmlns:f="f">
+          <f:file name="webapp/" type="folder"/>
+          <f:file path="webapp/Component.js" type="file"/>
+          <f:file path="webapp/Component.js" type="file"/>
+        </f:files>"#;
+        assert_eq!(
+            dateiliste(xml).unwrap(),
+            vec!["webapp/".to_string(), "webapp/Component.js".to_string()]
+        );
+
+        // Ein Atom-Feed nennt den Namen im Titel.
+        let feed = r#"<a:feed xmlns:a="a"><a:entry><a:title>ZAPP</a:title></a:entry></a:feed>"#;
+        assert_eq!(dateiliste(feed).unwrap(), vec!["ZAPP".to_string()]);
+
+        // Kein Eintrag, aber gültiges XML: leere Liste.
+        assert!(dateiliste(r#"<x:leer xmlns:x="x"/>"#).unwrap().is_empty());
     }
 
     #[test]

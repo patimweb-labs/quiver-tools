@@ -1145,6 +1145,8 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             )],
             ERWEITERUNG,
         ),
+        // BSP-/UI5-Dateien (Paket C, Punkt 17): Ordnerliste und Datei.
+        _ if pfad.starts_with(BSP_WURZEL) => bsp(&pfad),
         // Technische Einstellungen einer Tabelle (Paket C, Punkt 16).
         "/sap/bc/adt/ddic/db/settings/ztable" => mit_kopfzeilen(
             StatusCode::OK,
@@ -1166,6 +1168,42 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         sonst => antwort(
             StatusCode::NOT_FOUND,
             &format!("Kein ADT-Endpunkt für {sonst}."),
+        ),
+    }
+}
+
+/// Die Wurzel des BSP-Ablagedienstes in der Attrappe.
+const BSP_WURZEL: &str = "/sap/bc/adt/filestore/ui5-bsp/objects/";
+
+/// BSP-/UI5-Dateien: Ordnerliste und Datei (Paket C, Punkt 17).
+///
+/// Wie ein echtes System vergleicht die Attrappe den Objektpfad **ohne**
+/// Rücksicht auf Groß- und Kleinschreibung: SAP führt die App-Namen groß
+/// (`ZAPP`), die Werkzeuge geben sie unverändert weiter.
+fn bsp(pfad: &str) -> Response {
+    let rest = pfad
+        .strip_prefix(BSP_WURZEL)
+        .unwrap_or_default()
+        .to_lowercase();
+    match rest.as_str() {
+        "zapp/content" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            BSP_LISTE,
+        ),
+        "zapp%2fwebapp/component.js/content" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/javascript".to_string())],
+            BSP_DATEI,
+        ),
+        "zapp%2fwebapp/xml/leer.xml/content" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            "",
+        ),
+        sonst => antwort(
+            StatusCode::NOT_FOUND,
+            &format!("Keine Datei {sonst} im Ablagedienst."),
         ),
     }
 }
@@ -2324,6 +2362,21 @@ const TABELLENEINSTELLUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     <dbtab:buffering>full</dbtab:buffering>
   </dbtab:content>
 </dbtab:tableSettings>"#;
+
+/// Die Ordnerliste einer UI5-App (`/filestore/ui5-bsp/objects/<app>/content`).
+///
+/// Die Form ist am echten System nicht geprüft; das Werkzeug liest die Namen aus
+/// `file`/`folder`-Elementen (Attribut oder `<title>`) und gibt bei einer
+/// unbekannten Form den Rohtext aus.
+const BSP_LISTE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<filestore:fileList xmlns:filestore="http://www.sap.com/adt/filestore">
+  <filestore:file name="webapp/" type="folder"/>
+  <filestore:file name="webapp/Component.js" type="file"/>
+  <filestore:file name="webapp/manifest.json" type="file"/>
+</filestore:fileList>"#;
+
+/// Eine Datei aus der UI5-App.
+const BSP_DATEI: &str = "sap.ui.define([\n  \"sap/ui/core/UIComponent\"\n], function (UIComponent) {\n  return UIComponent.extend(\"zapp.Component\");\n});\n";
 
 /// Eine Antwort auf die Einstellungen in einer Form, die das Werkzeug nicht
 /// kennt.

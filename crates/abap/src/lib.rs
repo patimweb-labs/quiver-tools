@@ -18,6 +18,7 @@
 //! | [`paket`] | Pakete anlegen: Rumpf, lokale Pakete, TDEVC-Vorgaben | keiner |
 //! | [`refactoring`] | Paketwechsel: Entwurf, Umbau, erprobte Objektarten | keiner |
 //! | [`teile`] | Klassen-Includes, Zeilenenden, Kürzungsschutz | keiner |
+//! | [`bsp`] | BSP-/UI5-Dateien: Adressen der Ablage | keiner |
 //! | [`fugr`] | Includes von Funktionsgruppen: Gruppe, Sperr- und Schreibadresse | keiner |
 //! | [`sql`] | „nur ein SELECT“ für die Datenvorschau | keiner |
 //! | [`format`] | reine Funktionen: Daten → Text | keiner |
@@ -28,6 +29,7 @@
 //! ausschließlich als Basic-Auth-Kopfzeile.
 
 pub mod adt;
+pub mod bsp;
 pub mod ddic;
 pub mod format;
 pub mod fugr;

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 38 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–C).
+//! Der MCP-Server: 39 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–C).
 //!
-//! Vierundzwanzig lesende Werkzeuge (Teil 1, Paket C) und dreizehn schreibende (Teil 2, Pakete A2–B) –
+//! Fünfundzwanzig lesende Werkzeuge (Teil 1, Paket C) und dreizehn schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -379,6 +379,16 @@ impl AbapServer {
                  number, text and whether the message is self-explanatory. A class that does not \
                  exist says so instead of failing.",
             ),
+            lesend::<BspParam>(
+                "abap_bsp_read",
+                "Read UI5/BSP files",
+                "Reads the files of a UI5 app from the ADT file store: without `path` the folder \
+                 listing of the app, with `path` one file (`webapp/Component.js`). Slashes inside \
+                 the app name (a namespace such as `/abc/zapp`) and between app and file become \
+                 `%2f`; slashes inside `path` stay separators. **Read only** – ADT offers the file \
+                 store for reading. A listing in an unknown shape comes back as raw text \
+                 (shortened with `max_chars`, the cut announced at the start).",
+            ),
             lesend::<TabelleneinstellungenParam>(
                 "abap_table_settings",
                 "Table settings",
@@ -599,6 +609,7 @@ impl AbapServer {
             "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
             "abap_enhancement_read" => self.erweiterung_lesen(argumente).await,
             "abap_table_settings" => self.tabelleneinstellungen_lesen(argumente).await,
+            "abap_bsp_read" => self.bsp_lesen(argumente).await,
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
             "abap_package_create" => self.paket_anlegen(argumente).await,
@@ -2154,6 +2165,40 @@ impl AbapServer {
             &geantwortet.text,
             max,
         )))
+    }
+
+    /// `abap_bsp_read`: BSP-/UI5-Dateien lesen (Punkt 17).
+    ///
+    /// Ohne `path` die Ordnerliste der App, mit `path` eine Datei. Nur lesen.
+    async fn bsp_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: BspParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let app = pflicht(&p.app, "app")?;
+        let datei = p
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|pfad| !pfad.is_empty());
+        let url =
+            crate::bsp::adresse(app, datei).map_err(|text| McpError::invalid_params(text, None))?;
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme("*/*"))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        let text = match datei {
+            Some(pfad) => format::bsp_datei(app, pfad, &url, &geantwortet.text, max),
+            None => {
+                let eintraege = daten::dateiliste(&geantwortet.text).unwrap_or_default();
+                format::bsp_liste(app, &url, &eintraege, &geantwortet.text, max)
+            }
+        };
+        Ok(antwort(text))
     }
 
     /// `abap_ddic_put`: Domäne oder Datenelement als XML schreiben (Punkt 6).
@@ -4255,6 +4300,23 @@ pub struct TabelleneinstellungenParam {
     pub max_zeichen: Option<u32>,
 }
 
+/// Parameter von `abap_bsp_read`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct BspParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Die App im Ablagedienst, z. B. `ZAPP` oder `/abc/zapp`.
+    pub app: String,
+    /// Eine Datei innerhalb der App, z. B. `webapp/Component.js`. Ohne Angabe
+    /// kommt die Ordnerliste der App.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// So viele Zeichen kommen höchstens zurück. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
 /// Parameter von `abap_ddic_put`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DdicPutParam {
@@ -4498,7 +4560,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 38, "37 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 39, "38 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",

@@ -2911,6 +2911,12 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(einstellungen.contains("buffering"), "{einstellungen}");
     assert!(einstellungen.contains("abap_ddic_get"), "{einstellungen}");
     assert!(einstellungen.contains("verified"), "{einstellungen}");
+
+    // Punkt 17: BSP-/UI5-Dateien – mit der Kodierregel in der Beschreibung.
+    let bsp = beschreibung("abap_bsp_read");
+    assert!(bsp.contains("folder listing"), "{bsp}");
+    assert!(bsp.contains("%2f"), "{bsp}");
+    assert!(bsp.contains("Read only"), "{bsp}");
     let setzen = beschreibung("abap_messages_set");
     assert!(setzen.contains("73"), "{setzen}");
     assert!(setzen.contains("fresh"), "{setzen}");
@@ -3373,6 +3379,84 @@ async fn table_settings_zeigt_datenart_groesse_und_pufferung() {
         .expect("kein GET auf die Einstellungen");
     assert_eq!(gelesen.methode, "GET");
     assert_eq!(gelesen.accept.as_deref(), Some("*/*"));
+}
+
+/// Punkt 17: die Ordnerliste einer UI5-App und eine Datei daraus.
+#[tokio::test]
+async fn bsp_read_listet_die_app_und_liest_eine_datei() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(&server, "abap_bsp_read", json!({ "app": "ZAPP" })).await;
+    assert!(ausgabe.contains("UI5-BSP-App ZAPP"), "{ausgabe}");
+    assert!(ausgabe.contains("3 Eintrag/Einträge"), "{ausgabe}");
+    assert!(ausgabe.contains("webapp/Component.js"), "{ausgabe}");
+    assert!(ausgabe.contains("webapp/"), "{ausgabe}");
+    // Nur lesen.
+    assert!(ausgabe.contains("nur lesbar"), "{ausgabe}");
+
+    let liste = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/filestore/ui5-bsp/objects/ZAPP/content")
+        .expect("kein GET auf die Ordnerliste");
+    assert_eq!(liste.methode, "GET");
+
+    // Eine Datei: der Pfad hängt mit `%2f` am App-Pfad, die Schrägstriche im
+    // Dateipfad bleiben Trennzeichen.
+    let ausgabe = antwort(
+        &server,
+        "abap_bsp_read",
+        json!({ "app": "zapp", "path": "webapp/Component.js" }),
+    )
+    .await;
+    assert!(
+        ausgabe.contains("Datei webapp/Component.js aus UI5-BSP-App zapp"),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("sap.ui.define"), "{ausgabe}");
+    assert!(
+        attrappe
+            .aufzeichnung
+            .erster("/sap/bc/adt/filestore/ui5-bsp/objects/zapp%2fwebapp/Component.js/content")
+            .is_some(),
+        "die Datei wurde nicht über den kodierten Pfad geholt"
+    );
+
+    // Eine leere Datei ist eine Auskunft, kein Fehler.
+    let ausgabe = antwort(
+        &server,
+        "abap_bsp_read",
+        json!({ "app": "zapp", "path": "webapp/xml/leer.xml" }),
+    )
+    .await;
+    assert!(ausgabe.contains("0 Zeichen"), "{ausgabe}");
+}
+
+/// Ein Pfad nach außen geht gar nicht erst hinaus.
+#[tokio::test]
+async fn bsp_read_lehnt_einen_pfad_nach_aussen_ohne_anfrage_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    for argumente in [
+        json!({ "app": "zapp", "path": "../../etc/passwd" }),
+        json!({ "app": "../zapp" }),
+        json!({ "app": "  " }),
+        json!({ "app": "zapp", "path": "webapp/../raus.js" }),
+    ] {
+        let fehler = aufruf(&server, "abap_bsp_read", argumente.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("verlässt") || fehler.message.contains("darf nicht leer"),
+            "{argumente}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.zu("/sap/bc/adt/filestore").is_empty(),
+        "ein abgelehnter Pfad darf keine Anfrage auslösen"
+    );
 }
 
 /// Eine unbekannte Antwortform wird roh ausgegeben – gekürzt, Hinweis vorn.

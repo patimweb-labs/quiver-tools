@@ -1377,6 +1377,73 @@ pub fn tabelleneinstellungen(
     text
 }
 
+/// `abap_bsp_read`: die Ordnerliste einer UI5-App (Punkt 17).
+///
+/// Ist die Antwort keine erkennbare Liste, steht der Rohtext (gekürzt, Hinweis
+/// **vorn**) darunter.
+pub fn bsp_liste(
+    app: &str,
+    url: &str,
+    eintraege: &[String],
+    roh: &str,
+    max_zeichen: usize,
+) -> String {
+    let mut text = format!(
+        "UI5-BSP-App {app} ({url}, {} Eintrag/Einträge):",
+        eintraege.len()
+    );
+    if eintraege.is_empty() {
+        let (gekuerzt, weggelassen) = kuerzen(roh, max_zeichen);
+        text.push_str(
+            "\nKeine Ordnerliste zu erkennen – die Antwort kam in einer unbekannten Form.",
+        );
+        if let Some(weggelassen) = weggelassen {
+            text.push_str(&format!(
+                "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+                 Zeichen fehlen.",
+                gekuerzt.chars().count(),
+                roh.chars().count()
+            ));
+        }
+        text.push_str("\nRohtext der Antwort:\n");
+        text.push_str(&gekuerzt);
+    } else {
+        for eintrag in eintraege {
+            text.push_str(&format!("\n  {eintrag}"));
+        }
+        text.push_str(
+            "\nEine Datei lesen: dasselbe Werkzeug mit `path` (Ordner mit `/`, z. B. \
+             `webapp/Component.js`).",
+        );
+    }
+    text.push_str("\nNur lesen: der Ablagedienst ist über ADT nur lesbar.");
+    text
+}
+
+/// `abap_bsp_read`: eine Datei aus einer UI5-App (Punkt 17).
+///
+/// Der Inhalt wird **nicht** umgeschrieben (eine `.js`- oder `.xml`-Datei ist
+/// kein HTML); gekürzt wird mit dem Hinweis **vorn**.
+pub fn bsp_datei(app: &str, pfad: &str, url: &str, inhalt: &str, max_zeichen: usize) -> String {
+    let (gekuerzt, weggelassen) = kuerzen(inhalt, max_zeichen);
+    let mut text = format!(
+        "Datei {pfad} aus UI5-BSP-App {app} ({url}, {} Zeichen, {} Zeile(n)):",
+        inhalt.chars().count(),
+        inhalt.lines().count()
+    );
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} Zeichen \
+             fehlen – der Ausschnitt ist unvollständig.",
+            gekuerzt.chars().count(),
+            inhalt.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

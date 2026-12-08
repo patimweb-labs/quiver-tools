@@ -3631,7 +3631,7 @@ fn adt_pfad(wert: &str) -> Result<String, McpError> {
         return Err(falsch("ein Benutzerteil gehört nicht in eine Adresse"));
     }
     let klein = wert.to_ascii_lowercase();
-    if klein.contains("%2e%2e") || wert.split('/').any(|teil| teil == "..") {
+    if klein.contains("%2e") || wert.split('/').any(|teil| teil == "..") {
         return Err(falsch("`..` verlässt den ADT-Bereich"));
     }
     if !wert.starts_with(ADT_PFAD) {
@@ -5072,6 +5072,8 @@ mod tests {
             "//sap.example.test/sap/bc/adt/x",
             "/sap/bc/adt/../public/ping",
             "/sap/bc/adt/%2E%2E/%2E%2E/x",
+            "/sap/bc/adt/.%2e/public/ping",
+            "/sap/bc/adt/%2e./public/ping",
             "/sap/bc/adt/x?y=1",
             "/sap/bc/adt/x#start=1",
             "https://x:y@/sap/bc/adt/x",

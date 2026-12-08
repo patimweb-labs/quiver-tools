@@ -77,7 +77,7 @@ read-only nor destructive; the other nine writing tools carry
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
 | `abap_write` | write | Save the full source: a class include, a program, a table source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
-| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
@@ -122,6 +122,29 @@ CLASS ycl_demo_run IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 ```
+
+## Function modules
+
+A function module is created with `abap_create_object`, `objectType: "FUGR/FF"`
+plus `functionGroup` — that is the one field a function module has and the other
+object types do not, so it belongs to the tool that already creates objects
+instead of a tool of its own.
+
+1. The **group has to exist**: the tool reads
+   `/sap/bc/adt/functions/groups/<fugr>` first. A group that is not there is
+   reported as such (`… gibt es in <system> nicht … erst die Gruppe anlegen`)
+   and nothing is created.
+2. `POST /sap/bc/adt/functions/groups/<fugr>/fmodules?corrNr=<tr>` with
+   `adtcore:type="FUGR/FF"` and a `adtcore:containerRef` naming the group
+   (`FUGR/F`, `…/functions/groups/<fugr>`). There is **no `packageRef`**: the
+   module lives in the package of its group, so `parentName` is optional and
+   `language` has no effect (the body carries no language).
+3. The source goes in with `abap_write` on
+   `/sap/bc/adt/functions/groups/<fugr>/fmodules/<fm>`, then `abap_activate`.
+
+Two things in the function module header are SAP's own and are passed through
+unchanged: `CHANGING` has to stand **before** `TABLES`, and `STRUCTURE` is
+refused where `LIKE` works.
 
 ## Deleting
 

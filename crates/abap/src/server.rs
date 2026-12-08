@@ -424,11 +424,15 @@ impl AbapServer {
             schreibend::<AnlegenParam>(
                 "abap_create_object",
                 "Create object",
-                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, TABL/DT, DTEL/DE, \
-                 DOMA/DD or DDLS/DF. The package is `$TMP` or a customer package; the name has to \
-                 be in the customer namespace. `language` is the original language (default `EN`) \
-                 and goes into `adtcore:language` and `adtcore:masterLanguage`. Returns the address \
-                 of the new object.",
+                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, TABL/DT, \
+                 DTEL/DE, DOMA/DD or DDLS/DF. The package is `$TMP` or a customer package; the name \
+                 has to be in the customer namespace. `language` is the original language (default \
+                 `EN`) for `adtcore:language` and `adtcore:masterLanguage`. A function module \
+                 (`FUGR/FF`) needs `functionGroup`: the group has to exist (checked first), the \
+                 module is created under it and takes its package, so `parentName` is optional and \
+                 `language` has no effect. Returns the address of the new object; the module's \
+                 source goes to `/sap/bc/adt/functions/groups/<fugr>/fmodules/<fm>` with \
+                 abap_write.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",
@@ -1733,6 +1737,10 @@ impl AbapServer {
     }
 
     /// `abap_create_object`: ein neues Objekt im Kundenpaket anlegen.
+    ///
+    /// Ein Funktionsbaustein (`FUGR/FF`) ist der einzige Fall mit einem
+    /// Behälter: er wird unter seiner Funktionsgruppe angelegt, die es dafür
+    /// schon geben muss (Vorgabe 5).
     async fn anlegen(&self, roh: Option<JsonObject>) -> Ergebnis {
         let p: AnlegenParam = argumente(roh)?;
         let system = match self.schreiben_erlaubt(p.system.as_deref()) {
@@ -1753,25 +1761,55 @@ impl AbapServer {
         if !schreiben::im_kundennamensraum(name) {
             return Err(McpError::invalid_params(format::namensraum(name), None));
         }
-        let paket = pflicht(&p.parent_name, "parentName")?;
-        if !schreiben::paket_erlaubt(paket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
-        }
+
+        // Ein Funktionsbaustein hängt an seiner Gruppe und liegt in deren
+        // Paket; alle anderen Arten brauchen ein Paket.
+        let funktionsgruppe = if art.braucht_gruppe {
+            let gruppe = pflicht(
+                p.function_group.as_deref().unwrap_or_default(),
+                "functionGroup",
+            )?;
+            if !schreiben::im_kundennamensraum(gruppe) {
+                return Err(McpError::invalid_params(format::namensraum(gruppe), None));
+            }
+            self.gruppe_pruefen(&system, gruppe).await?;
+            Some(gruppe.to_uppercase())
+        } else {
+            None
+        };
+        let paket = if art.braucht_gruppe {
+            // Nur zur Anzeige: der Baustein nimmt das Paket der Gruppe.
+            p.parent_name.as_deref().map(str::trim).unwrap_or_default()
+        } else {
+            let paket = pflicht(p.parent_name.as_deref().unwrap_or_default(), "parentName")?;
+            if !schreiben::paket_erlaubt(paket) {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                         Kundenpakete (Z*, Y*, /…/)."
+                    ),
+                    None,
+                ));
+            }
+            paket
+        };
         let beschreibung = pflicht(&p.description, "description")?;
         let sprache = sprache(p.language.as_deref())?;
 
-        let rumpf =
-            schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer);
+        let rumpf = match &funktionsgruppe {
+            Some(gruppe) => schreiben::funktionsbaustein_rumpf(name, beschreibung, gruppe),
+            None => {
+                schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer)
+            }
+        };
         let anfrage = mit_transport(
-            Anfrage::senden(Methode::Post, schreiben::anlege_pfad(art), rumpf)
-                .mit_annahme("application/*")
-                .mit_kopf("Content-Type", "application/*"),
+            Anfrage::senden(
+                Methode::Post,
+                schreiben::anlege_pfad(art, funktionsgruppe.as_deref()),
+                rumpf,
+            )
+            .mit_annahme("application/*")
+            .mit_kopf("Content-Type", "application/*"),
             p.transport.as_deref(),
         );
 
@@ -1783,8 +1821,36 @@ impl AbapServer {
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
-            .unwrap_or_else(|| schreiben::neue_objekt_url(art, name));
-        Ok(antwort(format::neues_objekt(art.typ, name, paket, &url)))
+            .unwrap_or_else(|| schreiben::neue_objekt_url(art, name, funktionsgruppe.as_deref()));
+        match &funktionsgruppe {
+            Some(gruppe) => Ok(antwort(format::neuer_funktionsbaustein(name, gruppe, &url))),
+            None => Ok(antwort(format::neues_objekt(art.typ, name, paket, &url))),
+        }
+    }
+
+    /// Gibt es diese Funktionsgruppe? Ein Baustein lässt sich nur in einer
+    /// vorhandenen Gruppe anlegen – ohne diese Prüfung antwortet SAP mit einer
+    /// Meldung, die den Grund nicht nennt.
+    async fn gruppe_pruefen(&self, system: &System, gruppe: &str) -> Result<(), McpError> {
+        let client = Self::client(system)?;
+        let url = schreiben::gruppe_url(gruppe);
+        match client
+            .anfrage(&Anfrage::holen(&url).mit_annahme("application/*"))
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(fehler) if fehlt_das_ziel(&fehler) => Err(McpError::invalid_params(
+                format!(
+                    "Die Funktionsgruppe „{gruppe}“ gibt es in {} nicht (ADT meldet „nicht \
+                     gefunden“). Ein Funktionsbaustein entsteht nur in einer vorhandenen Gruppe – \
+                     erst die Gruppe anlegen (`FUGR/F`), dann den Baustein. Es wurde nichts \
+                     angelegt.",
+                    system.name
+                ),
+                None,
+            )),
+            Err(fehler) => Err(fehler_zu_mcp(system, fehler)),
+        }
     }
 
     /// `abap_set_text_elements`: Textelemente schreiben.
@@ -3523,19 +3589,24 @@ pub struct AnlegenParam {
     /// System; bei genau einem darf der Name fehlen.
     #[serde(default)]
     pub system: Option<String>,
-    /// Objektart: `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`,
-    /// `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
+    /// Objektart: `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`,
+    /// `TABL/DT`, `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
     #[serde(rename = "objectType")]
     pub object_type: String,
     /// Name des neuen Objekts, z. B. `ZCL_NEU`.
     pub name: String,
-    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/).
-    #[serde(rename = "parentName")]
-    pub parent_name: String,
+    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/). Bei
+    /// `FUGR/FF` nicht nötig: der Baustein liegt im Paket der Funktionsgruppe.
+    #[serde(default, rename = "parentName")]
+    pub parent_name: Option<String>,
+    /// Funktionsgruppe, in der ein Funktionsbaustein entsteht (Pflicht bei
+    /// `FUGR/FF`); sie muss es schon geben.
+    #[serde(default, rename = "functionGroup")]
+    pub function_group: Option<String>,
     /// Beschreibung des Objekts.
     pub description: String,
     /// Originalsprache des Objekts als zweistelliger Schlüssel (`DE`, `EN`).
-    /// Standard `EN`.
+    /// Standard `EN`; bei `FUGR/FF` ohne Wirkung (der Rumpf trägt keine Sprache).
     #[serde(default)]
     pub language: Option<String>,
     /// Transportauftrag.

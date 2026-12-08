@@ -626,6 +626,25 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return anlegen(&pfad, &rumpf);
     }
 
+    // 10a) Funktionsbaustein anlegen: unter der Funktionsgruppe. Gibt es die
+    //      Gruppe nicht, antwortet ADT mit `404` – hier wie dort.
+    if methode == "POST" && pfad.ends_with("/fmodules") {
+        let gruppe = pfad
+            .strip_prefix("/sap/bc/adt/functions/groups/")
+            .and_then(|rest| rest.strip_suffix("/fmodules"))
+            .unwrap_or_default();
+        if gruppe != "zdemo_fg" {
+            return antwort(StatusCode::NOT_FOUND, "Keine solche Funktionsgruppe.");
+        }
+        if !rumpf.contains("adtcore:type=\"FUGR/FF\"") {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                "Der Rumpf nennt keinen Funktionsbaustein.",
+            );
+        }
+        return anlegen(&pfad, &rumpf);
+    }
+
     // 10b) Ein Include einer Funktionsgruppe: die Objektstruktur (mit
     //      `containerRef` auf `SAPL<fugr>`) und seinen Quelltext gibt es über
     //      das Programm-Include **und** über die Gruppe. Geschrieben wird nur
@@ -743,6 +762,12 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             StatusCode::OK,
             vec![("content-type", "text/plain; charset=utf-8".to_string())],
             TABELLEN_QUELLE,
+        ),
+        // Eine Funktionsgruppe, die es gibt (für den Funktionsbaustein).
+        "/sap/bc/adt/functions/groups/zdemo_fg" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            FUNKTIONSGRUPPE,
         ),
         "/sap/bc/adt/repository/informationsystem/usageReferences" => mit_kopfzeilen(
             StatusCode::OK,
@@ -1485,6 +1510,16 @@ const SUCHE_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     adtcore:type="PROG/I" adtcore:name="LZDEMO_FGF01" adtcore:packageName="ZDEMO_FG"
     adtcore:description="Ereignis F01"/>
 </adtcore:objectReferences>"#;
+
+/// Eine Funktionsgruppe (`FUGR/F`) – sie muss es geben, bevor ein
+/// Funktionsbaustein darin entstehen kann.
+const FUNKTIONSGRUPPE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<group:abapFunctionGroup xmlns:group="http://www.sap.com/adt/functions/groups"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDEMO_FG" adtcore:type="FUGR/F" adtcore:description="Demo-Gruppe"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:packageRef adtcore:name="ZDEMO"/>
+</group:abapFunctionGroup>"#;
 
 /// Ein Programm – es hat keine Klassen-Includes (Vorgabe 2).
 const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>

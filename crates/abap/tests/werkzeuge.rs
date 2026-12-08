@@ -3615,3 +3615,159 @@ async fn ein_include_eines_reports_bleibt_ein_normales_include() {
         "/sap/bc/adt/programs/programs/zreport/source/main"
     );
 }
+
+// ---------------------------- Funktionsbaustein anlegen (Paket B, Vorgabe 5)
+
+#[tokio::test]
+async fn ein_funktionsbaustein_entsteht_unter_seiner_gruppe() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "functionGroup": "zdemo_fg",
+            "description": "Läuft & zählt",
+            "transport": "DEVK900123"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("FUGR/FF Z_DEMO_RUN in der Funktionsgruppe ZDEMO_FG angelegt"),
+        "{text}"
+    );
+    assert!(
+        text.contains("/sap/bc/adt/functions/groups/zdemo_fg/fmodules/z_demo_run"),
+        "{text}"
+    );
+    // Die zwei Stolperfallen des FB-Kopfes stehen in der Antwort.
+    assert!(text.contains("CHANGING"), "{text}");
+    assert!(text.contains("LIKE"), "{text}");
+
+    // Erst wurde die Gruppe geprüft …
+    assert!(attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/functions/groups/zdemo_fg", "GET")
+        .iter()
+        .any(|aufruf| aufruf.pfad == "/sap/bc/adt/functions/groups/zdemo_fg"));
+    // … dann der Baustein unter ihr angelegt.
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/functions/groups/zdemo_fg/fmodules", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST auf fmodules");
+    assert_eq!(angelegt.feld("corrNr"), Some("DEVK900123"));
+    assert_eq!(angelegt.content_type.as_deref(), Some("application/*"));
+    assert!(
+        angelegt.rumpf.contains("<fmodule:abapFunctionModule"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:name=\"Z_DEMO_RUN\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:type=\"FUGR/FF\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:description=\"Läuft &amp; zählt\""),
+        "{}",
+        angelegt.rumpf
+    );
+    // Der Behälter ist die Gruppe, kein Paket.
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:containerRef adtcore:name=\"ZDEMO_FG\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:uri=\"/sap/bc/adt/functions/groups/zdemo_fg\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(!angelegt.rumpf.contains("packageRef"), "{}", angelegt.rumpf);
+}
+
+#[tokio::test]
+async fn ein_funktionsbaustein_ohne_gruppe_geht_nicht_hinaus() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Ohne `functionGroup` – Parameterfehler, keine Anfrage.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("functionGroup"),
+        "{}",
+        fehler.message
+    );
+
+    // Eine Gruppe im SAP-Standard wird ohne Anfrage abgelehnt.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "functionGroup": "SABAPDEMO",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum"),
+        "{}",
+        fehler.message
+    );
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+
+    // Eine Gruppe, die es nicht gibt: klare Meldung, nichts angelegt.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "functionGroup": "ZGIBTSNICHT",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("ZGIBTSNICHT"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("gibt es in dev-100 nicht"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("nichts angelegt"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/fmodules", "POST"), 0);
+}

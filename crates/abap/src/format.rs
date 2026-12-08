@@ -947,6 +947,18 @@ pub fn neues_objekt(typ: &str, name: &str, paket: &str, url: &str) -> String {
     )
 }
 
+/// `abap_create_object` für einen Funktionsbaustein: Gruppe, Adresse und die
+/// zwei Stolperfalle des FB-Kopfes, die die Vorgabe nennt.
+pub fn neuer_funktionsbaustein(name: &str, gruppe: &str, url: &str) -> String {
+    format!(
+        "FUGR/FF {name} in der Funktionsgruppe {gruppe} angelegt: {url}\nDer Quelltext geht mit \
+         abap_write an `/sap/bc/adt/functions/groups/{}/fmodules/…`, aktiviert wird mit \
+         abap_activate. Im FB-Kopf steht `CHANGING` vor `TABLES`, und `LIKE` geht, `STRUCTURE` \
+         wird abgelehnt.",
+        gruppe.to_lowercase()
+    )
+}
+
 /// `abap_set_text_elements`: wie viele Elemente geschrieben wurden.
 pub fn textelemente_geschrieben(
     name: &str,

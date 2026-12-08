@@ -790,6 +790,9 @@ pub struct Geschrieben<'a> {
     pub angelegt: bool,
     /// Der Quelltext ist leer – das Include bleibt stehen.
     pub leer: bool,
+    /// Die Funktionsgruppe, zu der das Include gehört (`L<fugr>…`); dann ging
+    /// der `PUT` über `/sap/bc/adt/functions/groups/…` (Vorgabe 4).
+    pub funktionsgruppe: Option<String>,
     /// Der Auftrag, der als `corrNr` mitging.
     pub auftrag: Option<&'a str>,
 }
@@ -819,6 +822,14 @@ pub fn geschrieben_teil(was: &Geschrieben<'_>) -> String {
         text.push_str(
             "\nDer Quelltext ist leer: ADT kann ein Include nicht löschen, es bleibt leer stehen.",
         );
+    }
+    if let Some(gruppe) = &was.funktionsgruppe {
+        text.push_str(&format!(
+            "\nDas Include gehört zur Funktionsgruppe {gruppe}: gesperrt und geschrieben wurde \
+             über /sap/bc/adt/functions/groups/{}/includes/… – gelesen wird weiter über \
+             /sap/bc/adt/programs/includes/…",
+            gruppe.to_lowercase()
+        ));
     }
     text.push_str("\nMit abap_activate aktivieren.");
     text
@@ -1269,6 +1280,7 @@ mod tests {
                     url: "m".into(),
                 },
             ],
+            behaelter: None,
         };
         let text = objektstruktur(&objekt);
         assert!(text.contains("Name: ZCL_DEMO"), "{text}");
@@ -1692,6 +1704,7 @@ mod tests {
             freigegeben: false,
             angelegt: true,
             leer: false,
+            funktionsgruppe: None,
             auftrag: Some("DEVK900123"),
         });
         assert!(

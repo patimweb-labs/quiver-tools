@@ -109,6 +109,26 @@ pub fn namen() -> String {
         .join(", ")
 }
 
+/// Die Namen der Klassen-Includes – nur sie werden aus einer Adresse entfernt.
+///
+/// Ein Programm-Include (`/sap/bc/adt/programs/includes/lzreport_top`) hat
+/// ebenfalls ein `/includes/` in der Adresse, aber dahinter steht das Include
+/// **selbst**; wer das abschneidet, landet bei `/sap/bc/adt/programs`.
+pub const KLASSEN_INCLUDES: [&str; 5] = [
+    "main",
+    "testclasses",
+    "definitions",
+    "implementations",
+    "macros",
+];
+
+/// Ist das der Name eines Klassen-Includes?
+fn ist_klassen_include(name: &str) -> bool {
+    KLASSEN_INCLUDES
+        .iter()
+        .any(|art| art.eq_ignore_ascii_case(name.trim()))
+}
+
 /// Das Include, das eine Objekt-URL nennt – falls sie eines nennt.
 ///
 /// `…/includes/testclasses`, `…/includes/definitions` und `…/includes/macros`
@@ -147,7 +167,7 @@ fn basis(url: &str) -> &str {
         pfad = rest.trim_end_matches('/');
     }
     if let Some((vorne, hinten)) = pfad.rsplit_once("/includes/") {
-        if !vorne.is_empty() && !hinten.is_empty() && !hinten.contains('/') {
+        if !vorne.is_empty() && !hinten.contains('/') && ist_klassen_include(hinten) {
             pfad = vorne;
         }
     }
@@ -313,6 +333,20 @@ mod tests {
         assert_eq!(
             objekt_url("/sap/bc/adt/ddic/tables/ztable/source/main"),
             "/sap/bc/adt/ddic/tables/ztable"
+        );
+        // Ein Programm-Include trägt sein `/includes/` selbst; das wird nicht
+        // abgeschnitten, sonst bliebe `/sap/bc/adt/programs` übrig.
+        assert_eq!(
+            objekt_url("/sap/bc/adt/programs/includes/lzreport_top"),
+            "/sap/bc/adt/programs/includes/lzreport_top"
+        );
+        assert_eq!(
+            objekt_url("/sap/bc/adt/programs/includes/lzreport_top/source/main"),
+            "/sap/bc/adt/programs/includes/lzreport_top"
+        );
+        assert_eq!(
+            objekt_url("/sap/bc/adt/functions/groups/zfug/includes/lzfugf01/source/main"),
+            "/sap/bc/adt/functions/groups/zfug/includes/lzfugf01"
         );
     }
 

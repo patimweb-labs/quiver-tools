@@ -75,7 +75,7 @@ read-only nor destructive; the other nine writing tools carry
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
-| `abap_write` | write | Save the full source: a class include, a program, a table source. Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
+| `abap_write` | write | Save the full source: a class include, a program, a table source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
 | `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
@@ -178,6 +178,34 @@ object, so the lock goes to the class and not to the include.
   lock (`CORRNR`) is used.
 - **Deleting is not possible.** ADT refuses `DELETE` on an include; an empty
   `source` empties it instead, and the answer says so.
+
+## Function group includes
+
+An include of a function group (`L<fugr>TOP`, `L<fugr>F01` — the SE54 event
+includes, for example) is read like any other include:
+`GET /sap/bc/adt/programs/includes/<inc>`. **Writing is different**: that
+address answers “syntax cannot be used for an object name”. Lock, unlock and
+`PUT` go over the group instead:
+
+```
+POST /sap/bc/adt/functions/groups/<fugr>/includes/<inc>?_action=LOCK
+PUT  /sap/bc/adt/functions/groups/<fugr>/includes/<inc>/source/main
+POST /sap/bc/adt/functions/groups/<fugr>/includes/<inc>?_action=UNLOCK
+```
+
+`abap_lock`, `abap_unlock` and `abap_write` therefore redirect on their own;
+the agent passes the include as it knows it (`name` or `objectUrl`), and the
+answer names the address that was really used. Which group it is comes from the
+object structure: an include carries a container (`adtcore:containerRef`), and
+for a function group include that is the main program `SAPL<fugr>` — the rest
+after `SAPL` is the group; a container that names a group directly (`FUGR/F`) is
+used as it is. Only when the object structure names **no** container at all does
+the name decide (`L` + group + three characters: `TOP`, `U01`, `F01`, …). An
+include that sits in an ordinary program stays an ordinary include, whatever its
+name looks like.
+
+The namespace rule follows the group: `LZDEMO_FGF01` is checked as `ZDEMO_FG`.
+`abap_activate` is unchanged — it activates the object at its own address.
 
 ## Source length and line endings
 

@@ -53,6 +53,7 @@ use crate::adt::xml::attribut_wert as xml_attribut;
 use crate::adt::AdtFehler;
 use crate::ddic;
 use crate::format;
+use crate::fugr;
 use crate::meldungen;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
@@ -381,9 +382,11 @@ impl AbapServer {
                 "Lock object",
                 "Locks an object for editing and returns the lock handle. The handle is valid only in \
                  this session and has to go to abap_write or be released with abap_unlock. An \
-                 include address (`…/includes/testclasses`) locks the class it belongs to. Only \
-                 objects in the customer namespace (Z*, Y*, /…/); the `write` switch has to be on \
-                 for the system.",
+                 include address (`…/includes/testclasses`) locks the class it belongs to; an \
+                 include of a function group (`L<fugr>…`) is locked over its group, \
+                 `/sap/bc/adt/functions/groups/<fugr>/includes/<inc>` – `/programs/includes` cannot\
+                 be written at all. Only objects in the customer namespace (Z*, Y*, /…/); the \
+                 `write` switch has to be on for the system.",
             ),
             aendernd::<EntsperrParam>(
                 "abap_unlock",
@@ -405,7 +408,11 @@ impl AbapServer {
                  An empty source empties an include – ADT cannot delete one. Tables with data may \
                  need a conversion (SE14) when activated, which ADT cannot do, and a maintenance \
                  view on the table blocks removing or renaming fields with „VIEW … inconsistent“; \
-                 both messages come through unchanged. At most 2 MB, customer namespace only, only \
+                 both messages come through unchanged. A function group include (`L<fugr>…`, e.g. \
+                 `LZDEMO_FGF01`) is written over its group, \
+                 `/sap/bc/adt/functions/groups/<fugr>/includes/<inc>/source/main`: `/programs/includes` \
+                 answers \"syntax cannot be used for an object name\". Reading stays there. \
+                 At most 2 MB, customer namespace only, only \
                  with `write` switched on. Activate afterwards with abap_activate.",
             ),
             schreibend::<AktivierParam>(
@@ -1406,21 +1413,16 @@ impl AbapServer {
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
         let sitzung = self.sitzung(&system)?;
+        // Ein Include einer Funktionsgruppe wird über seine Gruppe gesperrt
+        // (Vorgabe 4): über `/programs/includes` antwortet ADT „syntax cannot
+        // be used for an object name“.
+        let adresse = sperr_adresse(&objekt);
         let sperre = sitzung
-            .sperren(&objekt.objekt_url, &modus)
+            .sperren(&adresse, &modus)
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        sitzung.merken_mit_auftrag(
-            &objekt.objekt_url,
-            &objekt.name,
-            &sperre.handle,
-            &sperre.auftrag,
-        );
-        Ok(antwort(format::sperre(
-            &objekt.name,
-            &objekt.objekt_url,
-            &sperre,
-        )))
+        sitzung.merken_mit_auftrag(&adresse, &objekt.name, &sperre.handle, &sperre.auftrag);
+        Ok(antwort(format::sperre(&objekt.name, &adresse, &sperre)))
     }
 
     /// `abap_unlock`: eine Sperre dieser Sitzung freigeben.
@@ -1440,11 +1442,12 @@ impl AbapServer {
             return Err(unbekannter_handle());
         }
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
+        let adresse = sperr_adresse(&objekt);
         sitzung
-            .entsperren(&objekt.objekt_url, &handle)
+            .entsperren(&adresse, &handle)
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        Ok(antwort(format::entsperrt(&objekt.name, &objekt.objekt_url)))
+        Ok(antwort(format::entsperrt(&objekt.name, &adresse)))
     }
 
     /// `abap_write`: Quelltext speichern, Sperre wie `finally` behandeln.
@@ -1507,10 +1510,12 @@ impl AbapServer {
 
         // Kein stiller Datenverlust (Vorgabe B3): eine gekürzte Quelle aus
         // abap_read ist kürzer als die gespeicherte. Gelesen wird ohne Sitzung,
-        // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört.
-        let ziel = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
+        // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört – und
+        // über die **Leseadresse** des Includes, die auch bei einer
+        // Funktionsgruppe `/programs/includes` bleibt (Vorgabe 4).
+        let leseadresse = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
         if !p.allow_shrink.unwrap_or(false) {
-            if let Some(gespeichert) = self.gespeicherte_quelle(&system, &ziel).await {
+            if let Some(gespeichert) = self.gespeicherte_quelle(&system, &leseadresse).await {
                 if teile::zu_kurz(&p.source, &gespeichert) {
                     return Err(McpError::invalid_params(
                         format!(
@@ -1530,6 +1535,7 @@ impl AbapServer {
         let sperrung = self
             .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
             .await?;
+        let ziel = schreibziel(&objekt, art);
         let ergebnis = self
             .teil_schreiben(
                 &sitzung,
@@ -1537,6 +1543,7 @@ impl AbapServer {
                 &Teil {
                     objekt: &objekt,
                     art,
+                    ziel: &ziel,
                     quelle: &p.source,
                 },
                 p.transport.as_deref(),
@@ -1554,6 +1561,7 @@ impl AbapServer {
         Ok(antwort(format::geschrieben_teil(&format::Geschrieben {
             name: &objekt.name,
             include: (!art.ist_haupt()).then(|| art.name()),
+            funktionsgruppe: fugr::fund(&objekt).map(|fund| fund.gruppe),
             zeichen: teile::zeilenenden(&p.source).chars().count(),
             freigegeben,
             angelegt: geschrieben.angelegt,
@@ -2314,7 +2322,7 @@ impl AbapServer {
             schreiben::name_aus_url(&objekt.objekt_url),
         ];
         for name in gemeldet.into_iter().flatten() {
-            if !schreiben::im_kundennamensraum(&name) {
+            if !schreiben::im_kundennamensraum(fugr::namensraum_name(&name)) {
                 return Err(McpError::invalid_params(format::namensraum(&name), None));
             }
         }
@@ -2349,23 +2357,19 @@ impl AbapServer {
         objekt: &Objekt,
         uebergeben: Option<String>,
     ) -> Result<Sperrung, McpError> {
+        let adresse = sperr_adresse(objekt);
         match uebergeben {
             Some(handle) => Ok(Sperrung {
-                auftrag: sitzung.auftrag_fuer(&objekt.objekt_url),
+                auftrag: sitzung.auftrag_fuer(&adresse),
                 handle,
                 selbst_gesperrt: false,
             }),
             None => {
                 let sperre = sitzung
-                    .sperren(&objekt.objekt_url, "MODIFY")
+                    .sperren(&adresse, "MODIFY")
                     .await
                     .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-                sitzung.merken_mit_auftrag(
-                    &objekt.objekt_url,
-                    &objekt.name,
-                    &sperre.handle,
-                    &sperre.auftrag,
-                );
+                sitzung.merken_mit_auftrag(&adresse, &objekt.name, &sperre.handle, &sperre.auftrag);
                 Ok(Sperrung {
                     auftrag: Some(sperre.auftrag.clone())
                         .filter(|auftrag| !auftrag.trim().is_empty()),
@@ -2393,7 +2397,7 @@ impl AbapServer {
     /// Eine selbst geholte Sperre freigeben. Fehler nur ins Log – der
     /// Schreibvorgang ist wichtiger als das Aufräumen.
     async fn freigeben(&self, sitzung: &Sitzung, objekt: &Objekt, handle: &str) -> bool {
-        match sitzung.entsperren(&objekt.objekt_url, handle).await {
+        match sitzung.entsperren(&sperr_adresse(objekt), handle).await {
             Ok(()) => true,
             Err(fehler) => {
                 tracing::warn!(
@@ -2445,12 +2449,12 @@ impl AbapServer {
         let Teil {
             objekt,
             art,
+            ziel,
             quelle,
         } = *teil;
         let auftrag = self
             .auftrag(system, transport, sperrung.auftrag.as_deref())
             .await;
-        let ziel = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
         let mut angelegt = false;
 
         // Das Test-Include gibt es erst, wenn es angelegt ist. Ein POST auf ein
@@ -2485,7 +2489,7 @@ impl AbapServer {
         self.put_quelle(
             sitzung,
             system,
-            &ziel,
+            ziel,
             quelle,
             auftrag.as_deref(),
             &sperrung.handle,
@@ -2654,6 +2658,27 @@ impl AbapServer {
 
 // ---------------------------------------------------------------- Helfer
 
+/// Die Adresse, unter der ein Objekt gesperrt und entsperrt wird.
+///
+/// Bei einem Include einer Funktionsgruppe ist das die Includes-Adresse der
+/// Gruppe (Vorgabe 4); alles andere wird an seiner eigenen Adresse gesperrt.
+fn sperr_adresse(objekt: &Objekt) -> String {
+    fugr::fund(objekt)
+        .map(|fund| fund.sperr_url())
+        .unwrap_or_else(|| objekt.objekt_url.clone())
+}
+
+/// Die Adresse, an die der Quelltext geht.
+///
+/// Nur bei einem FUGR-Include weicht sie ab: dort wird über die Funktionsgruppe
+/// geschrieben, gelesen wird weiter über das Programm-Include.
+fn schreibziel(objekt: &Objekt, art: teile::Art) -> String {
+    match fugr::fund(objekt) {
+        Some(fund) if art.ist_haupt() => fund.quell_url(),
+        _ => art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url),
+    }
+}
+
 /// Eine Sperre, mit der in diesem Aufruf geschrieben wird.
 struct Sperrung {
     /// Der Handle, den jedes Schreiben in dieser Sitzung mitgeben muss.
@@ -2668,6 +2693,9 @@ struct Sperrung {
 struct Teil<'a> {
     objekt: &'a Objekt,
     art: teile::Art,
+    /// Die Adresse, an die der `PUT` geht (bei einem FUGR-Include die der
+    /// Funktionsgruppe, sonst das Include bzw. `/source/main` am Objekt).
+    ziel: &'a str,
     quelle: &'a str,
 }
 
@@ -2794,11 +2822,13 @@ fn schreibend<P: JsonSchema + Any>(
 fn namen_ohne_anfrage(name: Option<&str>, object_url: Option<&str>) -> Vec<String> {
     let mut namen = Vec::new();
     if let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) {
-        namen.push(name.to_string());
+        // Ein Include einer Funktionsgruppe heißt `L<fugr>…`; geprüft wird die
+        // Gruppe (Vorgabe 4), sonst fiele jedes FUGR-Include durch.
+        namen.push(fugr::namensraum_name(name).to_string());
     }
     if let Some(url) = object_url.map(str::trim).filter(|url| !url.is_empty()) {
         if let Some(name) = schreiben::name_aus_url(&teile::objekt_url(url)) {
-            namen.push(name);
+            namen.push(fugr::namensraum_name(&name).to_string());
         }
     }
     namen

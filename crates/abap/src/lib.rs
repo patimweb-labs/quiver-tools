@@ -16,6 +16,7 @@
 //! | [`ddic`] | Domänen und Datenelemente als XML: Adressen, Medientypen, Grenzen | keiner |
 //! | [`meldungen`] | Nachrichtenklassen: Nummer, Text, Rumpf und Einsetzen ins XML | keiner |
 //! | [`teile`] | Klassen-Includes, Zeilenenden, Kürzungsschutz | keiner |
+//! | [`fugr`] | Includes von Funktionsgruppen: Gruppe, Sperr- und Schreibadresse | keiner |
 //! | [`sql`] | „nur ein SELECT“ für die Datenvorschau | keiner |
 //! | [`format`] | reine Funktionen: Daten → Text | keiner |
 //! | [`server`] | die 34 MCP-Werkzeuge | Systeme aus der Umgebung, Sitzungen |
@@ -27,6 +28,7 @@
 pub mod adt;
 pub mod ddic;
 pub mod format;
+pub mod fugr;
 pub mod meldungen;
 pub mod schreiben;
 pub mod server;

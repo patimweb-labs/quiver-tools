@@ -594,6 +594,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return meldungsklasse(&zustand, &methode, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
+    // 8e) Ein Include einer Funktionsgruppe lässt sich nicht über das
+    //     Programm-Include schreiben – so antwortet ADT (Vorgabe 4).
+    if methode != "GET" && pfad.starts_with("/sap/bc/adt/programs/includes/") {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            "The syntax cannot be used for an object name.",
+        );
+    }
+
     // 8a) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
     //     Textelemente.
     if methode == "PUT" {
@@ -615,6 +624,34 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     // 10) Anlegen: `POST` auf einen Anlegepfad, `Location` zurück.
     if methode == "POST" && ANLEGEPFADE.contains(&pfad.as_str()) {
         return anlegen(&pfad, &rumpf);
+    }
+
+    // 10b) Ein Include einer Funktionsgruppe: die Objektstruktur (mit
+    //      `containerRef` auf `SAPL<fugr>`) und seinen Quelltext gibt es über
+    //      das Programm-Include **und** über die Gruppe. Geschrieben wird nur
+    //      über die Gruppe (Schritt 8e).
+    if pfad == "/sap/bc/adt/programs/includes/lzdemo_fgf01"
+        || pfad == "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01"
+    {
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            FUGR_INCLUDE,
+        );
+    }
+    if pfad == "/sap/bc/adt/programs/includes/lzdemo_fgf01/source/main"
+        || pfad == FUGR_INCLUDE_QUELLE_PFAD
+    {
+        let inhalt = griff(&zustand.lage)
+            .geschrieben
+            .get(FUGR_INCLUDE_QUELLE_PFAD)
+            .cloned()
+            .unwrap_or_else(|| FUGR_INCLUDE_QUELLE.to_string());
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            &inhalt,
+        );
     }
 
     // 11) Klassen-Includes: nur als Klartext (`Accept: text/plain`) – mit
@@ -671,6 +708,8 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             }
             let rumpf = if abfrage.get("query").map(String::as_str) == Some("ZNIX") {
                 "<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\"/>"
+            } else if abfrage.get("query").map(String::as_str) == Some("LZDEMO_FGF01") {
+                SUCHE_INCLUDE
             } else {
                 SUCHE
             };
@@ -994,17 +1033,27 @@ fn textelement_objekt(pfad: &str) -> Option<String> {
 }
 
 /// Die Sperre, die zu einem schreibenden Aufruf passt (gleiches Objekt).
+///
+/// Zuerst zählt die Adresse: die Sperre liegt auf dem Objekt, unter dem der
+/// Pfad liegt (`/ddic/tables/ztable` und `…/ztable/source/main`). Textelemente
+/// sprechen das Objekt dagegen mitten in der Adresse an – dafür gibt es die
+/// Suche über den Namen.
 fn sperre_zu(lage: &Lage, pfad: &str) -> Option<Gesperrt> {
+    if let Some((_, sperre)) = lage.locks.iter().find(|(url, _)| {
+        pfad == url.as_str()
+            || pfad
+                .strip_prefix(url.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    }) {
+        return Some(sperre.clone());
+    }
     let name = textelement_objekt(pfad);
     let treffer = match &name {
         Some(name) => lage
             .locks
             .iter()
             .find(|(url, _)| url.rsplit('/').next() == Some(name.as_str())),
-        None => lage
-            .locks
-            .iter()
-            .find(|(url, _)| pfad.starts_with(url.as_str())),
+        None => None,
     };
     treffer.map(|(_, sperre)| sperre.clone())
 }
@@ -1408,6 +1457,34 @@ const QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n
 /// Das Include `definitions` derselben Klasse.
 const DEFINITIONS: &str =
     "CLASS lcl_helper DEFINITION.\n  PUBLIC SECTION.\n    METHODS help.\nENDCLASS.";
+
+/// Ein Include einer Funktionsgruppe, wie ADT es als Objektstruktur liefert:
+/// der Behälter (`adtcore:containerRef`) ist das Hauptprogramm `SAPL<fugr>`.
+const FUGR_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<include:abapInclude xmlns:include="http://www.sap.com/adt/programs/includes"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="LZDEMO_FGF01" adtcore:type="PROG/I" adtcore:description="Ereignis F01"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:containerRef adtcore:name="SAPLZDEMO_FG" adtcore:type="PROG/P"
+    adtcore:uri="/sap/bc/adt/programs/programs/saplzdemo_fg"/>
+  <include:sourceUri>/sap/bc/adt/programs/includes/lzdemo_fgf01/source/main</include:sourceUri>
+</include:abapInclude>"#;
+
+/// Die Adresse, unter der das FUGR-Include **über die Gruppe** liegt.
+const FUGR_INCLUDE_QUELLE_PFAD: &str =
+    "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01/source/main";
+
+/// Der Quelltext des FUGR-Includes – kurz, damit ein Test etwas Längeres
+/// schreiben kann, ohne in den Kürzungsschutz zu laufen.
+const FUGR_INCLUDE_QUELLE: &str = "INCLUDE lzdemo_fgdat.\n";
+
+/// Die Suche nach dem FUGR-Include nennt seine Programm-Adresse.
+const SUCHE_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/programs/includes/lzdemo_fgf01"
+    adtcore:type="PROG/I" adtcore:name="LZDEMO_FGF01" adtcore:packageName="ZDEMO_FG"
+    adtcore:description="Ereignis F01"/>
+</adtcore:objectReferences>"#;
 
 /// Ein Programm – es hat keine Klassen-Includes (Vorgabe 2).
 const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>

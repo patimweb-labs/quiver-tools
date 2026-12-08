@@ -3437,3 +3437,181 @@ async fn messages_set_nimmt_eine_sperre_aus_abap_lock() {
     .await;
     assert_eq!(attrappe.offene_locks(), 0);
 }
+
+// ------------- Includes von Funktionsgruppen (Paket B, Vorgabe 4)
+
+/// Ein Quelltext für das FUGR-Include – länger als der gespeicherte, damit der
+/// Kürzungsschutz nicht greift.
+const FUGR_INCLUDE_NEU: &str = "INCLUDE lzdemo_fgdat.\n\nSTART-OF-SELECTION.\n  PERFORM run.\n";
+
+#[tokio::test]
+async fn ein_fugr_include_wird_ueber_die_gruppe_gesperrt_und_geschrieben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/programs/includes/lzdemo_fgf01",
+            "source": FUGR_INCLUDE_NEU
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: LZDEMO_FGF01"),
+        "{text}"
+    );
+    // Die Antwort nennt den Weg über die Funktionsgruppe.
+    assert!(text.contains("Funktionsgruppe ZDEMO_FG"), "{text}");
+    assert!(
+        text.contains("/sap/bc/adt/functions/groups/zdemo_fg/includes/"),
+        "{text}"
+    );
+    assert!(text.contains("Lock freigegeben"), "{text}");
+
+    // Gelesen wurde die Objektstruktur über das Programm-Include …
+    assert!(attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/programs/includes/lzdemo_fgf01", "GET")
+        .iter()
+        .any(|aufruf| aufruf.pfad == "/sap/bc/adt/programs/includes/lzdemo_fgf01"));
+    // … gesperrt und geschrieben wurde über die Gruppe.
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit(
+            "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01",
+            "POST",
+        )
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre über die Funktionsgruppe");
+    assert_eq!(
+        sperre.pfad,
+        "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01"
+    );
+    assert!(
+        sperre.ist_stateful(),
+        "die Sperre lief nicht in der Sitzung"
+    );
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit(
+            "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01",
+            "PUT",
+        )
+        .pop()
+        .expect("kein PUT über die Funktionsgruppe");
+    assert_eq!(
+        put.pfad,
+        "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01/source/main"
+    );
+    assert_eq!(put.cookie, sperre.cookie, "dieselbe Sitzung");
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert_eq!(
+        put.content_type.as_deref(),
+        Some("text/plain; charset=utf-8")
+    );
+    // Genau ein `\r\n` je Zeilenende, wie bei jedem Schreibvorgang.
+    assert_eq!(
+        put.rumpf,
+        "INCLUDE lzdemo_fgdat.\r\n\r\nSTART-OF-SELECTION.\r\n  PERFORM run.\r\n"
+    );
+    // Über das Programm-Include ging **kein** schreibender Aufruf – dort
+    // antwortet ADT „syntax cannot be used for an object name“.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu("/sap/bc/adt/programs/includes/")
+            .iter()
+            .filter(|aufruf| aufruf.methode != "GET")
+            .count(),
+        0
+    );
+    // Entsperrt.
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn ein_fugr_include_wird_ueber_seinen_namen_gefunden_und_gesperrt() {
+    // Ohne `objectUrl`: der Name steht in der Suche, und `abap_lock` nimmt
+    // dieselbe Adresse wie `abap_write` – sonst gäbe es zwei Sperren.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let gesperrt = antwort(&server, "abap_lock", json!({ "name": "LZDEMO_FGF01" })).await;
+    assert!(gesperrt.contains("LZDEMO_FGF01 ist gesperrt"), "{gesperrt}");
+    assert!(
+        gesperrt.contains("/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01"),
+        "{gesperrt}"
+    );
+    assert!(gesperrt.contains("Transport: DEVK900123"), "{gesperrt}");
+    let handle = gesperrt
+        .lines()
+        .find_map(|zeile| zeile.strip_prefix("Lock-Handle: "))
+        .expect("kein Handle in der Antwort")
+        .trim()
+        .to_string();
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "LZDEMO_FGF01",
+            "source": FUGR_INCLUDE_NEU,
+            "lockHandle": handle
+        }),
+    )
+    .await;
+    assert!(text.contains("Lock bleibt"), "{text}");
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/functions/groups", "POST"),
+        1
+    );
+    assert_eq!(attrappe.offene_locks(), 1);
+
+    // Freigegeben wird dieselbe Adresse.
+    let text = antwort(
+        &server,
+        "abap_unlock",
+        json!({ "name": "LZDEMO_FGF01", "lockHandle": handle }),
+    )
+    .await;
+    assert!(text.contains("ist freigegeben"), "{text}");
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn ein_include_eines_reports_bleibt_ein_normales_include() {
+    // Der Behälter ist ein gewöhnliches Programm: trotz `L…` im Namen wird
+    // nicht über eine Funktionsgruppe geschrieben.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/programs/programs/zreport",
+            "source": "REPORT zreport.\n\nWRITE: / 'Hallo Attrappe'.\n"
+        }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben: ZREPORT"), "{text}");
+    assert!(!text.contains("Funktionsgruppe"), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl("/functions/groups"), 0);
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/programs/programs/zreport", "PUT")
+        .pop()
+        .expect("kein PUT auf das Programm");
+    assert_eq!(
+        put.pfad,
+        "/sap/bc/adt/programs/programs/zreport/source/main"
+    );
+}

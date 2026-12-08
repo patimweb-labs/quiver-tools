@@ -32,6 +32,18 @@ pub struct Include {
     pub url: String,
 }
 
+/// Der Behälter eines Objekts (`adtcore:containerRef`).
+///
+/// Ein Include liegt immer in etwas: das Hauptprogramm einer Funktionsgruppe
+/// heißt `SAPL<fugr>`, ein Report-Include liegt in seinem Report. Ohne diese
+/// Angabe lässt sich ein Include nicht sicher zuordnen (Vorgabe 4).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Behaelter {
+    pub name: String,
+    /// `adtcore:type`, z. B. `PROG/P` oder `FUGR/F`.
+    pub typ: String,
+}
+
 /// Ein ABAP-Objekt: Kennwerte, Includes und die Adresse des Quelltexts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Objekt {
@@ -44,6 +56,8 @@ pub struct Objekt {
     /// Wo der Hauptquelltext liegt (`/source/main` bzw. das Haupt-Include).
     pub quelltext_url: String,
     pub includes: Vec<Include>,
+    /// Programm oder Funktionsgruppe, zu der das Objekt gehört (bei Includes).
+    pub behaelter: Option<Behaelter>,
 }
 
 /// Ein Knoten des Objektbaums (Paketinhalt).
@@ -396,6 +410,13 @@ pub fn objekt(xml: &str, objekt_url: &str) -> Result<Objekt, AdtFehler> {
         .collect();
 
     let quelltext_url = quelltext_url(wurzel, objekt_url);
+    let behaelter = wurzel
+        .kind("containerRef")
+        .map(|knoten| Behaelter {
+            name: attr(knoten, "name"),
+            typ: attr(knoten, "type"),
+        })
+        .filter(|behaelter| !behaelter.name.is_empty());
 
     Ok(Objekt {
         name: attr(wurzel, "name"),
@@ -406,6 +427,7 @@ pub fn objekt(xml: &str, objekt_url: &str) -> Result<Objekt, AdtFehler> {
         objekt_url: objekt_url.to_string(),
         quelltext_url,
         includes,
+        behaelter,
     })
 }
 

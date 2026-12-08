@@ -157,9 +157,15 @@ pub struct Lage {
     pub ddic: BTreeMap<String, String>,
     /// Nachrichtenklasse (Adresse) → XML, wie es zuletzt geschrieben wurde.
     pub meldungsklassen: BTreeMap<String, String>,
-    /// Die Sitzung, in der eine Nachrichtenklasse angelegt wurde. Ein `PUT` in
-    /// **derselben** Sitzung scheitert wie bei SAP mit „currently editing“.
-    pub in_bearbeitung: Option<(String, String)>,
+    /// Sitzung → Objektadresse, die sie **in Bearbeitung** hält.
+    ///
+    /// Ein Anlegen setzt in SAP eine Bearbeitungssperre, die an die stateful
+    /// Sitzung gebunden ist, in der angelegt wurde – nicht an ein Lock-Handle.
+    /// Solange diese Sitzung offen ist, antwortet SAP **jeder** Sitzung mit
+    /// „User … is currently editing …“ (Abnahme F3).
+    pub in_bearbeitung: BTreeMap<String, String>,
+    /// Sitzungen, die mit `X-sap-adt-sessiontype: stateless` beendet wurden.
+    pub beendet: Vec<String>,
     /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
     pub geloescht: BTreeMap<String, Tadir>,
     /// Angelegte Pakete: Name → der `corrNr`, mit dem sie angelegt wurden.
@@ -205,6 +211,9 @@ struct Zustand {
     tadir_bleibt: AtomicBool,
     /// TADIR streicht den Eintrag ganz (so verschwinden `$TMP`-Objekte).
     tadir_weg: AtomicBool,
+    /// Die nächste freie Abfrage scheitert mit `500` – so sieht eine Prüfung
+    /// aus, die nach einem bestätigten Löschen nicht mehr laufen kann.
+    vorschau_scheitert: AtomicBool,
 }
 
 /// Eine laufende Attrappe.
@@ -237,6 +246,7 @@ impl Attrappe {
             delete_scheitert: AtomicBool::new(false),
             tadir_bleibt: AtomicBool::new(false),
             tadir_weg: AtomicBool::new(false),
+            vorschau_scheitert: AtomicBool::new(false),
         });
 
         let app = Router::new().fallback(adt).with_state(zustand.clone());
@@ -310,6 +320,15 @@ impl Attrappe {
         self.zustand.tadir_weg.store(true, Ordering::SeqCst);
     }
 
+    /// Die nächste freie Abfrage scheitert mit `500` (Datenvorschau nicht
+    /// erreichbar) – die Prüfung nach einem bestätigten Löschen kann dann nicht
+    /// laufen.
+    pub fn vorschau_scheitert(&self) {
+        self.zustand
+            .vorschau_scheitert
+            .store(true, Ordering::SeqCst);
+    }
+
     /// Hat die Attrappe dieses Objekt gelöscht?
     pub fn ist_geloescht(&self, name: &str) -> bool {
         griff(&self.zustand.lage)
@@ -369,6 +388,23 @@ impl Attrappe {
             .cloned()
     }
 
+    /// Wurde diese Sitzung serverseitig beendet (Aufruf mit `stateless`)?
+    pub fn ist_beendet(&self, sitzung: &str) -> bool {
+        griff(&self.zustand.lage)
+            .beendet
+            .iter()
+            .any(|beendete| beendete == sitzung)
+    }
+
+    /// Hält noch eine Sitzung dieses Objekt „in Bearbeitung“?
+    pub fn in_bearbeitung(&self, pfad: &str) -> Option<String> {
+        griff(&self.zustand.lage)
+            .in_bearbeitung
+            .iter()
+            .find(|(_, objekt)| objekt.as_str() == pfad)
+            .map(|(sitzung, _)| sitzung.clone())
+    }
+
     /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
     pub fn include_da(&self, pfad: &str) -> bool {
         griff(&self.zustand.lage).includes.contains_key(pfad)
@@ -404,21 +440,24 @@ fn meldungsklasse(
             neu.clone(),
             meldungsklasse_geruest(&name, &beschreibung, &sprache),
         );
-        lage.in_bearbeitung = Some((neu.clone(), sitzung.to_string()));
+        lage.in_bearbeitung.insert(sitzung.to_string(), neu.clone());
         return mit_kopfzeilen(StatusCode::CREATED, vec![("location", neu)], "");
     }
 
     if methode == "PUT" {
-        // Dieselbe Sitzung, die angelegt hat, darf nicht schreiben.
-        let in_bearbeitung = griff(&zustand.lage).in_bearbeitung.clone();
-        if let Some((klasse, angelegt_von)) = in_bearbeitung {
-            if klasse == pfad && angelegt_von == sitzung {
-                return antwort(
-                    StatusCode::BAD_REQUEST,
-                    "Die Nachrichtenklasse ist in dieser Sitzung noch in Bearbeitung \
-                 (currently editing).",
-                );
-            }
+        // Solange **irgendeine** Sitzung die Klasse in Bearbeitung hält, weist
+        // SAP den `PUT` ab – auch aus einer anderen Sitzung. Erst ein beendeter
+        // Anlege-Aufruf gibt sie frei.
+        let in_bearbeitung = griff(&zustand.lage)
+            .in_bearbeitung
+            .iter()
+            .find(|(_, objekt)| objekt.as_str() == pfad)
+            .map(|(wer, _)| wer.clone());
+        if let Some(wer) = in_bearbeitung {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                &format!("User DEVELOPER is currently editing {pfad} (session {wer}, still open)."),
+            );
         }
         if let Some(abweisung) = schreib_sperre(zustand, pfad, abfrage, sitzung) {
             return abweisung;
@@ -575,6 +614,24 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         );
     }
 
+    // 6b) Eine stateful Sitzung beenden: SAP schließt sie, wenn ein Aufruf mit
+    //     `X-sap-adt-sessiontype: stateless` in ihr ankommt (so macht es
+    //     `AdtHTTP.dropSession` der Vorlage). Damit fällt auch die
+    //     Bearbeitungssperre, die ein Anlegen gesetzt hat.
+    if sessiontype.as_deref() == Some("stateless") {
+        let mut lage = griff(&zustand.lage);
+        lage.in_bearbeitung.retain(|wer, _| wer != &sitzung);
+        lage.token_je_sitzung.remove(&sitzung);
+        if !lage.beendet.contains(&sitzung) {
+            lage.beendet.push(sitzung.clone());
+        }
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            GRAPH,
+        );
+    }
+
     // 7) Sperren und Entsperren: `POST <objekt-url>?_action=…`.
     match abfrage.get("_action").map(String::as_str) {
         Some("LOCK") => return lock_aufnehmen(&zustand, &pfad, &sitzung),
@@ -616,8 +673,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     }
 
     // 8a) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
-    //     Textelemente.
+    //     Textelemente. Ein Klassen-Include schreibt SAP **ohne**
+    //     `/source/main`; mit dem Zusatz antwortet es mit 404 (Abnahme F2).
     if methode == "PUT" {
+        if pfad.contains("/includes/")
+            && pfad.ends_with("/source/main")
+            && !pfad.contains("/groups/")
+        {
+            return antwort(StatusCode::NOT_FOUND, "No suitable resource found");
+        }
         return schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
@@ -667,7 +731,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                 "Das Paket liegt nicht im Kundennamensraum.",
             );
         }
-        let lokal = name.starts_with('$');
+        // Ein Paket unter einem lokalen Oberpaket ist selbst lokal: SAP nimmt
+        // dort keinen Transport, also braucht es auch keine Aufzeichnung.
+        let oberpaket = rumpf
+            .split("<pak:superPackage adtcore:name=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or_default()
+            .to_string();
+        let lokal = name.starts_with('$') || oberpaket.starts_with('$');
         if !lokal && !rumpf.contains("pak:recordChanges=\"true\"") {
             return antwort(
                 StatusCode::BAD_REQUEST,
@@ -867,16 +939,74 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "application/xml".to_string())],
             KNOTEN,
         ),
-        "/sap/bc/adt/datapreview/ddic" | "/sap/bc/adt/datapreview/freestyle" => {
+        // Die DDIC-Vorschau nimmt einen `WHERE`-Zusatz zu einer Tabelle an –
+        // das ist der Weg von `abap_table`. `TADIR` gibt es dort **nicht**: so
+        // hat das echte System auf die Prüfabfrage nach dem Löschen geantwortet
+        // (Abnahme F4). Interne Prüfungen gehen darum wie `abap_query` über die
+        // freie Vorschau mit einem vollständigen `SELECT`.
+        "/sap/bc/adt/datapreview/ddic" => {
+            let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
+            if tabelle == Some("TADIR") {
+                return mit_kopfzeilen(
+                    StatusCode::BAD_REQUEST,
+                    vec![("content-type", "application/xml".to_string())],
+                    DATENVORSCHAU_NUR_SELECT,
+                );
+            }
             // `E070` ist die Attrappe-Antwort mit einer Zeile mehr, als `rowNumber`
             // verlangt – so antworten echte Systeme manchmal. Fragt jemand nach
             // der Aufgabe DEVK900124, steht dort ihr Auftrag (STRKORR).
-            let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
-            if tabelle == Some("TADIR") {
+            if tabelle == Some("TDEVC") {
+                let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
+                let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
+                    TDEVC
+                } else {
+                    TDEVC_OHNE_VORGABE
+                };
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    inhalt,
+                );
+            }
+            let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
+                E070_AUFGABE
+            } else if tabelle == Some("E070") {
+                TABELLE_EINE_MEHR
+            } else {
+                TABELLE
+            };
+            mit_kopfzeilen(
+                StatusCode::OK,
+                vec![("content-type", "application/xml".to_string())],
+                inhalt,
+            )
+        }
+        // Die freie Vorschau führt nur ein `SELECT` aus. Alles andere quittiert
+        // SAP mit derselben Ausnahme wie oben.
+        "/sap/bc/adt/datapreview/freestyle" => {
+            if zustand.vorschau_scheitert.swap(false, Ordering::SeqCst) {
+                return antwort(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Die Datenvorschau ist nicht erreichbar.",
+                );
+            }
+            if !ist_select(&rumpf) {
+                return mit_kopfzeilen(
+                    StatusCode::BAD_REQUEST,
+                    vec![("content-type", "application/xml".to_string())],
+                    DATENVORSCHAU_NUR_SELECT,
+                );
+            }
+            let tabelle = from_tabelle(&rumpf);
+            if tabelle.eq_ignore_ascii_case("tadir") {
                 // Gelöscht: `DELFLAG = 'X'` (oder der Eintrag ist ganz weg, wie
                 // bei lokalen Objekten). Ein Objekt, an dem nichts geschah,
                 // steht ohne Flag da.
-                let name = where_wert(&rumpf).unwrap_or_default().to_ascii_uppercase();
+                let name = where_wert(&rumpf)
+                    .unwrap_or_default()
+                    .trim_matches('\'')
+                    .to_ascii_uppercase();
                 let zustand_tadir = griff(&zustand.lage)
                     .geloescht
                     .get(&name)
@@ -898,8 +1028,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     &inhalt,
                 );
             }
-            if tabelle == Some("TDEVC") {
-                // Vorgaben des Oberpakets: Komponente und Transportschicht.
+            if tabelle.eq_ignore_ascii_case("tdevc") {
                 let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
                 let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
                     TDEVC
@@ -912,9 +1041,9 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     inhalt,
                 );
             }
-            let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
+            let inhalt = if tabelle.eq_ignore_ascii_case("e070") && rumpf.contains("DEVK900124") {
                 E070_AUFGABE
-            } else if tabelle == Some("E070") {
+            } else if tabelle.eq_ignore_ascii_case("e070") {
                 TABELLE_EINE_MEHR
             } else {
                 TABELLE
@@ -1435,13 +1564,33 @@ fn where_wert(rumpf: &str) -> Option<String> {
 }
 
 /// Der Wert hinter `<feld> = '` aus einem `WHERE` der Datenvorschau.
+///
+/// Feldnamen sind ohne Rücksicht auf Groß-/Kleinschreibung gesucht – ABAP SQL
+/// kennt keinen Unterschied, und ein `SELECT` schreibt sie klein.
 fn where_feld(rumpf: &str, feld: &str) -> Option<String> {
+    let gross = rumpf.to_ascii_uppercase();
+    let suche = format!("{} = '", feld.to_ascii_uppercase());
+    let anfang = gross.find(&suche)? + suche.len();
+    rumpf[anfang..].split('\'').next().map(str::to_string)
+}
+
+/// Beginnt der Rumpf (nach Leerraum und Kommentaren) mit `SELECT`?
+fn ist_select(rumpf: &str) -> bool {
     rumpf
-        .split(&format!("{feld} = '"))
-        .nth(1)?
-        .split('\'')
-        .next()
-        .map(str::to_string)
+        .trim_start()
+        .get(..6)
+        .is_some_and(|anfang| anfang.eq_ignore_ascii_case("select"))
+}
+
+/// Die Tabelle hinter `FROM` einer freien Abfrage.
+fn from_tabelle(rumpf: &str) -> String {
+    rumpf
+        .split_ascii_whitespace()
+        .skip_while(|wort| !wort.eq_ignore_ascii_case("from"))
+        .nth(1)
+        .unwrap_or_default()
+        .trim_matches(|zeichen: char| zeichen == '\'' || zeichen == '"')
+        .to_string()
 }
 
 /// Ein Klassen-Include lesen: nur als Klartext, und nur wenn es da ist.
@@ -1455,6 +1604,15 @@ fn include_lesen(zustand: &Zustand, pfad: &str, kopf: &HeaderMap) -> Response {
     }
     let art = pfad.rsplit('/').next().unwrap_or_default();
     let lage = griff(&zustand.lage);
+    // Geschrieben wird unter der Adresse des Includes selbst; wer es danach
+    // liest, bekommt genau diesen Quelltext (Rundlauf).
+    if let Some(inhalt) = lage.geschrieben.get(pfad) {
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            inhalt,
+        );
+    }
     let inhalt = match art {
         "main" | "implementations" => Some(QUELLTEXT.to_string()),
         "definitions" => Some(DEFINITIONS.to_string()),
@@ -2107,6 +2265,14 @@ const MELDUNGSKLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <mc:messages mc:msgno="001" mc:msgtext="Erster Text" mc:selfexplainatory="true" mc:documented="false" adtcore:name=""/>
   <mc:messages mc:msgno="002" mc:msgtext="Text mit &amp;1" mc:selfexplainatory="false" mc:documented="false" adtcore:name=""/>
 </mc:messageClass>"#;
+
+/// So antwortet die Datenvorschau auf einen Text, der kein `SELECT` ist – Wort
+/// für Wort die Meldung aus der Abnahme (F4).
+const DATENVORSCHAU_NUR_SELECT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <exc:type id="ExceptionDataPreviewGeneral"/>
+  <exc:message lang="EN">Invalid query string. Only SELECT statement is allowed.</exc:message>
+</exc:exception>"#;
 
 /// So antwortet ADT, wenn es die Nachrichtenklasse nicht gibt.
 const MELDUNGSKLASSE_FEHLT: &str = r#"<?xml version="1.0" encoding="utf-8"?>

@@ -10,7 +10,7 @@
 //!
 //! | Regel | Funktion |
 //! |---|---|
-//! | nur `Z*`, `Y*` und `/…/…` | [`im_kundennamensraum`], [`paket_erlaubt`] |
+//! | nur `Z*`, `Y*` und `/…/…` (Pakete auch `$…`) | [`im_kundennamensraum`], [`paket_erlaubt`] |
 //! | `source` bis 2 MB | [`MAX_QUELLE`] |
 //! | nur anlegbare Objektarten | [`anlegbar`] |
 //!
@@ -47,10 +47,16 @@ pub fn im_kundennamensraum(name: &str) -> bool {
     }
 }
 
-/// Ein Paket, in das wir anlegen dürfen: `$TMP` oder ein Kundenpaket.
+/// Ein Paket, in das wir anlegen dürfen: ein lokales (`$…`) oder ein
+/// Kundenpaket.
+///
+/// **Jedes** Paket, das mit `$` beginnt, ist lokal: SAP legt es nur in diesem
+/// System ab und transportiert es nie. `$TMP` ist nur der bekannteste Fall –
+/// ein Unterpaket wie `$TMP_ADT_DEVELOPMENT` verhält sich genauso (Abnahme am
+/// echten System, F1).
 pub fn paket_erlaubt(paket: &str) -> bool {
     let paket = paket.trim();
-    paket.eq_ignore_ascii_case("$TMP") || im_kundennamensraum(paket)
+    (paket.starts_with('$') && paket.len() > 1) || im_kundennamensraum(paket)
 }
 
 /// Der Objektname aus einer Objekt-URL.
@@ -479,13 +485,21 @@ mod tests {
     }
 
     #[test]
-    fn tmp_ist_als_paket_erlaubt_sonst_gilt_die_namensraum_regel() {
+    fn jedes_lokale_paket_ist_erlaubt_sonst_gilt_die_namensraum_regel() {
         assert!(paket_erlaubt("$TMP"));
         assert!(paket_erlaubt(" $tmp "));
+        // Jedes Paket, das mit `$` beginnt, ist lokal – SAP transportiert es
+        // nie. `$TMP` ist nur der bekannteste Fall.
+        assert!(paket_erlaubt("$TMP_ADT_DEVELOPMENT"));
+        assert!(paket_erlaubt(" $TMP_DEMO "));
+        assert!(paket_erlaubt("$FOO"));
         assert!(paket_erlaubt("Z_PAKET"));
         assert!(paket_erlaubt("/FOO/PAKET"));
         assert!(!paket_erlaubt("SAPBC"));
         assert!(!paket_erlaubt(""));
+        // Das Zeichen allein ist kein Paketname.
+        assert!(!paket_erlaubt("$"));
+        assert!(!paket_erlaubt(" $ "));
     }
 
     #[test]

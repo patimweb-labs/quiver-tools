@@ -428,7 +428,8 @@ impl AbapServer {
                 "abap_create_object",
                 "Create object",
                 "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, TABL/DT, \
-                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is `$TMP` or a customer \
+                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is a local one (`$…`, \
+                 e.g. `$TMP` or a sub-package like `$TMP_DEMO`) or a customer \
                  has to be in the customer namespace. `language` is the original language (default \
                  `EN`) for `adtcore:language` and `adtcore:masterLanguage`. A function module \
                  (`FUGR/FF`) needs `functionGroup`: the group has to exist (checked first), the \
@@ -486,18 +487,22 @@ impl AbapServer {
             schreibend::<MeldungsklasseAnlegenParam>(
                 "abap_messageclass_create",
                 "Create message class",
-                "Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its \
-                 address. `language` is the original language (default `EN`). Only with `write` \
-                 switched on and only in the customer namespace (Z*, Y*, /…/). Messages are set \
-                 afterwards with abap_messages_set.",
+                "Creates a message class (`MSAG/N`) in a local package (`$…`, e.g. `$TMP`) or a \
+                 customer package and returns its address. The class is created in a session of its \
+                 own, which is ended on the server afterwards – otherwise SAP keeps it “currently \
+                 editing” for every other session, and abap_messages_set would fail. `language` is \
+                 the original language (default `EN`). Only with `write` switched on and only in the \
+                 customer namespace (Z*, Y*, /…/). Messages are set afterwards with \
+                 abap_messages_set.",
             ),
             schreibend::<MeldungenSetzenParam>(
                 "abap_messages_set",
                 "Set messages",
                 "Adds or changes messages of a message class: `number` (three digits, padded), \
                  `text` (at most 73 characters, XML-escaped), `selfExplanatory`. Without a \
-                 `lockHandle` it runs in a **fresh session**, because SAP answers “currently \
-                 editing” in the session that created the class; with a `lockHandle` from \
+                 `lockHandle` it runs in a **fresh session** and ends it afterwards: SAP \
+                 answers “currently editing” while any other session still holds the class, and \
+                 a session that is not ended would keep that state. With a `lockHandle` from \
                  abap_lock it works in the session that holds the lock and leaves the lock in \
                  place. **No deleting**: a `PUT` changes and adds, but a message left out stays; \
                  ADT rejects deleting a single message (“invalid lock handle”), so delete in \
@@ -508,7 +513,8 @@ impl AbapServer {
                 "Create package",
                 "Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages` and returns its \
                  address. Only `$…` and customer packages (Z*, Y*, /…/); `superPackage` has to be \
-                 `$TMP` or a customer package, and a package under a local one becomes local too. \
+                 a local package (`$…`) or a customer package, and a package under a local one \
+                 becomes local too. \
                  A local package gets software component `LOCAL`, no transport layer and no change \
                  recording; a transportable one needs `recordChanges=\"true\"` (otherwise SAP \
                  answers “Change recording must be activated”), and its `softwareComponent` and \
@@ -526,8 +532,8 @@ impl AbapServer {
                  (table and structure), DOMA and DTEL; **not** for function groups, search helps, \
                  maintenance views or TOBJ entries — those need the object catalogue (SE03), and \
                  the tool refuses them before any request. Source and target package have to be \
-                 `$TMP` or a customer package; `transport` is the request, the object is moved into \
-                 it.",
+                 a local package (`$…`) or a customer package; `transport` is the request, the \
+                 object is moved into it.",
             ),
         ]
     }
@@ -928,17 +934,12 @@ impl AbapServer {
             .map_err(|fehler| McpError::invalid_params(fehler.to_string(), None))?;
         let zeilen = zeilen(&p.max_zeilen);
 
-        let client = Self::client(&system)?;
-        let xml = client
-            .holen(
-                &Anfrage::senden(Methode::Post, DATENVORSCHAU_SQL, sql)
-                    .mit_annahme("application/*")
-                    .mit_kopf("Content-Type", "text/plain")
-                    .mit_abfrage("rowNumber", zeilen.to_string()),
-            )
+        // Derselbe Weg wie alle internen Prüfabfragen (`freie_abfrage`): ein
+        // vollständiges SELECT an die freie Datenvorschau.
+        let mut abfrage = self
+            .freie_abfrage(&system, sql, zeilen)
             .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let mut abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+            .map_err(|text| McpError::internal_error(text, None))?;
         daten::kappen(&mut abfrage, zeilen as usize);
         Ok(antwort(format::abfrage(&abfrage)))
     }
@@ -1548,7 +1549,7 @@ impl AbapServer {
         // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört – und
         // über die **Leseadresse** des Includes, die auch bei einer
         // Funktionsgruppe `/programs/includes` bleibt (Vorgabe 4).
-        let leseadresse = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
+        let leseadresse = art.lese_url(&objekt.objekt_url, &objekt.quelltext_url);
         if !p.allow_shrink.unwrap_or(false) {
             if let Some(gespeichert) = self.gespeicherte_quelle(&system, &leseadresse).await {
                 if teile::zu_kurz(&p.source, &gespeichert) {
@@ -1662,19 +1663,27 @@ impl AbapServer {
         // damit beim Beenden keine Freigabe für ein gelöschtes Objekt läuft.
         sitzung.vergessen(&objekt.objekt_url);
 
-        // Erst TADIR entscheidet, ob das Löschen wirklich passiert ist.
-        if !self.tadir_weg(&system, &objekt.name).await? {
-            return Err(McpError::internal_error(
-                format!(
-                    "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
-                     weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
-                     abap_object_structure und abap_table auf TADIR prüfen (Grund oft: falscher \
-                     Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
-                    system.name, objekt.name
-                ),
-                None,
-            ));
-        }
+        // Erst TADIR entscheidet, ob das Löschen wirklich passiert ist. Kann die
+        // Prüfung selbst nicht laufen, bleibt das Löschen ein Erfolg – SAP hat
+        // es mit 2xx bestätigt (Abnahme F4): ein Erfolg darf nie als Fehler
+        // zurückkommen.
+        let pruefung = match self.tadir_stand(&system, &objekt).await {
+            TadirStand::Weg => None,
+            TadirStand::Steht => {
+                return Err(McpError::internal_error(
+                    format!(
+                        "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
+                         weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
+                         abap_object_structure und abap_query (`SELECT object, obj_name, delflag \
+                         FROM tadir WHERE obj_name = '{}'`) prüfen (Grund oft: falscher \
+                         Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
+                        system.name, objekt.name, objekt.name
+                    ),
+                    None,
+                ))
+            }
+            TadirStand::Unbekannt(grund) => Some(grund),
+        };
         Ok(antwort(format::geloescht(&format::Geloescht {
             name: &objekt.name,
             typ: &objekt.typ,
@@ -1682,16 +1691,21 @@ impl AbapServer {
             auftrag: auftrag.as_deref(),
             quelle: quelle.as_deref(),
             backup,
+            pruefung: pruefung.as_deref(),
         })))
     }
 
-    /// Führt TADIR das Objekt nach dem Löschen noch? `true` heißt: gelöscht
-    /// (`DELFLAG = 'X'` oder gar kein Eintrag mehr).
+    /// Führt TADIR das Objekt nach dem Löschen noch?
     ///
     /// Gelesen wird ohne Sitzung, damit ein Lesefehler das Löschen nicht
-    /// nachträglich stört.
-    async fn tadir_weg(&self, system: &System, name: &str) -> Result<bool, McpError> {
-        let abfrage = self.tadir_abfrage(system, name).await?;
+    /// nachträglich stört. Kann die Prüfung selbst nicht laufen, ist das
+    /// **kein** Fehler: SAP hat das Löschen schon mit 2xx bestätigt
+    /// ([`TadirStand::Unbekannt`], Abnahme F4).
+    async fn tadir_stand(&self, system: &System, objekt: &Objekt) -> TadirStand {
+        let abfrage = match self.tadir_abfrage(system, &objekt.typ, &objekt.name).await {
+            Ok(abfrage) => abfrage,
+            Err(grund) => return TadirStand::Unbekannt(grund),
+        };
         let Ok(spalte) = abfrage
             .spalten
             .iter()
@@ -1699,36 +1713,47 @@ impl AbapServer {
             .ok_or(())
         else {
             // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
-            return Ok(abfrage.zeilen.is_empty());
+            return if abfrage.zeilen.is_empty() {
+                TadirStand::Weg
+            } else {
+                TadirStand::Steht
+            };
         };
-        Ok(abfrage.zeilen.iter().all(|zeile| {
+        if abfrage.zeilen.iter().all(|zeile| {
             zeile
                 .get(spalte)
                 .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
                 .unwrap_or(false)
-        }))
+        }) {
+            TadirStand::Weg
+        } else {
+            TadirStand::Steht
+        }
     }
 
-    /// Eine Spalte eines TADIR-Eintrags lesen (`None` = kein Eintrag).
+    /// Eine Spalte eines TADIR-Eintrags lesen (`Ok(None)` = kein Eintrag).
+    ///
+    /// `Err` heißt: die Abfrage ließ sich nicht ausführen (Text = Grund). Das
+    /// ist etwas anderes als „kein Eintrag“ und darf nach einem bestätigten
+    /// Schreibvorgang nicht als Fehler gelten (Abnahme F4).
     async fn tadir_wert(
         &self,
         system: &System,
-        name: &str,
+        objekt: &Objekt,
         spalte: &str,
-    ) -> Result<Option<String>, McpError> {
-        let abfrage = self.tadir_abfrage(system, name).await?;
+    ) -> Result<Option<String>, String> {
+        let abfrage = self
+            .tadir_abfrage(system, &objekt.typ, &objekt.name)
+            .await?;
         let stelle = abfrage
             .spalten
             .iter()
             .position(|gefunden| gefunden.eq_ignore_ascii_case(spalte))
             .ok_or_else(|| {
-                McpError::internal_error(
-                    format!(
-                        "TADIR lieferte keine Spalte `{spalte}` – die Abfrage über die \
-                         Datenvorschau gibt auf diesem System nicht alle Spalten heraus. Bitte mit \
-                         abap_table auf TADIR nachsehen."
-                    ),
-                    None,
+                format!(
+                    "TADIR lieferte keine Spalte `{spalte}` – die Datenvorschau gibt auf diesem \
+                     System nicht alle Spalten heraus. Bitte mit abap_query ein SELECT auf tadir \
+                     schicken."
                 )
             })?;
         Ok(abfrage
@@ -1739,34 +1764,55 @@ impl AbapServer {
             .filter(|wert| !wert.is_empty()))
     }
 
-    /// TADIR zu einem Objektnamen lesen (`WHERE OBJ_NAME = '<n>'`).
-    async fn tadir_abfrage(&self, system: &System, name: &str) -> Result<daten::Abfrage, McpError> {
+    /// TADIR zu einem Objekt lesen – `SELECT … FROM tadir` wie bei `abap_query`.
+    ///
+    /// Der Weg ist derselbe wie beim freien `abap_query` (vollständiges
+    /// `SELECT` über die freie Datenvorschau): die DDIC-Vorschau antwortet auf
+    /// ein `WHERE` mit „Invalid query string. Only SELECT statement is
+    /// allowed.“, und ein gelungenes Löschen kam dadurch als Fehler zurück
+    /// (Abnahme F4).
+    async fn tadir_abfrage(
+        &self,
+        system: &System,
+        typ: &str,
+        name: &str,
+    ) -> Result<daten::Abfrage, String> {
         // Der Name ist im Kundennamensraum geprüft; ein Hochkomma würde die
-        // Abfrage umbauen und geht darum nicht hinaus.
-        if name.contains('\'') {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Der Objektname „{name}“ enthält ein Hochkomma und lässt sich nicht abfragen."
-                ),
-                None,
+        // Abfrage umbauen.
+        if name.contains('\'') || typ.contains('\'') {
+            return Err(format!(
+                "Der Objektname „{name}“ enthält ein Hochkomma und lässt sich nicht abfragen."
             ));
         }
-        let client = Self::client(system)?;
+        self.freie_abfrage(system, &crate::sql::tadir_abfrage(typ, name), 100)
+            .await
+    }
+
+    /// Eine Abfrage über die **freie** Datenvorschau – derselbe Weg wie
+    /// `abap_query`.
+    ///
+    /// Alle internen Prüfabfragen (TADIR, TDEVC, E070) gehen hier durch, damit
+    /// sie genau die Form haben, die SAP von `abap_query` kennt: ein
+    /// vollständiges `SELECT`, geprüft von [`crate::sql::nur_select`]. Gelesen
+    /// wird ohne Sitzung.
+    async fn freie_abfrage(
+        &self,
+        system: &System,
+        sql: &str,
+        zeilen: u32,
+    ) -> Result<daten::Abfrage, String> {
+        crate::sql::nur_select(sql).map_err(|fehler| fehler.to_string())?;
+        let client = Self::client(system).map_err(|fehler| fehler.message)?;
         let xml = client
             .holen(
-                &Anfrage::senden(
-                    Methode::Post,
-                    DATENVORSCHAU_DDIC,
-                    format!("WHERE OBJ_NAME = '{name}'"),
-                )
-                .mit_annahme("application/*")
-                .mit_kopf("Content-Type", "text/plain")
-                .mit_abfrage("rowNumber", "100")
-                .mit_abfrage("ddicEntityName", "TADIR"),
+                &Anfrage::senden(Methode::Post, DATENVORSCHAU_SQL, sql)
+                    .mit_annahme("application/*")
+                    .mit_kopf("Content-Type", "text/plain")
+                    .mit_abfrage("rowNumber", zeilen.to_string()),
             )
             .await
-            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-        daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))
+            .map_err(|fehler| fehler_zu_mcp(system, fehler).message.to_string())?;
+        daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler).message.to_string())
     }
 
     /// `abap_activate`: aktivieren und die Meldungen zeigen.
@@ -1849,13 +1895,7 @@ impl AbapServer {
         } else {
             let paket = pflicht(p.parent_name.as_deref().unwrap_or_default(), "parentName")?;
             if !schreiben::paket_erlaubt(paket) {
-                return Err(McpError::invalid_params(
-                    format!(
-                        "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                         Kundenpakete (Z*, Y*, /…/)."
-                    ),
-                    None,
-                ));
+                return Err(paket_nicht_erlaubt("Paket", paket));
             }
             paket
         };
@@ -1879,11 +1919,13 @@ impl AbapServer {
             p.transport.as_deref(),
         );
 
-        let sitzung = self.sitzung(&system)?;
-        let geantwortet = sitzung
-            .anfrage(&anfrage)
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Sitzung, die danach beendet wird: das Anlegen setzt in SAP eine
+        // Bearbeitungssperre, die an sie gebunden ist – in der Schreibsitzung
+        // bliebe sie für jedes andere Werkzeug stehen (Abnahme F3).
+        let sitzung = self.eigene_sitzung(&system, "anlegen").await?;
+        let geantwortet = sitzung.anfrage(&anfrage).await;
+        self.sitzung_beenden(&system, "anlegen", &sitzung).await;
+        let geantwortet = geantwortet.map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
@@ -2158,13 +2200,7 @@ impl AbapServer {
         }
         let paket = pflicht(&p.package, "package")?;
         if !schreiben::paket_erlaubt(paket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
+            return Err(paket_nicht_erlaubt("Paket", paket));
         }
         let beschreibung = pflicht(&p.description, "description")?;
         let sprache = sprache(p.language.as_deref())?;
@@ -2177,13 +2213,14 @@ impl AbapServer {
             p.transport.as_deref(),
         );
 
-        // Eigene Sitzung: sie wird gleich für `abap_messages_set` durch eine
-        // frische ersetzt, damit SAP nicht „currently editing“ meldet.
-        let sitzung = self.meldungssitzung(&system).await?;
-        let geantwortet = sitzung
-            .anfrage(&anfrage)
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Sitzung: das Anlegen setzt in SAP eine Bearbeitungssperre, die
+        // an diese Sitzung gebunden ist. Sie wird darum **beendet**, bevor die
+        // Antwort hinausgeht – sonst antwortet SAP einem späteren
+        // `abap_messages_set` mit „User … is currently editing …“ (Abnahme F3).
+        let sitzung = self.eigene_sitzung(&system, "meldungen").await?;
+        let geantwortet = sitzung.anfrage(&anfrage).await;
+        self.sitzung_beenden(&system, "meldungen", &sitzung).await;
+        let geantwortet = geantwortet.map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
@@ -2236,6 +2273,9 @@ impl AbapServer {
         // Sitzung: in der Sitzung, die die Klasse angelegt hat, antwortet SAP mit
         // „currently editing“.
         let uebergeben = uebergebener_handle(p.lock_handle.as_deref());
+        // Ohne Handle arbeitet dieser Aufruf in einer **eigenen** Sitzung, die
+        // danach wieder beendet wird (Abnahme F3).
+        let eigene = uebergeben.is_none();
         let sitzung = match &uebergeben {
             Some(handle) => {
                 let sitzung = self.sitzung(&system)?;
@@ -2245,7 +2285,7 @@ impl AbapServer {
                 }
                 sitzung
             }
-            None => self.meldungssitzung(&system).await?,
+            None => self.eigene_sitzung(&system, "meldungen").await?,
         };
 
         let gelesen = sitzung
@@ -2284,6 +2324,12 @@ impl AbapServer {
         } else {
             false
         };
+        // Ohne übergebenen Handle war das eine **eigene** Sitzung; sie wird
+        // beendet wie beim Anlegen (Abnahme F3). Mit `lockHandle` bleibt die
+        // Schreibsitzung offen – dort liegen die Locks des Agenten.
+        if eigene {
+            self.sitzung_beenden(&system, "meldungen", &sitzung).await;
+        }
         ergebnis?;
         Ok(antwort(format::meldungen_gesetzt(
             &name,
@@ -2330,13 +2376,7 @@ impl AbapServer {
             ));
         }
         if !schreiben::paket_erlaubt(&oberpaket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Oberpaket „{oberpaket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
+            return Err(paket_nicht_erlaubt("Oberpaket", &oberpaket));
         }
         let art = paket::Art::aus_text(p.package_type.as_deref())
             .map_err(|text| McpError::invalid_params(text, None))?;
@@ -2399,11 +2439,13 @@ impl AbapServer {
             mit_transport(anfrage, p.transport.as_deref())
         };
 
-        let sitzung = self.sitzung(&system)?;
-        let geantwortet = sitzung
-            .anfrage(&anfrage)
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Sitzung wie beim Anlegen von Objekten: sie wird gleich wieder
+        // geschlossen, damit keine Bearbeitungssperre an ihr hängen bleibt
+        // (Abnahme F3).
+        let sitzung = self.eigene_sitzung(&system, "pakete").await?;
+        let geantwortet = sitzung.anfrage(&anfrage).await;
+        self.sitzung_beenden(&system, "pakete", &sitzung).await;
+        let geantwortet = geantwortet.map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
@@ -2440,13 +2482,7 @@ impl AbapServer {
         self.namensraum_pruefen(&objekt_param)?;
         let neues_paket = pflicht(&p.new_package, "newPackage")?.to_uppercase();
         if !schreiben::paket_erlaubt(&neues_paket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Zielpaket „{neues_paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
+            return Err(paket_nicht_erlaubt("Zielpaket", &neues_paket));
         }
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
@@ -2507,32 +2543,38 @@ impl AbapServer {
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
 
-        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist.
-        let stand = self.tadir_wert(&system, &objekt.name, "DEVCLASS").await?;
-        let nachher = match stand {
-            Some(paket) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
-            Some(paket) => {
+        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist. Kann
+        //    die Prüfung selbst nicht laufen, bleibt der Wechsel ein Erfolg –
+        //    SAP hat `execute` mit 2xx beantwortet (Abnahme F4).
+        let mut pruefung: Option<String> = None;
+        let nachher = match self.tadir_wert(&system, &objekt, "DEVCLASS").await {
+            Ok(Some(paket)) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
+            Ok(Some(paket)) => {
                 return Err(McpError::internal_error(
                     format!(
                         "{} hat den Wechsel mit `execute` beantwortet, aber TADIR führt „{}“ \
-                         weiter im Paket {paket} statt in {neues_paket}. Bitte mit abap_table auf \
-                         TADIR nachsehen (Grund oft: das Objekt steckt noch in einem offenen \
-                         Auftrag).",
-                        system.name, objekt.name
+                         weiter im Paket {paket} statt in {neues_paket}. Bitte mit abap_query \
+                         (`SELECT devclass FROM tadir WHERE obj_name = '{}'`) nachsehen (Grund \
+                         oft: das Objekt steckt noch in einem offenen Auftrag).",
+                        system.name, objekt.name, objekt.name
                     ),
                     None,
                 ))
             }
-            None => {
+            Ok(None) => {
                 return Err(McpError::internal_error(
                     format!(
                         "Für „{}“ hat TADIR keinen Eintrag geliefert – ob das Objekt im Paket \
-                         {neues_paket} liegt, ist damit nicht belegt. Bitte mit abap_table auf \
-                         TADIR nachsehen.",
+                         {neues_paket} liegt, ist damit nicht belegt. Bitte mit abap_query ein \
+                         SELECT auf tadir schicken.",
                         objekt.name
                     ),
                     None,
                 ))
+            }
+            Err(grund) => {
+                pruefung = Some(grund);
+                neues_paket.clone()
             }
         };
 
@@ -2545,6 +2587,7 @@ impl AbapServer {
                 auftrag: auftrag.as_deref(),
                 pakete: umgebaut.pakete,
                 transport_gesetzt: umgebaut.transport_gesetzt,
+                pruefung: pruefung.as_deref(),
             },
         )))
     }
@@ -2555,43 +2598,53 @@ impl AbapServer {
     /// Agent muss die Werte übergeben. Gelesen wird ohne Sitzung, damit ein
     /// Lesefehler den Anlegevorgang nicht stört.
     async fn tdevc_werte(&self, system: &System, oberpaket: &str) -> (String, String) {
-        let Ok(client) = Self::client(system) else {
+        let Ok(abfrage) = self
+            .freie_abfrage(system, &crate::sql::tdevc_abfrage(oberpaket), 1)
+            .await
+        else {
+            tracing::debug!(
+                system = %system.name,
+                paket = %oberpaket,
+                "TDEVC nicht gelesen"
+            );
             return (String::new(), String::new());
         };
-        let anfrage = Anfrage::senden(
-            Methode::Post,
-            DATENVORSCHAU_DDIC,
-            format!("WHERE DEVCLASS = '{oberpaket}'"),
-        )
-        .mit_annahme("application/*")
-        .mit_kopf("Content-Type", "text/plain")
-        .mit_abfrage("rowNumber", "1")
-        .mit_abfrage("ddicEntityName", "TDEVC");
-        match client.holen(&anfrage).await {
-            Ok(xml) => paket::aus_tdevc(&xml).unwrap_or_default(),
-            Err(fehler) => {
-                tracing::debug!(
-                    system = %system.name,
-                    paket = %oberpaket,
-                    "TDEVC nicht gelesen: {fehler}"
-                );
-                (String::new(), String::new())
-            }
-        }
+        paket::werte(&abfrage)
     }
 
-    /// Eine **frische** Sitzung für die Nachrichtenklasse (Vorgabe 9).
+    /// Eine **eigene** Sitzung für einen Vorgang neben der Schreibsitzung.
     ///
-    /// In derselben Sitzung, in der die Klasse angelegt wurde, antwortet SAP
-    /// mit „currently editing“. Darum liegt dieser Ablauf unter einem eigenen
-    /// Schlüssel neben der Schreibsitzung des Systems, und jede Anfrage holt
-    /// sich eine neue; die vorige wird entsorgt (ihre Locks gibt sie frei).
-    async fn meldungssitzung(&self, system: &System) -> Result<Arc<Sitzung>, McpError> {
-        let schluessel = format!("{}#meldungen", system.name);
+    /// Sie liegt unter `<system>#<rolle>` in der Tabelle, und eine frühere
+    /// Sitzung unter diesem Schlüssel wird entsorgt (ihre Locks gibt sie frei).
+    /// Anlegende Werkzeuge beenden sie danach wieder
+    /// ([`AbapServer::sitzung_beenden`]) – siehe [`Sitzung::beenden`].
+    async fn eigene_sitzung(&self, system: &System, rolle: &str) -> Result<Arc<Sitzung>, McpError> {
+        let schluessel = format!("{}#{rolle}", system.name);
         self.sitzungen
             .frische(&schluessel, system)
             .await
             .map_err(|fehler| fehler_zu_mcp(system, fehler))
+    }
+
+    /// Eine eigene Sitzung wieder schließen (Abnahme F3).
+    ///
+    /// **Serverseitig**, nicht nur die Kekse vergessen: ein Anlegen setzt eine
+    /// Bearbeitungssperre, die an die Sitzung gebunden ist, in der angelegt
+    /// wurde. Bleibt die Sitzung offen, antwortet SAP jeder anderen Sitzung mit
+    /// „User … is currently editing …“ – genau das ist in der Abnahme passiert.
+    ///
+    /// Ein Fehler beim Beenden ist **kein** Fehler des Werkzeugs: der Vorgang
+    /// ist fertig, das Beenden ist Aufräumen. Der Grund geht ins Log, die
+    /// Sitzung bleibt in der Tabelle und gibt ihre Locks beim Prozessende frei.
+    async fn sitzung_beenden(&self, system: &System, rolle: &str, sitzung: &Arc<Sitzung>) {
+        let schluessel = format!("{}#{rolle}", system.name);
+        match sitzung.beenden().await {
+            Ok(()) => self.sitzungen.entlassen(&schluessel),
+            Err(fehler) => tracing::warn!(
+                system = %system.name,
+                "Sitzung nach dem Anlegen nicht beendet: {fehler}"
+            ),
+        }
     }
 
     /// `abap_classrun`: eigenen ABAP-Code ausführen (Punkt 1 der Vorgabe).
@@ -2829,6 +2882,35 @@ impl AbapServer {
         }
     }
 
+    /// Liefert ADT für dieses Include ein „gibt es nicht“ (404)?
+    ///
+    /// Nur dann legt `teil_schreiben` das Include an. Ein anderer Fehler – ein
+    /// falscher Medientyp, ein Serverfehler – ist **kein** Beweis für ein
+    /// fehlendes Include; ein `POST` darauf würde bei SAP mit „could not be
+    /// successfully created“ enden.
+    async fn fehlt_das_include(&self, system: &System, url: &str) -> bool {
+        let Ok(client) = Self::client(system) else {
+            return false;
+        };
+        match client
+            .anfrage(&Anfrage::holen(url).mit_annahme("text/plain"))
+            .await
+        {
+            Ok(_) => false,
+            Err(fehler) => {
+                let fehlt = fehlt_das_ziel(&fehler);
+                if !fehlt {
+                    tracing::debug!(
+                        system = %system.name,
+                        ziel = %url,
+                        "Include nicht lesbar: {fehler}"
+                    );
+                }
+                fehlt
+            }
+        }
+    }
+
     /// Eine gespeicherte Quelle lesen, um sie mit der neuen zu vergleichen.
     ///
     /// Kein Fehler, wenn es sie nicht gibt (ein Include entsteht erst): dann
@@ -2876,16 +2958,18 @@ impl AbapServer {
             .await;
         let mut angelegt = false;
 
-        // Das Test-Include gibt es erst, wenn es angelegt ist. Ein POST auf ein
-        // vorhandenes Include lehnt ADT ab, deshalb immer erst lesen.
-        if art == teile::Art::Testclasses
+        // Ein Include gibt es erst, wenn es angelegt ist – und zwar jedes, nicht
+        // nur `testclasses`. Ein POST auf ein vorhandenes Include lehnt ADT ab
+        // („could not be successfully created“), deshalb entscheidet ein `GET`
+        // vorher: nur ein **404** führt zum Anlegen (Abnahme F2). Ein anderer
+        // Fehler (etwa 406 oder 500) legt nichts an – der `PUT` meldet ihn dann.
+        if !art.ist_haupt()
             && self
-                .gespeicherte_quelle(
+                .fehlt_das_include(
                     system,
                     &art.lese_url(&objekt.objekt_url, &objekt.quelltext_url),
                 )
                 .await
-                .is_none()
         {
             let anfrage = mit_transport(
                 Anfrage::senden(
@@ -2989,22 +3073,10 @@ impl AbapServer {
         {
             return None;
         }
-        let client = Self::client(system).ok()?;
-        let xml = client
-            .holen(
-                &Anfrage::senden(
-                    Methode::Post,
-                    DATENVORSCHAU_DDIC,
-                    format!("WHERE TRKORR = '{nummer}'"),
-                )
-                .mit_annahme("application/*")
-                .mit_kopf("Content-Type", "text/plain")
-                .mit_abfrage("rowNumber", "1")
-                .mit_abfrage("ddicEntityName", "E070"),
-            )
+        let abfrage = self
+            .freie_abfrage(system, &crate::sql::e070_abfrage(nummer), 1)
             .await
             .ok()?;
-        let abfrage = daten::abfrage(&xml).ok()?;
         let spalte = abfrage
             .spalten
             .iter()
@@ -3116,6 +3188,17 @@ struct Teil<'a> {
     /// Funktionsgruppe, sonst das Include bzw. `/source/main` am Objekt).
     ziel: &'a str,
     quelle: &'a str,
+}
+
+/// Wie TADIR ein Objekt nach einem bestätigten Schreibvorgang führt.
+enum TadirStand {
+    /// Gelöscht: `DELFLAG = 'X'` oder gar kein Eintrag mehr.
+    Weg,
+    /// Der Eintrag steht ohne `DELFLAG` da – das Objekt ist noch da.
+    Steht,
+    /// Die Prüfung ließ sich nicht ausführen (Text = Grund). Kein Fehler des
+    /// Werkzeugs: SAP hat den Vorgang schon mit 2xx bestätigt (Abnahme F4).
+    Unbekannt(String),
 }
 
 /// Was ein Schreibvorgang zurückmeldet.
@@ -3292,6 +3375,22 @@ fn ddic_art(wert: &str) -> Result<ddic::Art, McpError> {
 }
 
 /// Die Meldung zu einem Handle, der nicht aus dieser Sitzung stammt.
+/// Die Meldung, wenn ein Paket außerhalb des erlaubten Bereichs liegt.
+///
+/// Erlaubt sind **alle** lokalen Pakete (`$…` – SAP transportiert sie nie) und
+/// Kundenpakete (`Z*`, `Y*`, `/…/`). `$TMP` ist nur der bekannteste lokale
+/// Fall (Abnahme am echten System, F1).
+fn paket_nicht_erlaubt(was: &str, paket: &str) -> McpError {
+    McpError::invalid_params(
+        format!(
+            "Das {was} „{paket}“ ist nicht erlaubt – erlaubt sind lokale Pakete (`$…`, jedes \
+             Paket, das mit `$` beginnt, z. B. `$TMP` oder `$TMP_DEMO`) und Kundenpakete \
+             (Z*, Y*, /…/)."
+        ),
+        None,
+    )
+}
+
 fn unbekannter_handle() -> McpError {
     McpError::invalid_params(
         "Lock-Handle unbekannt – erst abap_lock aufrufen. Ein Handle gilt nur in der Sitzung, \
@@ -3968,7 +4067,7 @@ pub struct AnlegenParam {
     pub object_type: String,
     /// Name des neuen Objekts, z. B. `ZCL_NEU`.
     pub name: String,
-    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/). Bei
+    /// Paket, in das angelegt wird (lokal `$…`, z. B. `$TMP`, sonst Z*, Y*, /…/). Bei
     /// `FUGR/FF` nicht nötig: der Baustein liegt im Paket der Funktionsgruppe.
     #[serde(default, rename = "parentName")]
     pub parent_name: Option<String>,
@@ -4076,7 +4175,7 @@ pub struct MeldungsklasseAnlegenParam {
     pub system: Option<String>,
     /// Name der neuen Nachrichtenklasse, z. B. `ZDEMO_MSG`.
     pub name: String,
-    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/).
+    /// Paket, in das angelegt wird (lokal `$…`, z. B. `$TMP`, sonst Z*, Y*, /…/).
     #[serde(rename = "package", alias = "parentName")]
     pub package: String,
     /// Beschreibung der Nachrichtenklasse.

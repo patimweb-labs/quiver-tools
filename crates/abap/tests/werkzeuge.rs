@@ -1872,17 +1872,19 @@ async fn ein_testklassen_include_wird_erst_geprueft_dann_angelegt() {
         anlegen.rumpf
     );
 
-    // Geschrieben wird auf `/source/main` des Includes, in derselben Sitzung.
+    // Geschrieben wird unter der Adresse des Includes selbst – **ohne**
+    // `/source/main` (Abnahme F2) – in derselben Sitzung.
     let put = attrappe
         .aufzeichnung
-        .zu_mit("/includes/testclasses/source/main", "PUT")
-        .pop()
+        .zu_mit("/includes/testclasses", "PUT")
+        .into_iter()
+        .find(|aufruf| aufruf.pfad == "/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses")
         .expect("kein PUT auf das Include");
     assert_eq!(put.feld("lockHandle"), Some("LH1"));
     assert!(put.ist_stateful());
     assert_eq!(put.cookie, anlegen.cookie, "dieselbe Sitzung");
     let angekommen = attrappe
-        .geschrieben("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses/source/main")
+        .geschrieben("/sap/bc/adt/oo/classes/zcl_demo/includes/testclasses")
         .expect("kein Rumpf angekommen");
     assert_eq!(angekommen, TESTQUELLE.replace('\n', "\r\n"));
 
@@ -1910,6 +1912,92 @@ async fn ein_testklassen_include_wird_erst_geprueft_dann_angelegt() {
     .await;
     assert!(text.contains("ist freigegeben"), "{text}");
     assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn ein_include_wird_ohne_source_main_geschrieben() {
+    // Am echten System nachgestellt: `PUT <klasse>/includes/<art>/source/main`
+    // antwortet mit 404 „No suitable resource found“. Richtig ist
+    // `PUT <klasse>/includes/<art>?lockHandle=…&corrNr=…`; die Sperre bleibt auf
+    // der Klasse (Abnahme F2). Ein Include, das es noch nicht gibt, wird
+    // vorher per POST angelegt.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let sperre = antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(sperre.contains("Lock-Handle: LH1"), "{sperre}");
+
+    for (art, quelle) in [
+        ("testclasses", TESTQUELLE),
+        (
+            "definitions",
+            "CLASS lcl_helper DEFINITION.\n  PUBLIC SECTION.\n    METHODS help.\n  ENDMETHOD.\nENDCLASS.",
+        ),
+        ("implementations", TESTQUELLE),
+        ("macros", "DEFINE demo.\n  WRITE 'Hallo'.\nEND-OF-DEFINITION."),
+    ] {
+        let text = antwort(
+            &server,
+            "abap_write",
+            json!({
+                "name": "ZCL_DEMO",
+                "include": art,
+                "source": quelle,
+                "lockHandle": "LH1",
+                "allow_shrink": true
+            }),
+        )
+        .await;
+        assert!(text.contains(&format!("Include {art}")), "{art}: {text}");
+
+        let erwartet = format!("/sap/bc/adt/oo/classes/zcl_demo/includes/{art}");
+        let put = attrappe
+            .aufzeichnung
+            .zu_mit(&format!("/includes/{art}"), "PUT")
+            .into_iter()
+            .find(|aufruf| aufruf.pfad == erwartet)
+            .unwrap_or_else(|| panic!("kein PUT auf {erwartet}"));
+        assert_eq!(put.feld("lockHandle"), Some("LH1"), "{art}");
+        assert!(put.ist_stateful(), "{art}");
+        // Die alte Adresse mit `/source/main` bekommt keinen einzigen PUT –
+        // SAP antwortet dort mit 404.
+        assert_eq!(
+            attrappe
+                .aufzeichnung
+                .anzahl_mit(&format!("/includes/{art}/source/main"), "PUT"),
+            0,
+            "{art}: mit /source/main antwortet SAP mit 404"
+        );
+
+        // Ein Include, das es nicht gab, wurde vorher angelegt (`macros` in
+        // dieser Klasse nicht, `testclasses` auch nicht).
+        if art == "macros" {
+            assert!(
+                attrappe.include_da(&format!(
+                    "/sap/bc/adt/oo/classes/zcl_demo/includes/{art}"
+                )),
+                "macros wurde nicht angelegt"
+            );
+        }
+
+        // Und was geschrieben wurde, kommt beim Lesen wieder heraus.
+        let gelesen = antwort(&server, "abap_read", json!({ "name": "ZCL_DEMO", "include": art })).await;
+        let erste_zeile = quelle.lines().next().unwrap_or_default();
+        assert!(gelesen.contains(erste_zeile), "{art}: {gelesen}");
+    }
+
+    // Die Sperre blieb die ganze Zeit auf der Klasse und ist noch da.
+    assert_eq!(attrappe.offene_locks(), 1);
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu_mit("/sap/bc/adt/oo/classes/zcl_demo", "POST")
+            .into_iter()
+            .filter(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+            .count(),
+        1,
+        "eine Sperre für alle Includes"
+    );
 }
 
 #[tokio::test]
@@ -1993,7 +2081,7 @@ async fn ein_leerer_quelltext_leert_das_include_und_sagt_es() {
     assert_eq!(
         attrappe
             .aufzeichnung
-            .anzahl_mit("/includes/testclasses/source/main", "PUT"),
+            .anzahl_mit("/includes/testclasses", "PUT"),
         1
     );
 }
@@ -2093,7 +2181,7 @@ async fn eine_include_adresse_geht_auf_die_klasse_und_ihr_include() {
     assert_eq!(sperre.pfad, "/sap/bc/adt/oo/classes/zcl_demo");
     let put = attrappe
         .aufzeichnung
-        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .zu_mit("/includes/testclasses", "PUT")
         .pop()
         .expect("kein PUT");
     assert_eq!(put.cookie, sperre.cookie, "dieselbe Sitzung");
@@ -2125,21 +2213,27 @@ async fn eine_aufgabe_wird_ueber_e070_zum_auftrag() {
     assert!(text.contains("Transport: DEVK900123"), "{text}");
 
     // Nachgeschlagen wurde in E070, und geschrieben wurde mit dem Auftrag.
+    // Nachgeschlagen wird wie bei abap_query: ein vollständiges SELECT über
+    // die freie Datenvorschau (Abnahme F4).
     let nachschlag = attrappe
         .aufzeichnung
-        .zu("datapreview/ddic")
+        .zu("datapreview/freestyle")
         .into_iter()
         .find(|aufruf| aufruf.rumpf.contains("DEVK900124"))
         .expect("E070 nicht befragt");
-    assert_eq!(nachschlag.feld("ddicEntityName"), Some("E070"));
     assert!(
-        nachschlag.rumpf.contains("TRKORR = 'DEVK900124'"),
+        nachschlag.rumpf.contains("FROM e070"),
+        "{}",
+        nachschlag.rumpf
+    );
+    assert!(
+        nachschlag.rumpf.contains("trkorr = 'DEVK900124'"),
         "{}",
         nachschlag.rumpf
     );
     let put = attrappe
         .aufzeichnung
-        .zu_mit("/includes/testclasses/source/main", "PUT")
+        .zu_mit("/includes/testclasses", "PUT")
         .pop()
         .expect("kein PUT");
     assert_eq!(
@@ -2498,17 +2592,38 @@ async fn loeschen_sperrt_loescht_und_prueft_tadir() {
         .expect("keine Sicherung gelesen");
     assert_eq!(quelle.annahme().as_deref(), Some("text/plain"));
 
-    // Erst TADIR macht aus dem 200 ein belegtes Löschen.
+    // Erst TADIR macht aus dem 200 ein belegtes Löschen – und zwar über die
+    // **freie** Vorschau mit einem vollständigen SELECT (Abnahme F4): die
+    // DDIC-Vorschau antwortet darauf mit „Invalid query string. Only SELECT
+    // statement is allowed.“
     let tadir = attrappe
         .aufzeichnung
-        .zu_mit("datapreview/ddic", "POST")
+        .zu_mit("datapreview/freestyle", "POST")
         .into_iter()
-        .find(|aufruf| aufruf.feld("ddicEntityName") == Some("TADIR"))
+        .find(|aufruf| aufruf.rumpf.contains("FROM tadir"))
         .expect("TADIR nicht geprüft");
     assert!(
-        tadir.rumpf.contains("OBJ_NAME = 'ZCL_DEMO'"),
+        tadir
+            .rumpf
+            .starts_with("SELECT object, obj_name, delflag FROM tadir"),
         "{}",
         tadir.rumpf
+    );
+    assert!(tadir.rumpf.contains("object = 'CLAS'"), "{}", tadir.rumpf);
+    assert!(
+        tadir.rumpf.contains("obj_name = 'ZCL_DEMO'"),
+        "{}",
+        tadir.rumpf
+    );
+    // Die Prüfabfrage ging nicht über die DDIC-Vorschau.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu_mit("datapreview/ddic", "POST")
+            .into_iter()
+            .filter(|aufruf| aufruf.feld("ddicEntityName") == Some("TADIR"))
+            .count(),
+        0
     );
 
     // SAP gibt die Sperre mit dem Löschen frei; die Attrappe auch.
@@ -2546,6 +2661,46 @@ async fn loeschen_gilt_auch_wenn_der_tadir_eintrag_ganz_weg_ist() {
     let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
     assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
     assert!(text.contains("kein Eintrag mehr"), "{text}");
+}
+
+#[tokio::test]
+async fn eine_nicht_moegliche_tadir_pruefung_ist_kein_fehler() {
+    // SAP hat das Löschen mit 2xx bestätigt. Läuft die Prüfung über TADIR
+    // danach nicht (Dienst weg, Rechte, Release), ist das Löschen trotzdem ein
+    // Erfolg – nur mit Hinweis. Ein Erfolg darf nie als Fehler zurückkommen
+    // (Abnahme F4; manche Agenten sperren den Server nach drei Fehlern).
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    attrappe.vorschau_scheitert();
+
+    let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
+    assert!(text.contains("Prüfung über TADIR nicht möglich"), "{text}");
+    // Der Grund steht dabei, und „TADIR bestätigt“ wird nicht behauptet.
+    assert!(
+        text.contains("500") || text.contains("Datenvorschau"),
+        "{text}"
+    );
+    assert!(!text.contains("TADIR bestätigt"), "{text}");
+    assert!(attrappe.ist_geloescht("ZCL_DEMO"));
+}
+
+#[tokio::test]
+async fn ein_paketwechsel_ohne_laufende_pruefung_bleibt_ein_erfolg() {
+    // Dasselbe für den Paketwechsel: `execute` ist durch, nur die Prüfung über
+    // TADIR (`DEVCLASS`) kann nicht laufen.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    attrappe.vorschau_scheitert();
+
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "ZDEMO" }),
+    )
+    .await;
+    assert!(text.contains("von $TMP nach ZDEMO gewechselt"), "{text}");
+    assert!(text.contains("Prüfung über TADIR nicht möglich"), "{text}");
 }
 
 #[tokio::test]
@@ -3192,6 +3347,102 @@ async fn messageclass_create_schickt_den_rumpf_und_nennt_die_adresse() {
         .contains("<adtcore:packageRef adtcore:name=\"$TMP\"/>"));
     // Die Attrappe hat die Klasse angelegt.
     assert!(attrappe.meldungsklasse_xml(MSG_PFAD).is_some());
+}
+
+#[tokio::test]
+async fn ein_anlegen_beendet_seine_eigene_sitzung() {
+    // Die Abnahme am echten System hat es gezeigt: ein Anlegen setzt in SAP
+    // eine Bearbeitungssperre, die an die **Sitzung** gebunden ist, in der
+    // angelegt wurde. Sie bleibt, bis die Sitzung serverseitig beendet wird –
+    // und jeder andere Aufruf bekommt „User … is currently editing …“ (F3).
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // 1) Objekt anlegen.
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "CLAS/OC",
+            "name": "ZCL_DEMO_NEU",
+            "parentName": "$TMP",
+            "description": "Demo"
+        }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/oo/classes", "POST")
+        .pop()
+        .expect("kein POST zum Anlegen");
+    assert!(
+        beendet_nach(attrappe.aufzeichnung.alle(), &angelegt),
+        "die Sitzung des Anlegens wurde nicht beendet"
+    );
+
+    // 2) Paket anlegen.
+    antwort(
+        &server,
+        "abap_package_create",
+        json!({ "name": "$DEMO_LOKAL", "superPackage": "$TMP", "description": "Demo" }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .pop()
+        .expect("kein POST für das Paket");
+    assert!(
+        beendet_nach(attrappe.aufzeichnung.alle(), &angelegt),
+        "die Sitzung des Paket-Anlegens wurde nicht beendet"
+    );
+
+    // 3) Nachrichtenklasse anlegen: danach hält keine Sitzung sie mehr in
+    //    Bearbeitung, und ein `abap_messages_set` geht durch.
+    antwort(
+        &server,
+        "abap_messageclass_create",
+        json!({ "name": "ZDEMO_QV_MSG", "package": "$TMP", "description": "Demo" }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/messageclass", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.pfad == "/sap/bc/adt/messageclass")
+        .expect("kein POST der Nachrichtenklasse");
+    assert!(
+        beendet_nach(attrappe.aufzeichnung.alle(), &angelegt),
+        "die Sitzung des Nachrichtenklasse-Anlegens wurde nicht beendet"
+    );
+    assert_eq!(
+        attrappe.in_bearbeitung(MSG_PFAD),
+        None,
+        "die Bearbeitungssperre blieb stehen"
+    );
+
+    let text = antwort(
+        &server,
+        "abap_messages_set",
+        json!({ "name": "ZDEMO_QV_MSG", "messages": [{ "number": "1", "text": "Erste" }] }),
+    )
+    .await;
+    assert!(text.contains("1 Nachricht(en)"), "{text}");
+}
+
+/// Wurde die Sitzung dieses Aufrufs danach mit `stateless` beendet?
+fn beendet_nach(aufrufe: Vec<attrappe::Aufruf>, ausloeser: &attrappe::Aufruf) -> bool {
+    let stelle = aufrufe
+        .iter()
+        .position(|aufruf| {
+            aufruf.pfad == ausloeser.pfad
+                && aufruf.rumpf == ausloeser.rumpf
+                && aufruf.cookie == ausloeser.cookie
+        })
+        .unwrap_or(0);
+    aufrufe[stelle..].iter().any(|aufruf| {
+        aufruf.cookie == ausloeser.cookie && aufruf.sessiontype.as_deref() == Some("stateless")
+    })
 }
 
 #[tokio::test]
@@ -3898,13 +4149,12 @@ async fn ein_paket_erbt_komponente_und_schicht_vom_oberpaket() {
     // Erst TDEVC zum Oberpaket lesen …
     let tdevc = attrappe
         .aufzeichnung
-        .zu_mit("/sap/bc/adt/datapreview/ddic", "POST")
+        .zu_mit("/sap/bc/adt/datapreview/freestyle", "POST")
         .into_iter()
-        .next()
+        .find(|aufruf| aufruf.rumpf.contains("FROM tdevc"))
         .expect("keine TDEVC-Abfrage");
-    assert_eq!(tdevc.feld("ddicEntityName"), Some("TDEVC"));
     assert!(
-        tdevc.rumpf.contains("DEVCLASS = 'ZDEMO_OBEN'"),
+        tdevc.rumpf.contains("devclass = 'ZDEMO_OBEN'"),
         "{}",
         tdevc.rumpf
     );
@@ -4312,4 +4562,73 @@ async fn ein_paketwechsel_ohne_bestaetigung_von_tadir_ist_kein_erfolg() {
         "{}",
         fehler.message
     );
+}
+
+// ------------------------- Lokale Unterpakete (Abnahme am echten System, F1)
+
+#[tokio::test]
+async fn ein_lokales_unterpaket_traegt_jedes_anlegende_werkzeug() {
+    // `$TMP_DEMO` ist ein lokales Paket wie `$TMP`: SAP transportiert es nie.
+    // Bis zur Abnahme galt nur `$TMP` selbst als erlaubt, jedes Unterpaket
+    // wurde mit „ist nicht erlaubt“ abgelehnt.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // 1) Ein Objekt darin anlegen.
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "CLAS/OC",
+            "name": "ZCL_DEMO_LOKAL",
+            "parentName": "$TMP_DEMO",
+            "description": "Demo"
+        }),
+    )
+    .await;
+    assert!(text.contains("ZCL_DEMO_LOKAL"), "{text}");
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/oo/classes", "POST")
+        .pop()
+        .expect("kein POST zum Anlegen");
+    assert!(
+        angelegt
+            .rumpf
+            .contains("<adtcore:packageRef adtcore:name=\"$TMP_DEMO\"/>"),
+        "{}",
+        angelegt.rumpf
+    );
+
+    // 2) Eine Nachrichtenklasse darin anlegen.
+    let text = antwort(
+        &server,
+        "abap_messageclass_create",
+        json!({ "name": "ZDEMO_QV_MSG", "package": "$TMP_DEMO", "description": "Demo" }),
+    )
+    .await;
+    assert!(text.contains("in $TMP_DEMO angelegt"), "{text}");
+
+    // 3) Ein Paket unter einem lokalen Oberpaket: es erbt dessen Lokalität.
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({ "name": "ZDEMO_LOKAL", "superPackage": "$TMP_DEMO", "description": "Demo" }),
+    )
+    .await;
+    assert!(
+        text.contains("Paket ZDEMO_LOKAL in $TMP_DEMO angelegt"),
+        "{text}"
+    );
+    assert!(text.contains("Lokales Paket"), "{text}");
+    assert_eq!(attrappe.paket_angelegt("ZDEMO_LOKAL").as_deref(), Some(""));
+
+    // 4) Ein Objekt in ein lokales Paket verschieben.
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "$TMP_DEMO" }),
+    )
+    .await;
+    assert!(text.contains("nach $TMP_DEMO gewechselt"), "{text}");
 }

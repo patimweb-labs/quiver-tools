@@ -60,7 +60,7 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_object_types` | read | The object types the search can filter on (`CLAS`, `PROG`, `FUGR`, …) | `system` |
 | `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects). Descriptions are matched by object type, not by position, and empty placeholder nodes are dropped | `parentType`, `parentName`, `system` |
 | `abap_table` | read | First rows of a DDIC table or view; `filter` is an SQL condition without WHERE. Output is cut to `max_rows` even when SAP sends one row more | `table`, `filter`, `max_rows` (default 100, max 1000), `system` |
-| `abap_query` | read | Free ABAP SQL `SELECT` (data preview) | `sql`, `max_rows` (default 100, max 1000), `system` |
+| `abap_query` | read | Free ABAP SQL `SELECT` (free data preview) — the same path the internal TADIR/TDEVC/E070 checks use | `sql`, `max_rows` (default 100, max 1000), `system` |
 | `abap_syntax_check` | read | Syntax check of the saved source or of a passed `source` — nothing is saved | `name`, `type`, `objectUrl`, `source`, `system` |
 | `abap_unit_test` | read | ABAP Unit run; by default only short, harmless tests | `name`, `type`, `objectUrl`, `dangerous`, `critical`, `medium`, `long`, `system` |
 | `abap_atc` | read | ATC run for an object with findings, priority, check and line | `name`, `type`, `objectUrl`, `variant` (default `DEFAULT`), `maxResults`, `system` |
@@ -83,10 +83,10 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
-| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in a local package (`$…`) or a customer package and returns its address. Runs in its own session, which is ended afterwards (else SAP keeps it “currently editing”) | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
 | `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
-| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
+| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise) and ends it afterwards; with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
 ## Running a class
 
@@ -132,9 +132,10 @@ ENDCLASS.
 `POST /sap/bc/adt/packages` with
 `application/vnd.sap.adt.packages.v2+xml` as `Content-Type` **and** `Accept`.
 
-- **Only customer packages**: `$…`, `Z*`, `Y*`, `/ns/…`. `superPackage` has to
-  be `$TMP` or a customer package as well; a customer package below a SAP
-  package would not be maintainable.
+- **Only customer packages**: every local package (`$…` — `$TMP` is just the
+  best-known one, `$TMP_ADT_DEVELOPMENT` or `$TMP_DEMO` behave the same), `Z*`,
+  `Y*`, `/ns/…`. `superPackage` has to be a local or a customer package as
+  well; a customer package below a SAP package would not be maintainable.
 - **A package below a local one is local.** `$…` or a super package of `$…`
   means software component `LOCAL`, no transport layer,
   `recordChanges="false"` and **no `corrNr`** — a local package is not
@@ -143,9 +144,10 @@ ENDCLASS.
   “Change recording must be activated”.
 - **Software component and transport layer** (`softwareComponent`,
   `transportLayer`) are passed in or taken from the super package
-  (`TDEVC-DLVUNIT`, `TDEVC-PDEVCLASS`) — read once through the data preview. If
-  the super package has neither, the tool refuses and names
-  `softwareComponent`; nothing is created then.
+  (`TDEVC-DLVUNIT`, `TDEVC-PDEVCLASS`) — read once with
+  `SELECT devclass, dlvunit, pdevclass FROM tdevc WHERE devclass = '<p>'` over
+  the free data preview. If the super package has neither, the tool refuses and
+  names `softwareComponent`; nothing is created then.
 - **`packageType`** is `development` (default, objects allowed) or `main`
   (sub-packages only).
 
@@ -166,10 +168,15 @@ ENDCLASS.
    answer, exactly as SAP returns it.
 4. **TADIR decides.** Only `DEVCLASS` = the target package counts as moved; a
    `200` alone does not. Anything else is reported as a failure, naming the
-   package TADIR still holds.
+   package TADIR still holds. Like the delete check, the query is a full
+   `SELECT` (`SELECT devclass, dlvunit, pdevclass FROM tdevc …`,
+   `SELECT trkorr, strkorr FROM e070 …`) over the free data preview; if it cannot
+   run after a 2xx `execute`, the move stays a success with the note
+   `Prüfung über TADIR nicht möglich: …`.
 
-Source and target package both have to be `$TMP` or a customer package, and an
-object that already sits in the target is refused before any request.
+Source and target package both have to be a local package (`$…`) or a
+customer package, and an object that already sits in the target is refused
+before any request.
 
 The refactoring does **not** work for everything: it is verified for classes
 (`CLAS`), interfaces (`INTF`), tables and structures (`TABL`), domains (`DOMA`)
@@ -212,9 +219,15 @@ refused where `LIKE` works.
 3. `DELETE <objectUrl>?lockHandle=<h>&corrNr=<tr>`. Without `transport` the
    request from the lock (`CORRNR`) is used, and a task number is walked up
    `E070-STRKORR` to its request.
-4. Read `TADIR` (`WHERE OBJ_NAME = '<n>'`, `DELFLAG`). Only `DELFLAG = 'X'` or no
-   entry at all counts as deleted — a `200` alone does not. Anything else is
-   reported as a failure, naming what TADIR still holds.
+4. Read `TADIR` with a full `SELECT` — the same way `abap_query` goes:
+   `SELECT object, obj_name, delflag FROM tadir WHERE pgmid = 'R3TR' AND
+   object = '<T>' AND obj_name = '<n>'` over `/sap/bc/adt/datapreview/freestyle`.
+   Only `DELFLAG = 'X'` or no entry at all counts as deleted — a `200` alone
+   does not. A found entry without `DELFLAG` is reported as a failure, naming
+   what TADIR still holds. **If the check itself cannot run** (service gone,
+   missing authorisation, release), the delete stays a success with the note
+   `Prüfung über TADIR nicht möglich: …`: SAP already answered the `DELETE` with
+   2xx, and a success must never come back as an error.
 5. The lock is gone with the object (SAP drops it); if the `DELETE` fails, the
    lock the tool took itself is released anyway, like `finally`.
 
@@ -242,10 +255,19 @@ object, so the lock goes to the class and not to the include.
   text/plain”, and a class without that include used to produce the misleading
   “… does not have any inactive version”. Now the answer says
   `ZCL_DEMO hat kein Include macros` and names the ones that exist.
-- **Writing** goes to `<class-url>/includes/<name>/source/main`; the lock is on
-  the **class**. The `testclasses` include is read first and created only when it
-  is missing (`POST <class-url>/includes` with `class:includeType`); a second POST
-  on an existing include is refused by SAP.
+- **Writing** goes to `<class-url>/includes/<name>` — **without**
+  `/source/main`. With the suffix SAP answers `404 No suitable resource found`
+  for `testclasses`, `definitions`, `implementations` and `macros`; only the main
+  source keeps its address from the object structure. Sanity check from the
+  acceptance run: `PUT …/includes/testclasses/source/main` → 404,
+  `PUT …/includes/testclasses?lockHandle=…` → 200. The lock is on the **class**
+  in both cases.
+- **Creating an include** happens only when reading it answers `404` (a class
+  that was just created and never activated). The `POST <class-url>/includes`
+  with `class:includeType` runs first, then the write. Any other error while
+  reading — wrong media type, server error — is no proof of a missing include
+  and creates nothing; a second POST on an existing include is refused by SAP
+  (“could not be successfully created”).
 - **One lock, several includes.** With `lockHandle` from `abap_lock`, main source
   and test classes can be written one after the other under the same lock —
   session, cookies and lock survive the tool calls, and one `abap_activate` at the
@@ -371,12 +393,25 @@ mc:documented="false" adtcore:name=""/>` — SAP spells the attribute
 
 Two rules come from the order SAP expects:
 
-- **A fresh session for `abap_messages_set`.** In the session that created the class,
-  SAP answers “currently editing”. The tool therefore keeps the message class in a
-  session of its own, next to the write session of the system, and replaces it on
-  every call. The old one is dropped; its locks are released first. With a
+- **Every creating call opens and closes its own session.** Creating an object, a
+  package or a message class sets an *editing lock* in SAP that is bound to the
+  **stateful session** it was created in — not to a lock handle. While that session
+  is open, every other session gets “User … is currently editing …”; that is what
+  broke `abap_messageclass_create` → `abap_messages_set` in the acceptance run.
+  `abap_messageclass_create`, `abap_create_object` and `abap_package_create`
+  therefore run in a session of their own (`<system>#<role>` next to the write
+  session) and **end it on the server** before answering: one request on
+  `/sap/bc/adt/compatibility/graph` with `X-sap-adt-sessiontype: stateless` and the
+  cookies of that session, which is how `AdtHTTP.dropSession` of the reference
+  implementation (`abap-adt-api`) closes a session. `/sap/public/bc/icf/logoff`
+  would do the same job but lies outside `/sap/bc/adt/`; for it the address check in
+  `adt/client.rs` — the guard that keeps every call on the configured system — would
+  have to be loosened, so it is not used. If ending the session fails, the creation
+  still counts as done: the reason goes to the log, and the session stays in the
+  table so that its locks are released when the process ends.
+- **`abap_messages_set` runs in its own session too**, and ends it as well (with a
   `lockHandle` from `abap_lock` it works in the write session instead — that is where
-  the lock lives — and leaves the lock in place until `abap_unlock`.
+  the lock lives — and leaves the lock in place until `abap_unlock`).
 - **`PUT` never deletes.** It changes the messages it is given and adds the missing
   ones; a message left out stays in the system. Deleting a single message
   (`DELETE …/messages/<nr>`) is rejected by ADT (“invalid lock handle”), so the tool
@@ -468,8 +503,8 @@ Three guards stand in front of every change:
    system by accident.
 2. **Customer namespace only.** Writing, locking and creating only touch objects
    named `Z*`, `Y*` or `/namespace/name`; for `abap_create_object` the package
-   must be `$TMP` or a customer package as well. Everything else is rejected
-   without a request.
+   must be a local package (`$…`) or a customer package as well. Everything
+   else is rejected without a request.
 3. **`source` up to 2 MB**, otherwise an error without a request.
 
 ## Execute switch

@@ -537,21 +537,34 @@ Regeln, die dort gelten:
   Beim Prozessende (stdin zu, normales Ende) gibt `Drop` des Servers alle bekannten Locks
   frei, auf Unix zusätzlich der SIGTERM-Wächter – höchstens 5 s, Fehler nur ins Log.
 - **Drei Schutzregeln vor jeder Anfrage.** `schreiben` je System (Standard aus),
-  Kundennamensraum (`Z*`, `Y*`, `/…/`, Paket `$TMP` oder Kundenpaket) und `source` bis
-  2 MB. Verstöße enden als Text bzw. Parameterfehler, **ohne** Anfrage an SAP.
+  Kundennamensraum (`Z*`, `Y*`, `/…/`, jedes lokale Paket `$…` oder ein Kundenpaket)
+  und `source` bis 2 MB. Verstöße enden als Text bzw. Parameterfehler, **ohne** Anfrage an SAP.
   `abap_classrun` ersetzt die erste Regel durch den **eigenen** Schalter `execute`
   (ebenfalls Standard aus): der Lauf führt fremden Code mit den Rechten des Benutzers
   aus, auch wenn niemand Quelltext schreiben darf. Vorher fragt er
   `/sap/bc/adt/discovery`, ob das System `…/oo/classrun` überhaupt anbietet.
-- **Nachrichtenklassen in eigener Sitzung.** `abap_messages_set` holt sich je Aufruf
-  eine **frische** Sitzung (`Sitzungen::frische`, Schlüssel `<system>#meldungen` neben
-  der Schreibsitzung): in der Sitzung, in der die Klasse angelegt wurde, antwortet SAP
-  mit „currently editing“. Die vorige Sitzung wird entsorgt, ihre Locks gibt sie vorher
-  frei. Ein `PUT` ändert und ergänzt nur – fehlende Nachrichten bleiben stehen, ein
-  Löschen bietet das Werkzeug nicht an (ADT lehnt es ab).
+- **Anlegen in eigener Sitzung, die danach endet.** Ein Anlegen (Objekt, Paket,
+  Nachrichtenklasse) setzt in SAP eine Bearbeitungssperre, die an die **stateful
+  Sitzung** gebunden ist, in der angelegt wurde – nicht an ein Lock-Handle. Solange
+  sie offen bleibt, bekommt jede andere Sitzung „currently editing“ (so in der Abnahme
+  passiert). Jedes anlegende Werkzeug arbeitet darum in einer eigenen Sitzung
+  (`Sitzungen::frische`, Schlüssel `<system>#<rolle>` neben der Schreibsitzung) und
+  beendet sie serverseitig: ein Aufruf auf `/sap/bc/adt/compatibility/graph` mit
+  `X-sap-adt-sessiontype: stateless` und den Keksen dieser Sitzung, wie
+  `AdtHTTP.dropSession` der Vorlage. `/sap/public/bc/icf/logoff` läge außerhalb von
+  `/sap/bc/adt/` und würde die Adressprüfung im Client aufweichen. `abap_messages_set`
+  beendet seine eigene Sitzung ebenso; ein `PUT` ändert und ergänzt nur – fehlende
+  Nachrichten bleiben stehen, ein Löschen bietet das Werkzeug nicht an (ADT lehnt es
+  ab).
 - **Löschen wird belegt.** `abap_delete` schickt `DELETE <objektUrl>?lockHandle=…` und
   liest danach `TADIR` (`DELFLAG = 'X'` oder kein Eintrag); ein `200` allein gilt nicht
-  als Erfolg. Den Quelltext liest es vorher einmal und gibt ihn als `backup` mit.
+  als Erfolg. Den Quelltext liest es vorher einmal und gibt ihn als `backup` mit. Alle
+  internen Prüfabfragen (TADIR, TDEVC, E070) laufen durch **eine** Funktion
+  (`freie_abfrage`): ein vollständiges `SELECT` an `/sap/bc/adt/datapreview/freestyle`,
+  derselbe Weg und dieselbe Form wie `abap_query` – die DDIC-Vorschau nimmt nur einen
+  `WHERE`-Zusatz und quittiert ein `SELECT`-loses `WHERE` mit „Invalid query string“.
+  Kann die Prüfung nach einem mit 2xx bestätigten Vorgang nicht laufen, bleibt der
+  Vorgang ein Erfolg mit dem Hinweis „Prüfung über TADIR nicht möglich: …“.
 - **Zertifikate.** `reqwest` mit rustls und den Wurzeln des System-Zertifikatsspeichers
   (`rustls-native-certs`); `zertifikat_pruefen = aus` schaltet die Prüfung für jeden
   Host ab (ADR 0018) – Status und `abap_test_connection` nennen den Grund.

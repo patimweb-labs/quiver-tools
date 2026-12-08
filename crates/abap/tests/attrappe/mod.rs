@@ -1136,6 +1136,22 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         "/sap/bc/adt/textelements/classes/zcl_demo/source/selections" => {
             antwort(StatusCode::NOT_FOUND, "Keine Selectionstexte.")
         }
+        // Eine BAdI-Implementierung (`ENHO/XHB`, Paket C, Punkt 14).
+        "/sap/bc/adt/enhancements/enhoxhb/zdemo_enh" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![(
+                "content-type",
+                "application/vnd.sap.adt.enh.enhoxhb.v4+xml".to_string(),
+            )],
+            ERWEITERUNG,
+        ),
+        // Eine Antwort in einer Form, die das Werkzeug nicht kennt: es gibt
+        // dann den Rohtext aus, statt zu scheitern.
+        "/sap/bc/adt/enhancements/enhoxhb/zdemo_fremd" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            ERWEITERUNG_UNBEKANNT,
+        ),
         sonst => antwort(
             StatusCode::NOT_FOUND,
             &format!("Kein ADT-Endpunkt für {sonst}."),
@@ -2254,6 +2270,40 @@ const TRANSPORTDETAIL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     </tm:task>
   </tm:request>
 </tm:root>"#;
+
+/// Eine BAdI-Implementierung als XML (`GET /enhancements/enhoxhb/<enho>`).
+///
+/// Die Form ist am echten System **nicht** geprüft; sie hält sich an die Namen,
+/// die `abap-adt-api` führt (`badiDefinition`, `implementingClass`, `filter`,
+/// `active`). Das Werkzeug sucht jedes Feld unter mehreren Namen und gibt bei
+/// einer unbekannten Form den Rohtext aus – dieser Datensatz prüft beides.
+const ERWEITERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<enh:enhoxhb xmlns:enh="http://www.sap.com/adt/enhancements"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDEMO_ENH" adtcore:type="ENHO/XHB" adtcore:description="Demo-BAdI"
+  adtcore:language="EN" adtcore:masterLanguage="EN" adtcore:responsible="DEVELOPER">
+  <adtcore:packageRef adtcore:name="$TMP" adtcore:type="DEVC/K"
+    adtcore:uri="/sap/bc/adt/packages/%24tmp"/>
+  <enh:badis>
+    <enh:badi>
+      <enh:badiDefinition name="ZDEMO_BADI_DEF" type="ENHS"
+        uri="/sap/bc/adt/enhancements/enhsxs/zdemo_badi_def"/>
+      <enh:implementingClass name="ZCL_DEMO_BADI_IMPL" type="CLAS/OC"
+        uri="/sap/bc/adt/oo/classes/zcl_demo_badi_impl"/>
+      <enh:filters>
+        <enh:filter name="COUNTRY" value="DE"/>
+        <enh:filter name="CARRID" value="LH"/>
+      </enh:filters>
+      <enh:active>true</enh:active>
+    </enh:badi>
+  </enh:badis>
+</enh:enhoxhb>"#;
+
+/// Eine Antwort in einer Form, die das Werkzeug nicht kennt.
+const ERWEITERUNG_UNBEKANNT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<foo:irgendwas xmlns:foo="http://example.test/foo">
+  <foo:teil>Ein Text, den niemand zuordnen kann.</foo:teil>
+</foo:irgendwas>"#;
 
 /// Die Nachrichtenklasse, die die Attrappe kennt: zwei Nachrichten, eine mit
 /// Entity und Platzhalter – so, wie ADT sie liefert.

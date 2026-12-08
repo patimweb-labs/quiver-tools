@@ -10,8 +10,8 @@ use quiver_tools_kern::kuerzen;
 
 use crate::adt::daten::{
     Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, DumpKopf, DumpSeite,
-    Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement,
-    Transport, Transportdetail, Treffer, Verwendung,
+    Erweiterung, Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung, Testklasse,
+    Textelement, Transport, Transportdetail, Treffer, Verwendung,
 };
 use crate::systeme::System;
 use crate::werkzeug::TITEL;
@@ -1235,6 +1235,93 @@ pub fn meldungen_gesetzt(
         "\nEin PUT ändert und ergänzt nur: fehlende Nachrichten bleiben im System stehen. \
          Einzelne Nachrichten löscht dieses Werkzeug nicht (ADT lehnt das mit „invalid lock \
          handle“ ab) – löschen geht nur in der SE91.",
+    );
+    text
+}
+
+/// `abap_enhancement_read`: eine BAdI-Implementierung (Punkt 14).
+///
+/// Erkennt der Leser die Antwortform nicht, steht der Rohtext (gekürzt, mit
+/// dem Hinweis **vorn**) darunter – eine Auskunft ist besser als ein Fehler.
+pub fn erweiterung(
+    name: &str,
+    url: &str,
+    daten: &Erweiterung,
+    roh: &str,
+    max_zeichen: usize,
+) -> String {
+    let mut kopf = name.to_string();
+    let mut zusatz: Vec<String> = Vec::new();
+    if !daten.typ.is_empty() {
+        zusatz.push(daten.typ.clone());
+    }
+    if !daten.paket.is_empty() {
+        zusatz.push(daten.paket.clone());
+    }
+    zusatz.push(match daten.aktiv {
+        Some(true) => "aktiv".to_string(),
+        Some(false) => "inaktiv".to_string(),
+        None => "aktiv: keine Angabe".to_string(),
+    });
+    kopf.push_str(&format!(" ({}, {url})", zusatz.join(", ")));
+    if !daten.beschreibung.is_empty() {
+        kopf.push_str(&format!(" – {}", daten.beschreibung));
+    }
+
+    let mut text = format!("BAdI-Implementierung {kopf}");
+    let feld = |wert: &str| {
+        if wert.is_empty() {
+            "(keine Angabe im XML)".to_string()
+        } else {
+            wert.to_string()
+        }
+    };
+    text.push_str(&format!(
+        "\n  BAdI-Definition: {}",
+        feld(&daten.badi_definition)
+    ));
+    let klasse = if daten.klasse_url.is_empty() {
+        feld(&daten.klasse)
+    } else {
+        format!("{} ({})", feld(&daten.klasse), daten.klasse_url)
+    };
+    text.push_str(&format!("\n  Implementierende Klasse: {klasse}"));
+    let filter: Vec<String> = daten
+        .filter
+        .iter()
+        .map(|filter| {
+            if filter.name.is_empty() {
+                filter.wert.clone()
+            } else {
+                format!("{} = {}", filter.name, filter.wert)
+            }
+        })
+        .collect();
+    if filter.is_empty() {
+        text.push_str("\n  Filter: (keine)");
+    } else {
+        text.push_str(&format!("\n  Filter: {}", filter.join(", ")));
+    }
+
+    if daten.unbekannt() {
+        let (gekuerzt, weggelassen) = kuerzen(roh, max_zeichen);
+        text.push_str("\nDie Antwortform ist unbekannt – keines der Felder war zu erkennen.");
+        if let Some(weggelassen) = weggelassen {
+            text.push_str(&format!(
+                "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+                 Zeichen fehlen.",
+                gekuerzt.chars().count(),
+                roh.chars().count()
+            ));
+        }
+        text.push_str("\nRohtext der Antwort:\n");
+        text.push_str(&gekuerzt);
+    }
+
+    text.push_str(
+        "\nNur lesen: ADT kann eine BAdI-Implementierung nicht ändern – ein POST auf \
+         /sap/bc/adt/enhancements/enhoxhb hinterlässt einen leeren TADIR-Eintrag. Anlegen und \
+         Ändern geht in der SE19.",
     );
     text
 }

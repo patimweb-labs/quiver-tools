@@ -2898,6 +2898,12 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     let anlegen = beschreibung("abap_messageclass_create");
     assert!(anlegen.contains("MSAG/N"), "{anlegen}");
     assert!(anlegen.contains("customer namespace"), "{anlegen}");
+
+    // Punkt 14: eine BAdI-Implementierung wird nur gelesen – mit Grund.
+    let erweiterung = beschreibung("abap_enhancement_read");
+    assert!(erweiterung.contains("ENHO/XHB"), "{erweiterung}");
+    assert!(erweiterung.contains("Read only"), "{erweiterung}");
+    assert!(erweiterung.contains("TADIR"), "{erweiterung}");
     let setzen = beschreibung("abap_messages_set");
     assert!(setzen.contains("73"), "{setzen}");
     assert!(setzen.contains("fresh"), "{setzen}");
@@ -3276,6 +3282,98 @@ async fn messageclass_read_zeigt_kopf_und_nachrichten() {
     assert_eq!(
         gelesen.accept.as_deref(),
         Some("application/vnd.sap.adt.mc.messageclass+xml")
+    );
+}
+
+/// Punkt 14: eine BAdI-Implementierung lesen – mit dem Medientyp, den ADT
+/// verlangt, und ohne jedes schreibende Gegenstück.
+#[tokio::test]
+async fn enhancement_read_zeigt_definition_klasse_filter_und_aktiv() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_enhancement_read",
+        json!({ "name": "zdemo_enh" }),
+    )
+    .await;
+    assert!(
+        ausgabe.contains(
+            "BAdI-Implementierung ZDEMO_ENH (ENHO/XHB, $TMP, aktiv, \
+             /sap/bc/adt/enhancements/enhoxhb/zdemo_enh)"
+        ),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("BAdI-Definition: ZDEMO_BADI_DEF"),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("Implementierende Klasse: ZCL_DEMO_BADI_IMPL"),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("/sap/bc/adt/oo/classes/zcl_demo_badi_impl"),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("Filter: COUNTRY = DE, CARRID = LH"),
+        "{ausgabe}"
+    );
+    // Nur lesen: der Grund steht in der Antwort.
+    assert!(ausgabe.contains("SE19"), "{ausgabe}");
+    assert!(ausgabe.contains("TADIR"), "{ausgabe}");
+
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/enhancements/enhoxhb/zdemo_enh")
+        .expect("kein GET auf die BAdI-Implementierung");
+    assert_eq!(gelesen.methode, "GET");
+    assert_eq!(
+        gelesen.accept.as_deref(),
+        Some("application/vnd.sap.adt.enh.enhoxhb.v4+xml")
+    );
+    // Kein POST, kein PUT – es geht kein schreibender Aufruf hinaus.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/enhancements", "POST"),
+        0
+    );
+}
+
+/// Eine Antwortform, die das Werkzeug nicht kennt: es gibt den Rohtext aus,
+/// statt zu scheitern – und sagt die Kürzung **vorn** an.
+#[tokio::test]
+async fn enhancement_read_gibt_unbekannte_formen_roh_aus() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_enhancement_read",
+        json!({ "name": "ZDEMO_FREMD" }),
+    )
+    .await;
+    assert!(ausgabe.contains("Antwortform ist unbekannt"), "{ausgabe}");
+    assert!(ausgabe.contains("<foo:irgendwas"), "{ausgabe}");
+    assert!(
+        ausgabe.contains("Ein Text, den niemand zuordnen kann."),
+        "{ausgabe}"
+    );
+    assert!(!ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+
+    let ausgabe = antwort(
+        &server,
+        "abap_enhancement_read",
+        json!({ "name": "ZDEMO_FREMD", "max_chars": 20 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("Rohtext").unwrap(),
+        "{ausgabe}"
     );
 }
 

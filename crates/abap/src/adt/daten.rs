@@ -1380,6 +1380,154 @@ pub fn textelemente_url(typ: &str, name: &str) -> String {
     format!("/sap/bc/adt/textelements/{art}/{kodiert}")
 }
 
+// ------------------------------------- BAdI-Implementierung (Paket C, Punkt 14)
+
+/// Ein Filterwert einer BAdI-Implementierung.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Filterwert {
+    pub name: String,
+    pub wert: String,
+}
+
+/// Eine BAdI-Implementierung (`ENHO/XHB`, Paket C, Punkt 14).
+///
+/// ADT liefert das Objekt als XML; die Feldnamen sind bei `abap-adt-api`
+/// abgelesen (`build/api/enhancements.*`), die genaue Form ist aber **nicht**
+/// am echten System geprüft. Darum sucht [`erweiterung`] jedes Feld unter
+/// mehreren möglichen Namen und meldet `None`, was es nicht findet – geraten
+/// wird nichts.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Erweiterung {
+    /// Der Name der Implementierung (`ENHO`-Objekt), z. B. `ZDEMO_ENH`.
+    pub name: String,
+    /// `ENHO/XHB` oder was das System nennt.
+    pub typ: String,
+    pub beschreibung: String,
+    pub paket: String,
+    /// Die BAdI-Definition, zu der die Implementierung gehört.
+    pub badi_definition: String,
+    /// Die implementierende Klasse.
+    pub klasse: String,
+    /// Die Adresse der Klasse, falls das XML eine nennt.
+    pub klasse_url: String,
+    pub filter: Vec<Filterwert>,
+    /// `Some(false)` heißt: die Implementierung ist inaktiv.
+    pub aktiv: Option<bool>,
+}
+
+impl Erweiterung {
+    /// Hat der Leser **nichts** erkannt? Dann ist die Antwortform unbekannt und
+    /// der Rohtext die bessere Auskunft.
+    pub fn unbekannt(&self) -> bool {
+        self.badi_definition.is_empty() && self.klasse.is_empty() && self.filter.is_empty()
+    }
+}
+
+/// Eine BAdI-Implementierung aus dem XML von
+/// `GET /sap/bc/adt/enhancements/enhoxhb/<enho>`.
+pub fn erweiterung(xml: &str) -> Result<Erweiterung, AdtFehler> {
+    let baum = baum(xml)?;
+    let wurzel = baum.kinder.first().ok_or_else(|| AdtFehler::Antwort {
+        text: "Zu dieser BAdI-Implementierung kam eine leere Antwort.".to_string(),
+    })?;
+
+    // Der eigentliche Inhalt steht unter einem `badi`-Element, wenn es eines
+    // gibt; sonst gilt die Wurzel.
+    let inhalt = finde(
+        wurzel,
+        &["badi", "badiImplementation", "enhoxhbEnhancement"],
+    )
+    .unwrap_or(wurzel);
+
+    let definition = finde(
+        inhalt,
+        &["badiDefinition", "badiDef", "badiName", "enhancementSpot"],
+    );
+    let klasse = finde(
+        inhalt,
+        &["implementingClass", "class", "implementingObject"],
+    );
+
+    let mut filter = Vec::new();
+    for knoten in nachfahren(inhalt, &["filter", "filterValue", "badiFilter"]) {
+        let name = wert_aus(knoten, &["name", "filterName", "fieldName"]);
+        let wert = wert_aus(knoten, &["value", "filterValue", "low"]);
+        if !name.is_empty() || !wert.is_empty() {
+            filter.push(Filterwert { name, wert });
+        }
+    }
+
+    Ok(Erweiterung {
+        name: attr(wurzel, "name").to_uppercase(),
+        typ: attr(wurzel, "type"),
+        beschreibung: attr(wurzel, "description"),
+        paket: wurzel
+            .kind("packageRef")
+            .map(|knoten| attr(knoten, "name"))
+            .unwrap_or_default(),
+        badi_definition: definition
+            .map(|knoten| wert_aus(knoten, &["name", "badiDefinition"]))
+            .unwrap_or_default(),
+        klasse: klasse
+            .map(|knoten| wert_aus(knoten, &["name", "class", "globalClass"]))
+            .unwrap_or_default(),
+        klasse_url: klasse
+            .map(|knoten| wert_aus(knoten, &["uri", "classUri"]))
+            .unwrap_or_default(),
+        filter,
+        aktiv: aktiv_aus(inhalt),
+    })
+}
+
+/// Den ersten Nachfahren mit einem dieser Namen finden (Tiefensuche).
+fn finde<'a>(knoten: &'a Knoten, namen: &[&str]) -> Option<&'a Knoten> {
+    for name in namen {
+        if let Some(treffer) = knoten.alle(name).into_iter().next() {
+            return Some(treffer);
+        }
+    }
+    None
+}
+
+/// Alle Nachfahren mit einem dieser Namen, in Dokumentreihenfolge.
+fn nachfahren<'a>(knoten: &'a Knoten, namen: &[&str]) -> Vec<&'a Knoten> {
+    let mut treffer: Vec<&Knoten> = Vec::new();
+    for name in namen {
+        treffer.extend(knoten.alle(name));
+    }
+    treffer
+}
+
+/// Ein Wert aus einem Attribut oder dem Text eines Elements.
+fn wert_aus(knoten: &Knoten, namen: &[&str]) -> String {
+    for name in namen {
+        if let Some(wert) = knoten.attr_gefuellt(name) {
+            return wert.trim().to_string();
+        }
+    }
+    for name in namen {
+        if let Some(wert) = knoten.kind_text(name) {
+            if !wert.is_empty() {
+                return wert.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+/// Aktiv? ADT schreibt `true`/`false`, SAP gern auch `X` und leer.
+fn aktiv_aus(knoten: &Knoten) -> Option<bool> {
+    let roh = knoten
+        .attr_gefuellt("active")
+        .map(str::to_string)
+        .or_else(|| {
+            let text = knoten.kind_text("active")?;
+            Some(text.to_string())
+        })?;
+    let wert = roh.trim().to_ascii_lowercase();
+    Some(matches!(wert.as_str(), "true" | "x" | "1" | "ja"))
+}
+
 // --------------------------------------------------------- Sperren (Teil 2)
 
 /// Ein Sperrvermerk aus der Antwort von `?_action=LOCK`.
@@ -2356,6 +2504,47 @@ mod tests {
         let ergebnis = aktivierung(inaktiv).unwrap();
         assert!(!ergebnis.erfolg);
         assert_eq!(ergebnis.inaktiv, 1);
+    }
+
+    /// Jedes Feld wird unter mehreren Namen gesucht; was fehlt, bleibt leer
+    /// statt geraten.
+    #[test]
+    fn eine_badi_implementierung_liest_definition_klasse_und_filter() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+        <enh:enhoxhb xmlns:enh="http://www.sap.com/adt/enhancements"
+          xmlns:adtcore="http://www.sap.com/adt/core"
+          adtcore:name="zdemo_enh" adtcore:type="ENHO/XHB" adtcore:description="Demo">
+          <adtcore:packageRef adtcore:name="$TMP"/>
+          <enh:badis><enh:badi>
+            <enh:badiDefinition name="ZDEMO_BADI_DEF"/>
+            <enh:implementingClass name="ZCL_DEMO_BADI_IMPL"
+              uri="/sap/bc/adt/oo/classes/zcl_demo_badi_impl"/>
+            <enh:filter name="COUNTRY" value="DE"/>
+            <enh:active>false</enh:active>
+          </enh:badi></enh:badis>
+        </enh:enhoxhb>"#;
+        let daten = erweiterung(xml).unwrap();
+        assert_eq!(daten.name, "ZDEMO_ENH");
+        assert_eq!(daten.typ, "ENHO/XHB");
+        assert_eq!(daten.paket, "$TMP");
+        assert_eq!(daten.badi_definition, "ZDEMO_BADI_DEF");
+        assert_eq!(daten.klasse, "ZCL_DEMO_BADI_IMPL");
+        assert_eq!(
+            daten.klasse_url,
+            "/sap/bc/adt/oo/classes/zcl_demo_badi_impl"
+        );
+        assert_eq!(daten.filter.len(), 1);
+        assert_eq!(daten.filter[0].name, "COUNTRY");
+        assert_eq!(daten.filter[0].wert, "DE");
+        assert_eq!(daten.aktiv, Some(false));
+        assert!(!daten.unbekannt());
+
+        // Eine Form, die nichts hergibt: leere Felder, kein Fehler.
+        let fremd = erweiterung(r#"<foo:bar xmlns:foo="f"><foo:x>1</foo:x></foo:bar>"#).unwrap();
+        assert!(fremd.unbekannt());
+        assert_eq!(fremd.aktiv, None);
+        // Eine leere Antwort ist ein Fehler – da ist nichts zu lesen.
+        assert!(erweiterung("").is_err());
     }
 
     #[test]

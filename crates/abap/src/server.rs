@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 36 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–B).
+//! Der MCP-Server: 37 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–C).
 //!
-//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und dreizehn schreibende (Teil 2, Pakete A2–B) –
+//! Dreiundzwanzig lesende Werkzeuge (Teil 1, Paket C) und dreizehn schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -83,6 +83,10 @@ const DISCOVERY: &str = "/sap/bc/adt/core/discovery";
 const AKTIVIERUNG: &str = "/sap/bc/adt/activation";
 /// Eigene ABAP-Klasse mit `IF_OO_ADT_CLASSRUN` ausführen (Punkt 1 der Vorgabe).
 const KLASSENLAUF: &str = "/sap/bc/adt/oo/classrun";
+/// BAdI-Implementierungen (`ENHO/XHB`, Paket C, Punkt 14).
+const ERWEITERUNGEN: &str = "/sap/bc/adt/enhancements/enhoxhb";
+/// Der Medientyp, den ADT für eine BAdI-Implementierung nennt.
+const ERWEITERUNG_MEDIENTYP: &str = "application/vnd.sap.adt.enh.enhoxhb.v4+xml";
 /// Das Discovery-Dokument des Systems – es nennt die vorhandenen Dienste.
 const ADT_DISCOVERY: &str = "/sap/bc/adt/discovery";
 
@@ -373,6 +377,16 @@ impl AbapServer {
                  number, text and whether the message is self-explanatory. A class that does not \
                  exist says so instead of failing.",
             ),
+            lesend::<ErweiterungParam>(
+                "abap_enhancement_read",
+                "Read BAdI implementation",
+                "Reads a BAdI implementation (`ENHO/XHB`): the BAdI definition, the implementation \
+                 name, the implementing class with its address, the filter values and whether it \
+                 is active. **Read only**: ADT cannot change an ENHO object – a POST on \
+                 /sap/bc/adt/enhancements/enhoxhb leaves an empty TADIR entry behind, so there is \
+                 no writing tool. If the shape of the answer is unknown, the raw XML follows \
+                 (shortened with `max_chars`, the cut announced at the start).",
+            ),
         ]
     }
 
@@ -570,6 +584,7 @@ impl AbapServer {
             "abap_ddic_get" => self.ddic_lesen(argumente).await,
             "abap_ddic_put" => self.ddic_schreiben(argumente).await,
             "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
+            "abap_enhancement_read" => self.erweiterung_lesen(argumente).await,
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
             "abap_package_create" => self.paket_anlegen(argumente).await,
@@ -2060,6 +2075,37 @@ impl AbapServer {
             &name,
             art.typ(),
             &url,
+            &geantwortet.text,
+            max,
+        )))
+    }
+
+    /// `abap_enhancement_read`: eine BAdI-Implementierung lesen (Punkt 14).
+    ///
+    /// Nur lesen: ADT kann ein `ENHO`-Objekt weder ändern noch anlegen – ein
+    /// `POST` auf `/enhancements/enhoxhb` hinterlässt einen leeren
+    /// TADIR-Eintrag. Darum gibt es kein schreibendes Gegenstück.
+    async fn erweiterung_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: ErweiterungParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        let url = format!("{ERWEITERUNGEN}/{}", name.to_lowercase());
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme(ERWEITERUNG_MEDIENTYP))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let daten = daten::erweiterung(&geantwortet.text)
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::erweiterung(
+            &name,
+            &url,
+            &daten,
             &geantwortet.text,
             max,
         )))
@@ -4136,6 +4182,20 @@ impl TextelementeSchreibenParam {
     }
 }
 
+/// Parameter von `abap_enhancement_read`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ErweiterungParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der BAdI-Implementierung, z. B. `ZDEMO_ENH`.
+    pub name: String,
+    /// So viele Zeichen des Rohtexts kommen höchstens zurück, wenn die
+    /// Antwortform unbekannt ist. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
 /// Parameter von `abap_ddic_put`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DdicPutParam {
@@ -4379,7 +4439,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 36, "35 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 37, "36 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -4428,21 +4488,32 @@ mod tests {
         }
 
         // Die Namen stehen in einer festen Reihenfolge: erst lesend, dann
-        // schreibend, zuletzt das Profil.
+        // schreibend, zuletzt das Profil. Neue lesende Werkzeuge hängen hinten
+        // an die lesenden – darum wird ab `abap_lock` gezählt und nicht ab 0.
         let namen: Vec<&str> = werkzeuge.iter().map(|w| w.name.as_ref()).collect();
-        assert_eq!(namen[21], "abap_messageclass_read");
-        assert_eq!(namen[22], "abap_lock");
-        assert_eq!(namen[27], "abap_set_text_elements");
-        assert_eq!(namen[28], "abap_classrun");
-        assert_eq!(namen[29], "abap_delete");
-        assert_eq!(namen[30], "abap_ddic_put");
-        assert_eq!(namen[31], "abap_messageclass_create");
-        assert_eq!(namen[32], "abap_messages_set");
-        // Die neuen Werkzeuge hängen hinten an, damit die Nummern der alten
-        // gleich bleiben.
-        assert_eq!(namen[33], "abap_package_create");
-        assert_eq!(namen[34], "abap_change_package");
-        assert_eq!(namen[35], "abap_profile");
+        let ab_lock = namen
+            .iter()
+            .position(|name| *name == "abap_lock")
+            .expect("abap_lock fehlt");
+        // Das letzte lesende Werkzeug – die lesenden stehen davor.
+        assert!(namen[..ab_lock].contains(&"abap_messageclass_read"));
+        assert!(namen[..ab_lock].contains(&"abap_enhancement_read"));
+        let erwartet = [
+            "abap_unlock",
+            "abap_write",
+            "abap_activate",
+            "abap_create_object",
+            "abap_set_text_elements",
+            "abap_classrun",
+            "abap_delete",
+            "abap_ddic_put",
+            "abap_messageclass_create",
+            "abap_messages_set",
+            "abap_package_create",
+            "abap_change_package",
+            "abap_profile",
+        ];
+        assert_eq!(&namen[ab_lock + 1..], &erwartet[..]);
     }
 
     #[test]

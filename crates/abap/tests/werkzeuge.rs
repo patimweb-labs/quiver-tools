@@ -1223,6 +1223,10 @@ async fn ohne_schreiben_antworten_alle_schreibenden_werkzeuge_ohne_anfrage() {
             "abap_messages_set",
             json!({ "name": "ZMSG", "messages": [{ "number": "001", "text": "x" }] }),
         ),
+        (
+            "abap_package_create",
+            json!({ "name": "ZDEMO", "superPackage": "$TMP", "description": "Demo" }),
+        ),
     ];
     for (name, argumente) in faelle {
         let text = antwort(&server, name, argumente).await;
@@ -3859,4 +3863,271 @@ async fn eine_struktur_wird_angelegt_und_wie_eine_tabelle_geschrieben() {
     );
     assert_eq!(attrappe.unlocks(), 1);
     assert_eq!(attrappe.offene_locks(), 0);
+}
+
+// ---------------------------- Pakete anlegen (Paket B, Vorgabe 10)
+
+#[tokio::test]
+async fn ein_paket_erbt_komponente_und_schicht_vom_oberpaket() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO",
+            "superPackage": "ZDEMO_OBEN",
+            "description": "Demo & Paket",
+            "transport": "DEVK900123"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Paket ZDEMO in ZDEMO_OBEN angelegt"),
+        "{text}"
+    );
+    assert!(text.contains("development"), "{text}");
+    assert!(text.contains("/sap/bc/adt/packages/zdemo"), "{text}");
+    // Komponente und Schicht kommen aus TDEVC.
+    assert!(text.contains("Softwarekomponente HOME"), "{text}");
+    assert!(text.contains("Transportschicht ZA4H"), "{text}");
+    assert!(text.contains("recordChanges=true"), "{text}");
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+
+    // Erst TDEVC zum Oberpaket lesen …
+    let tdevc = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/datapreview/ddic", "POST")
+        .into_iter()
+        .next()
+        .expect("keine TDEVC-Abfrage");
+    assert_eq!(tdevc.feld("ddicEntityName"), Some("TDEVC"));
+    assert!(
+        tdevc.rumpf.contains("DEVCLASS = 'ZDEMO_OBEN'"),
+        "{}",
+        tdevc.rumpf
+    );
+
+    // … dann anlegen, mit dem Medientyp der Vorgabe.
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.pfad == "/sap/bc/adt/packages")
+        .expect("kein POST auf die Pakete");
+    assert_eq!(
+        angelegt.content_type.as_deref(),
+        Some("application/vnd.sap.adt.packages.v2+xml")
+    );
+    assert_eq!(
+        angelegt.accept.as_deref(),
+        Some("application/vnd.sap.adt.packages.v2+xml")
+    );
+    assert_eq!(angelegt.feld("corrNr"), Some("DEVK900123"));
+    assert!(
+        angelegt.rumpf.contains("<pak:package"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:type=\"DEVC/K\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:description=\"Demo &amp; Paket\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:responsible=\"DEVELOPER\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("<pak:superPackage adtcore:name=\"ZDEMO_OBEN\"/>"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("pak:recordChanges=\"true\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert_eq!(
+        attrappe.paket_angelegt("ZDEMO").as_deref(),
+        Some("DEVK900123")
+    );
+}
+
+#[tokio::test]
+async fn ein_lokales_paket_hat_keine_schicht_und_keinen_auftrag() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "$DEMO",
+            "superPackage": "$TMP",
+            "description": "Demo",
+            "transport": "DEVK900123"
+        }),
+    )
+    .await;
+    assert!(text.contains("Lokales Paket"), "{text}");
+    assert!(text.contains("LOCAL"), "{text}");
+    assert!(!text.contains("Transport: DEVK900123"), "{text}");
+
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST auf die Pakete");
+    // Ein lokales Paket wird nicht transportiert: kein `corrNr`, keine Schicht,
+    // keine Aufzeichnung.
+    assert_eq!(angelegt.feld("corrNr"), None);
+    assert!(
+        angelegt
+            .rumpf
+            .contains("<pak:softwareComponent pak:name=\"LOCAL\"/>"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("<pak:transportLayer/>"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("pak:recordChanges=\"false\""),
+        "{}",
+        angelegt.rumpf
+    );
+    // Ohne Transport braucht es auch keine TDEVC-Abfrage.
+    assert_eq!(attrappe.aufzeichnung.anzahl("/datapreview"), 0);
+}
+
+#[tokio::test]
+async fn ein_hauptpaket_nimmt_nur_unterpakete() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO_OBEN",
+            "superPackage": "ZDEMO",
+            "packageType": "main",
+            "softwareComponent": "HOME",
+            "transportLayer": "ZA4H",
+            "description": "Oben"
+        }),
+    )
+    .await;
+    assert!(text.contains("(main)"), "{text}");
+    assert!(text.contains("nur Unterpakete"), "{text}");
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST");
+    assert!(
+        angelegt.rumpf.contains("pak:packageType=\"main\""),
+        "{}",
+        angelegt.rumpf
+    );
+    // Die Aufzeichnung gilt für jedes transportierbare Paket.
+    assert!(
+        angelegt.rumpf.contains("pak:recordChanges=\"true\""),
+        "{}",
+        angelegt.rumpf
+    );
+}
+
+#[tokio::test]
+async fn ein_paket_bleibt_im_kundennamensraum_und_prueft_seine_angaben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Ein Standardpaket.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({ "name": "SAPBC", "superPackage": "$TMP", "description": "x" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum") || fehler.message.contains("nicht an"),
+        "{}",
+        fehler.message
+    );
+
+    // Ein Kundenpaket unter einem Standardpaket.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({ "name": "ZDEMO", "superPackage": "SAPBC", "description": "x" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Oberpaket"), "{}", fehler.message);
+
+    // Eine unbekannte Paketart.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO",
+            "superPackage": "$TMP",
+            "packageType": "transport",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("development"), "{}", fehler.message);
+
+    // Nichts davon ging an SAP.
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+
+    // Ein Oberpaket ohne Vorgabe in TDEVC: die Komponente muss kommen, sonst
+    // wird nichts angelegt.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO",
+            "superPackage": "ZOHNE_VORGABE",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("softwareComponent"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("nichts angelegt"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/packages", "POST"),
+        0
+    );
 }

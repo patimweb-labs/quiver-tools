@@ -162,6 +162,8 @@ pub struct Lage {
     pub in_bearbeitung: Option<(String, String)>,
     /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
     pub geloescht: BTreeMap<String, Tadir>,
+    /// Angelegte Pakete: Name → der `corrNr`, mit dem sie angelegt wurden.
+    pub pakete: BTreeMap<String, String>,
 }
 
 /// Wie TADIR ein Objekt führt – nach einem `DELETE` und für ein Objekt, an dem
@@ -357,6 +359,14 @@ impl Attrappe {
         griff(&self.zustand.lage).meldungsklassen.get(pfad).cloned()
     }
 
+    /// Wurde dieses Paket angelegt? `Some(corrNr)` heißt ja.
+    pub fn paket_angelegt(&self, name: &str) -> Option<String> {
+        griff(&self.zustand.lage)
+            .pakete
+            .get(&name.to_ascii_uppercase())
+            .cloned()
+    }
+
     /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
     pub fn include_da(&self, pfad: &str) -> bool {
         griff(&self.zustand.lage).includes.contains_key(pfad)
@@ -487,7 +497,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         csrf: csrf.clone(),
         sessiontype: sessiontype.clone(),
         accept: accept.clone(),
-        content_type,
+        content_type: content_type.clone(),
     });
 
     // 1) Anmeldung: ohne richtige Basic-Auth gibt es nichts.
@@ -619,6 +629,55 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     //    Anlauf auf ein vorhandenes Include lehnt ADT ab.
     if methode == "POST" && pfad.ends_with("/includes") {
         return include_anlegen(&zustand, &pfad, &rumpf);
+    }
+
+    // 9b) Ein Paket anlegen (`POST /sap/bc/adt/packages`) mit dem Medientyp
+    //     der Vorgabe. Wie SAP: nur Kundenpakete, und ein transportierbares
+    //     Paket ohne `recordChanges="true"` wird abgelehnt.
+    if pfad == "/sap/bc/adt/packages" {
+        if methode != "POST" {
+            return antwort(StatusCode::NOT_FOUND, "Nur POST legt ein Paket an.");
+        }
+        if !content_type
+            .as_deref()
+            .unwrap_or_default()
+            .contains("packages.v2+xml")
+        {
+            return antwort(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "Für Pakete gilt application/vnd.sap.adt.packages.v2+xml.",
+            );
+        }
+        let name = attribut_wert(&rumpf, "adtcore:name").unwrap_or_default();
+        if !(name.starts_with('$')
+            || name.starts_with('Z')
+            || name.starts_with('Y')
+            || name.starts_with('/'))
+        {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                "Das Paket liegt nicht im Kundennamensraum.",
+            );
+        }
+        let lokal = name.starts_with('$');
+        if !lokal && !rumpf.contains("pak:recordChanges=\"true\"") {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                "Change recording must be activated",
+            );
+        }
+        griff(&zustand.lage).pakete.insert(
+            name.to_ascii_uppercase(),
+            abfrage.get("corrNr").cloned().unwrap_or_default(),
+        );
+        return mit_kopfzeilen(
+            StatusCode::CREATED,
+            vec![(
+                "location",
+                format!("/sap/bc/adt/packages/{}", name.to_lowercase()),
+            )],
+            "",
+        );
     }
 
     // 10) Anlegen: `POST` auf einen Anlegepfad, `Location` zurück.
@@ -824,6 +883,20 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     StatusCode::OK,
                     vec![("content-type", "application/xml".to_string())],
                     &inhalt,
+                );
+            }
+            if tabelle == Some("TDEVC") {
+                // Vorgaben des Oberpakets: Komponente und Transportschicht.
+                let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
+                let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
+                    TDEVC
+                } else {
+                    TDEVC_OHNE_VORGABE
+                };
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    inhalt,
                 );
             }
             let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
@@ -1273,8 +1346,13 @@ fn tadir(name: &str, delflag: &str) -> String {
 
 /// Der Wert hinter `OBJ_NAME = '` aus einem `WHERE` der Datenvorschau.
 fn where_wert(rumpf: &str) -> Option<String> {
+    where_feld(rumpf, "OBJ_NAME")
+}
+
+/// Der Wert hinter `<feld> = '` aus einem `WHERE` der Datenvorschau.
+fn where_feld(rumpf: &str, feld: &str) -> Option<String> {
     rumpf
-        .split("OBJ_NAME = '")
+        .split(&format!("{feld} = '"))
         .nth(1)?
         .split('\'')
         .next()
@@ -1527,6 +1605,33 @@ const SUCHE_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     adtcore:type="PROG/I" adtcore:name="LZDEMO_FGF01" adtcore:packageName="ZDEMO_FG"
     adtcore:description="Ereignis F01"/>
 </adtcore:objectReferences>"#;
+
+/// So antwortet die Datenvorschau auf `TDEVC` für das Demo-Oberpaket: die
+/// Vorgaben, die ein Unterpaket erbt (Softwarekomponente, Transportschicht).
+const TDEVC: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DEVCLASS" dataPreview:type="C"/>
+    <dataPreview:dataSet><dataPreview:data>ZDEMO_OBEN</dataPreview:data></dataPreview:dataSet>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DLVUNIT" dataPreview:type="C"/>
+    <dataPreview:dataSet><dataPreview:data>HOME</dataPreview:data></dataPreview:dataSet>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="PDEVCLASS" dataPreview:type="C"/>
+    <dataPreview:dataSet><dataPreview:data>ZA4H</dataPreview:data></dataPreview:dataSet>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
+
+/// Ein Oberpaket ohne Vorgabe: `TDEVC` kennt keine Komponente dafür.
+const TDEVC_OHNE_VORGABE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DEVCLASS" dataPreview:type="C"/>
+    <dataPreview:dataSet/>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
 
 /// Eine Funktionsgruppe (`FUGR/F`) – sie muss es geben, bevor ein
 /// Funktionsbaustein darin entstehen kann.

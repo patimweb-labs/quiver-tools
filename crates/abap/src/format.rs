@@ -959,6 +959,66 @@ pub fn neuer_funktionsbaustein(name: &str, gruppe: &str, url: &str) -> String {
     )
 }
 
+/// Was `abap_package_create` angelegt hat.
+#[derive(Debug, Clone)]
+pub struct PaketAngelegt<'a> {
+    pub name: &'a str,
+    pub oberpaket: &'a str,
+    /// `development` oder `main`.
+    pub art: &'a str,
+    pub komponente: &'a str,
+    /// Leer bei lokalen Paketen.
+    pub schicht: &'a str,
+    pub lokal: bool,
+    /// `recordChanges` im Rumpf.
+    pub aufzeichnen: bool,
+    pub url: &'a str,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+}
+
+/// `abap_package_create`: das neue Paket und was daran hängt.
+pub fn paket_angelegt(was: &PaketAngelegt<'_>) -> String {
+    let mut text = format!(
+        "Paket {} in {} angelegt ({}): {}",
+        was.name, was.oberpaket, was.art, was.url
+    );
+    if was.lokal {
+        text.push_str(&format!(
+            "\nLokales Paket: Softwarekomponente {}, keine Transportschicht, keine \
+             Änderungsaufzeichnung – es wird nicht transportiert.",
+            was.komponente
+        ));
+    } else {
+        text.push_str(&format!(
+            "\nSoftwarekomponente {}, Transportschicht {}.",
+            was.komponente,
+            if was.schicht.is_empty() {
+                "keine"
+            } else {
+                was.schicht
+            }
+        ));
+        if was.aufzeichnen {
+            text.push_str(" Änderungen werden aufgezeichnet (recordChanges=true).");
+        }
+    }
+    if let Some(auftrag) = was.auftrag.filter(|auftrag| !auftrag.trim().is_empty()) {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    if was.art == "main" {
+        text.push_str(
+            "\nEin Hauptpaket nimmt nur Unterpakete auf; Objekte gehören in ein \
+             Entwicklungspaket.",
+        );
+    }
+    text.push_str(&format!(
+        "\nMit abap_create_object und `parentName: \"{}\"` Objekte darin anlegen.",
+        was.name
+    ));
+    text
+}
+
 /// `abap_set_text_elements`: wie viele Elemente geschrieben wurden.
 pub fn textelemente_geschrieben(
     name: &str,

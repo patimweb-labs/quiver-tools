@@ -45,7 +45,7 @@ with the reason instead.
 
 Twenty-three tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other nine writing tools carry
+read-only nor destructive; the other ten writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -83,6 +83,7 @@ read-only nor destructive; the other nine writing tools carry
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
 | `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
 | `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
 ## Running a class
@@ -122,6 +123,29 @@ CLASS ycl_demo_run IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 ```
+
+## Packages
+
+`abap_package_create` creates a package (`DEVC/K`):
+`POST /sap/bc/adt/packages` with
+`application/vnd.sap.adt.packages.v2+xml` as `Content-Type` **and** `Accept`.
+
+- **Only customer packages**: `$…`, `Z*`, `Y*`, `/ns/…`. `superPackage` has to
+  be `$TMP` or a customer package as well; a customer package below a SAP
+  package would not be maintainable.
+- **A package below a local one is local.** `$…` or a super package of `$…`
+  means software component `LOCAL`, no transport layer,
+  `recordChanges="false"` and **no `corrNr`** — a local package is not
+  transported, so naming a request would be a lie.
+- **Transportable packages need `recordChanges="true"`**, otherwise SAP answers
+  “Change recording must be activated”.
+- **Software component and transport layer** (`softwareComponent`,
+  `transportLayer`) are passed in or taken from the super package
+  (`TDEVC-DLVUNIT`, `TDEVC-PDEVCLASS`) — read once through the data preview. If
+  the super package has neither, the tool refuses and names
+  `softwareComponent`; nothing is created then.
+- **`packageType`** is `development` (default, objects allowed) or `main`
+  (sub-packages only).
 
 ## Function modules
 

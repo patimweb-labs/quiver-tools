@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 34 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–A3).
+//! Der MCP-Server: 35 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–B).
 //!
-//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und elf schreibende (Teil 2, Pakete A2/A3) –
+//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und zwölf schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -55,6 +55,7 @@ use crate::ddic;
 use crate::format;
 use crate::fugr;
 use crate::meldungen;
+use crate::paket;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
 use crate::teile;
@@ -374,7 +375,7 @@ impl AbapServer {
         ]
     }
 
-    /// Die elf schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2/A3).
+    /// Die zwölf schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2–B).
     fn schreibende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             aendernd::<SperrParam>(
@@ -501,6 +502,19 @@ impl AbapServer {
                  ADT rejects deleting a single message (“invalid lock handle”), so delete in \
                  SE91. Only with `write` switched on and only in the customer namespace.",
             ),
+            schreibend::<PaketParam>(
+                "abap_package_create",
+                "Create package",
+                "Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages` and returns its \
+                 address. Only `$…` and customer packages (Z*, Y*, /…/); `superPackage` has to be \
+                 `$TMP` or a customer package, and a package under a local one becomes local too. \
+                 A local package gets software component `LOCAL`, no transport layer and no change \
+                 recording; a transportable one needs `recordChanges=\"true\"` (otherwise SAP \
+                 answers “Change recording must be activated”), and its `softwareComponent` and \
+                 `transportLayer` are taken from the super package (`TDEVC-DLVUNIT`, \
+                 `TDEVC-PDEVCLASS`) when not passed. `packageType` is `development` (default) or \
+                 `main` (sub-packages only). Only with `write` switched on.",
+            ),
         ]
     }
 
@@ -538,6 +552,7 @@ impl AbapServer {
             "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
+            "abap_package_create" => self.paket_anlegen(argumente).await,
             "abap_classrun" => self.klassenlauf(argumente).await,
             "abap_delete" => self.loeschen(argumente).await,
             "abap_profile" => self.profile(argumente),
@@ -2228,6 +2243,167 @@ impl AbapServer {
         )))
     }
 
+    /// `abap_package_create`: ein Paket anlegen (Vorgabe 10).
+    ///
+    /// Drei Fälle unterscheidet die Vorgabe:
+    ///
+    /// - **lokal** (`$…`, und alles unter einem lokalen Paket): Komponente
+    ///   `LOCAL`, keine Transportschicht, `recordChanges="false"`, kein Auftrag.
+    /// - **transportierbar**: `recordChanges="true"` – ohne das antwortet SAP
+    ///   „Change recording must be activated“; Komponente und Schicht kommen aus
+    ///   dem Oberpaket, wenn sie nicht übergeben werden.
+    /// - **Hauptpaket** (`main`): nimmt nur Unterpakete auf; die Aufzeichnung
+    ///   steht trotzdem auf `true`, weil es dieselbe Transportregel trifft.
+    async fn paket_anlegen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: PaketParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        if !paket::name_erlaubt(&name) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Paket „{name}“ legt dieses Werkzeug nicht an – erlaubt sind lokale Pakete \
+                     ($…) und Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+        let oberpaket = pflicht(&p.super_package, "superPackage")?.to_uppercase();
+        // Ein Hochkomma würde die TDEVC-Abfrage umbauen; in einem Paketnamen hat
+        // es ohnehin nichts verloren.
+        if oberpaket.contains('\'') {
+            return Err(McpError::invalid_params(
+                format!("Der Paketname „{oberpaket}“ ist kein gültiger Paketname."),
+                None,
+            ));
+        }
+        if !schreiben::paket_erlaubt(&oberpaket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Oberpaket „{oberpaket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                     Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+        let art = paket::Art::aus_text(p.package_type.as_deref())
+            .map_err(|text| McpError::invalid_params(text, None))?;
+        let beschreibung = pflicht(&p.description, "description")?;
+        let sprache = sprache(p.language.as_deref())?;
+
+        // Ein Paket unter `$…` ist selbst lokal: SAP nimmt dort keinen Transport.
+        let lokal = paket::ist_lokal(&name) || paket::ist_lokal(&oberpaket);
+        let (komponente, schicht) = if lokal {
+            (paket::LOKAL.to_string(), String::new())
+        } else {
+            let mut komponente = wert_oder_leer(p.software_component.as_deref());
+            let mut schicht = wert_oder_leer(p.transport_layer.as_deref());
+            if komponente.is_empty() || schicht.is_empty() {
+                // Standardwerte des Oberpakets (Vorgabe 10).
+                let (aus_tdevc_komponente, aus_tdevc_schicht) =
+                    self.tdevc_werte(&system, &oberpaket).await;
+                if komponente.is_empty() {
+                    komponente = aus_tdevc_komponente;
+                }
+                if schicht.is_empty() {
+                    schicht = aus_tdevc_schicht;
+                }
+            }
+            if komponente.is_empty() {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "Die Softwarekomponente fehlt: `TDEVC` führt für das Oberpaket \
+                         „{oberpaket}“ keine `DLVUNIT`. Bitte `softwareComponent` übergeben \
+                         (z. B. `HOME`). Es wurde nichts angelegt."
+                    ),
+                    None,
+                ));
+            }
+            (komponente, schicht)
+        };
+        // `recordChanges="true"` gilt für jedes transportierbare Paket – ohne
+        // das antwortet SAP „Change recording must be activated“ (Vorgabe 10).
+        let aufzeichnen = !lokal;
+
+        let rumpf = paket::rumpf(&paket::Angaben {
+            name: &name,
+            beschreibung,
+            oberpaket: &oberpaket,
+            art,
+            komponente: &komponente,
+            schicht: &schicht,
+            sprache: &sprache,
+            verantwortlich: &system.benutzer,
+            aenderungen_aufzeichnen: aufzeichnen,
+        });
+        let anfrage = Anfrage::senden(Methode::Post, paket::PFAD, rumpf)
+            .mit_annahme(paket::MEDIENTYP)
+            .mit_kopf("Content-Type", paket::MEDIENTYP);
+        // Ein lokales Paket wird nicht transportiert, also gibt es auch keinen
+        // Auftrag (`corrNr`).
+        let anfrage = if lokal {
+            anfrage
+        } else {
+            mit_transport(anfrage, p.transport.as_deref())
+        };
+
+        let sitzung = self.sitzung(&system)?;
+        let geantwortet = sitzung
+            .anfrage(&anfrage)
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let url = geantwortet
+            .ort
+            .filter(|ort| !ort.trim().is_empty())
+            .unwrap_or_else(|| paket::url(&name));
+        Ok(antwort(format::paket_angelegt(&format::PaketAngelegt {
+            name: &name,
+            oberpaket: &oberpaket,
+            art: art.name(),
+            komponente: &komponente,
+            schicht: &schicht,
+            lokal,
+            aufzeichnen,
+            url: &url,
+            // Ein lokales Paket wird nicht transportiert – der Auftrag wäre
+            // eine falsche Auskunft.
+            auftrag: if lokal { None } else { p.transport.as_deref() },
+        })))
+    }
+
+    /// Softwarekomponente und Transportschicht des Oberpakets (`TDEVC`).
+    ///
+    /// Kein Fehler, wenn die Abfrage nicht geht: dann bleibt es leer und der
+    /// Agent muss die Werte übergeben. Gelesen wird ohne Sitzung, damit ein
+    /// Lesefehler den Anlegevorgang nicht stört.
+    async fn tdevc_werte(&self, system: &System, oberpaket: &str) -> (String, String) {
+        let Ok(client) = Self::client(system) else {
+            return (String::new(), String::new());
+        };
+        let anfrage = Anfrage::senden(
+            Methode::Post,
+            DATENVORSCHAU_DDIC,
+            format!("WHERE DEVCLASS = '{oberpaket}'"),
+        )
+        .mit_annahme("application/*")
+        .mit_kopf("Content-Type", "text/plain")
+        .mit_abfrage("rowNumber", "1")
+        .mit_abfrage("ddicEntityName", "TDEVC");
+        match client.holen(&anfrage).await {
+            Ok(xml) => paket::aus_tdevc(&xml).unwrap_or_default(),
+            Err(fehler) => {
+                tracing::debug!(
+                    system = %system.name,
+                    paket = %oberpaket,
+                    "TDEVC nicht gelesen: {fehler}"
+                );
+                (String::new(), String::new())
+            }
+        }
+    }
+
     /// Eine **frische** Sitzung für die Nachrichtenklasse (Vorgabe 9).
     ///
     /// In derselben Sitzung, in der die Klasse angelegt wurde, antwortet SAP
@@ -2932,6 +3108,11 @@ fn unbekannter_handle() -> McpError {
             .to_string(),
         None,
     )
+}
+
+/// Ein Textparameter ohne Leerraum; leer heißt „nicht übergeben“.
+fn wert_oder_leer(wert: Option<&str>) -> String {
+    wert.map(str::trim).unwrap_or_default().to_string()
 }
 
 /// Der übergebene Lock-Handle, falls einer dabei ist.
@@ -3747,6 +3928,38 @@ pub struct MeldungenSetzenParam {
     pub lock_handle: Option<String>,
 }
 
+/// Parameter von `abap_package_create`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct PaketParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name des neuen Pakets, z. B. `ZDEMO` oder `$DEMO`.
+    pub name: String,
+    /// Paket, in dem das neue liegt, z. B. `$TMP` oder `ZDEMO_OBEN`.
+    #[serde(default, rename = "superPackage")]
+    pub super_package: String,
+    /// Beschreibung des Pakets.
+    pub description: String,
+    /// `development` (Standard: Objekte erlaubt) oder `main` (nur Unterpakete).
+    #[serde(default, rename = "packageType")]
+    pub package_type: Option<String>,
+    /// Softwarekomponente, z. B. `HOME`. Ohne Angabe aus dem Oberpaket
+    /// (`TDEVC-DLVUNIT`); bei lokalen Paketen immer `LOCAL`.
+    #[serde(default, rename = "softwareComponent")]
+    pub software_component: Option<String>,
+    /// Transportschicht, z. B. `ZA4H`. Ohne Angabe aus dem Oberpaket
+    /// (`TDEVC-PDEVCLASS`); lokale Pakete haben keine.
+    #[serde(default, rename = "transportLayer")]
+    pub transport_layer: Option<String>,
+    /// Originalsprache als zweistelliger Schlüssel (`DE`, `EN`). Standard `EN`.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Transportauftrag; bei lokalen Paketen wirkungslos.
+    #[serde(default)]
+    pub transport: Option<String>,
+}
+
 // -------------------------------------------------------------- MCP-Anker
 
 impl ServerHandler for AbapServer {
@@ -3842,7 +4055,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 34, "33 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 35, "34 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -3854,6 +4067,7 @@ mod tests {
             "abap_ddic_put",
             "abap_messageclass_create",
             "abap_messages_set",
+            "abap_package_create",
         ];
         let aendernd = ["abap_lock", "abap_unlock"];
 
@@ -3899,7 +4113,10 @@ mod tests {
         assert_eq!(namen[30], "abap_ddic_put");
         assert_eq!(namen[31], "abap_messageclass_create");
         assert_eq!(namen[32], "abap_messages_set");
-        assert_eq!(namen[33], "abap_profile");
+        // Die neuen Werkzeuge hängen hinten an, damit die Nummern der alten
+        // gleich bleiben.
+        assert_eq!(namen[33], "abap_package_create");
+        assert_eq!(namen[34], "abap_profile");
     }
 
     #[test]

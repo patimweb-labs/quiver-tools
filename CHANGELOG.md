@@ -8,6 +8,22 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.10.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.10.0...v0.10.1) (2026-12-08)
+
+
+### Behoben
+
+* **abap:** anlegende Werkzeuge beenden ihre Sitzung ([9c6298f](https://github.com/patimweb-labs/quiver-tools/commit/9c6298f4e3ed161c0667b985a6f4ef39df478574))
+* **abap:** Fehler aus der Abnahme am echten System ([e773aad](https://github.com/patimweb-labs/quiver-tools/commit/e773aadb9515478933fef2c031b59971cb8c314c))
+* **abap:** jedes lokale Paket erlauben, nicht nur $TMP ([078562d](https://github.com/patimweb-labs/quiver-tools/commit/078562df15c9646583a537d5f4084249cdbd5257))
+* **abap:** Klassen-Includes ohne /source/main schreiben ([a080b66](https://github.com/patimweb-labs/quiver-tools/commit/a080b6621d2184dd8be210664e45f3ee9a7b2c20))
+* **abap:** Pruefabfragen als SELECT ueber die freie Datenvorschau ([b57f339](https://github.com/patimweb-labs/quiver-tools/commit/b57f33953dd2ff5526747d61fcac37f117195888))
+
+
+### Dokumentation
+
+* **abap:** Architektur nach der Abnahme nachziehen ([6bb27b8](https://github.com/patimweb-labs/quiver-tools/commit/6bb27b86db44beadc6477f1a1e798d667bfd479e))
+
 ## [0.10.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.9.0...v0.10.0) (2026-12-08)
 
 

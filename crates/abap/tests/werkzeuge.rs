@@ -1223,6 +1223,10 @@ async fn ohne_schreiben_antworten_alle_schreibenden_werkzeuge_ohne_anfrage() {
             "abap_messages_set",
             json!({ "name": "ZMSG", "messages": [{ "number": "001", "text": "x" }] }),
         ),
+        (
+            "abap_package_create",
+            json!({ "name": "ZDEMO", "superPackage": "$TMP", "description": "Demo" }),
+        ),
     ];
     for (name, argumente) in faelle {
         let text = antwort(&server, name, argumente).await;
@@ -3436,4 +3440,876 @@ async fn messages_set_nimmt_eine_sperre_aus_abap_lock() {
     )
     .await;
     assert_eq!(attrappe.offene_locks(), 0);
+}
+
+// ------------- Includes von Funktionsgruppen (Paket B, Vorgabe 4)
+
+/// Ein Quelltext für das FUGR-Include – länger als der gespeicherte, damit der
+/// Kürzungsschutz nicht greift.
+const FUGR_INCLUDE_NEU: &str = "INCLUDE lzdemo_fgdat.\n\nSTART-OF-SELECTION.\n  PERFORM run.\n";
+
+#[tokio::test]
+async fn ein_fugr_include_wird_ueber_die_gruppe_gesperrt_und_geschrieben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/programs/includes/lzdemo_fgf01",
+            "source": FUGR_INCLUDE_NEU
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: LZDEMO_FGF01"),
+        "{text}"
+    );
+    // Die Antwort nennt den Weg über die Funktionsgruppe.
+    assert!(text.contains("Funktionsgruppe ZDEMO_FG"), "{text}");
+    assert!(
+        text.contains("/sap/bc/adt/functions/groups/zdemo_fg/includes/"),
+        "{text}"
+    );
+    assert!(text.contains("Lock freigegeben"), "{text}");
+
+    // Gelesen wurde die Objektstruktur über das Programm-Include …
+    assert!(attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/programs/includes/lzdemo_fgf01", "GET")
+        .iter()
+        .any(|aufruf| aufruf.pfad == "/sap/bc/adt/programs/includes/lzdemo_fgf01"));
+    // … gesperrt und geschrieben wurde über die Gruppe.
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit(
+            "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01",
+            "POST",
+        )
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre über die Funktionsgruppe");
+    assert_eq!(
+        sperre.pfad,
+        "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01"
+    );
+    assert!(
+        sperre.ist_stateful(),
+        "die Sperre lief nicht in der Sitzung"
+    );
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit(
+            "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01",
+            "PUT",
+        )
+        .pop()
+        .expect("kein PUT über die Funktionsgruppe");
+    assert_eq!(
+        put.pfad,
+        "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01/source/main"
+    );
+    assert_eq!(put.cookie, sperre.cookie, "dieselbe Sitzung");
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert_eq!(
+        put.content_type.as_deref(),
+        Some("text/plain; charset=utf-8")
+    );
+    // Genau ein `\r\n` je Zeilenende, wie bei jedem Schreibvorgang.
+    assert_eq!(
+        put.rumpf,
+        "INCLUDE lzdemo_fgdat.\r\n\r\nSTART-OF-SELECTION.\r\n  PERFORM run.\r\n"
+    );
+    // Über das Programm-Include ging **kein** schreibender Aufruf – dort
+    // antwortet ADT „syntax cannot be used for an object name“.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu("/sap/bc/adt/programs/includes/")
+            .iter()
+            .filter(|aufruf| aufruf.methode != "GET")
+            .count(),
+        0
+    );
+    // Entsperrt.
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn ein_fugr_include_wird_ueber_seinen_namen_gefunden_und_gesperrt() {
+    // Ohne `objectUrl`: der Name steht in der Suche, und `abap_lock` nimmt
+    // dieselbe Adresse wie `abap_write` – sonst gäbe es zwei Sperren.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let gesperrt = antwort(&server, "abap_lock", json!({ "name": "LZDEMO_FGF01" })).await;
+    assert!(gesperrt.contains("LZDEMO_FGF01 ist gesperrt"), "{gesperrt}");
+    assert!(
+        gesperrt.contains("/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01"),
+        "{gesperrt}"
+    );
+    assert!(gesperrt.contains("Transport: DEVK900123"), "{gesperrt}");
+    let handle = gesperrt
+        .lines()
+        .find_map(|zeile| zeile.strip_prefix("Lock-Handle: "))
+        .expect("kein Handle in der Antwort")
+        .trim()
+        .to_string();
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "name": "LZDEMO_FGF01",
+            "source": FUGR_INCLUDE_NEU,
+            "lockHandle": handle
+        }),
+    )
+    .await;
+    assert!(text.contains("Lock bleibt"), "{text}");
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/functions/groups", "POST"),
+        1
+    );
+    assert_eq!(attrappe.offene_locks(), 1);
+
+    // Freigegeben wird dieselbe Adresse.
+    let text = antwort(
+        &server,
+        "abap_unlock",
+        json!({ "name": "LZDEMO_FGF01", "lockHandle": handle }),
+    )
+    .await;
+    assert!(text.contains("ist freigegeben"), "{text}");
+    assert_eq!(attrappe.offene_locks(), 0);
+    assert_eq!(attrappe.unlocks(), 1);
+}
+
+#[tokio::test]
+async fn ein_include_eines_reports_bleibt_ein_normales_include() {
+    // Der Behälter ist ein gewöhnliches Programm: trotz `L…` im Namen wird
+    // nicht über eine Funktionsgruppe geschrieben.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/programs/programs/zreport",
+            "source": "REPORT zreport.\n\nWRITE: / 'Hallo Attrappe'.\n"
+        }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben: ZREPORT"), "{text}");
+    assert!(!text.contains("Funktionsgruppe"), "{text}");
+    assert_eq!(attrappe.aufzeichnung.anzahl("/functions/groups"), 0);
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/programs/programs/zreport", "PUT")
+        .pop()
+        .expect("kein PUT auf das Programm");
+    assert_eq!(
+        put.pfad,
+        "/sap/bc/adt/programs/programs/zreport/source/main"
+    );
+}
+
+// ---------------------------- Funktionsbaustein anlegen (Paket B, Vorgabe 5)
+
+#[tokio::test]
+async fn ein_funktionsbaustein_entsteht_unter_seiner_gruppe() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "functionGroup": "zdemo_fg",
+            "description": "Läuft & zählt",
+            "transport": "DEVK900123"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("FUGR/FF Z_DEMO_RUN in der Funktionsgruppe ZDEMO_FG angelegt"),
+        "{text}"
+    );
+    assert!(
+        text.contains("/sap/bc/adt/functions/groups/zdemo_fg/fmodules/z_demo_run"),
+        "{text}"
+    );
+    // Die zwei Stolperfallen des FB-Kopfes stehen in der Antwort.
+    assert!(text.contains("CHANGING"), "{text}");
+    assert!(text.contains("LIKE"), "{text}");
+
+    // Erst wurde die Gruppe geprüft …
+    assert!(attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/functions/groups/zdemo_fg", "GET")
+        .iter()
+        .any(|aufruf| aufruf.pfad == "/sap/bc/adt/functions/groups/zdemo_fg"));
+    // … dann der Baustein unter ihr angelegt.
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/functions/groups/zdemo_fg/fmodules", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST auf fmodules");
+    assert_eq!(angelegt.feld("corrNr"), Some("DEVK900123"));
+    assert_eq!(angelegt.content_type.as_deref(), Some("application/*"));
+    assert!(
+        angelegt.rumpf.contains("<fmodule:abapFunctionModule"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:name=\"Z_DEMO_RUN\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:type=\"FUGR/FF\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:description=\"Läuft &amp; zählt\""),
+        "{}",
+        angelegt.rumpf
+    );
+    // Der Behälter ist die Gruppe, kein Paket.
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:containerRef adtcore:name=\"ZDEMO_FG\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:uri=\"/sap/bc/adt/functions/groups/zdemo_fg\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(!angelegt.rumpf.contains("packageRef"), "{}", angelegt.rumpf);
+}
+
+#[tokio::test]
+async fn ein_funktionsbaustein_ohne_gruppe_geht_nicht_hinaus() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Ohne `functionGroup` – Parameterfehler, keine Anfrage.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("functionGroup"),
+        "{}",
+        fehler.message
+    );
+
+    // Eine Gruppe im SAP-Standard wird ohne Anfrage abgelehnt.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "functionGroup": "SABAPDEMO",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum"),
+        "{}",
+        fehler.message
+    );
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+
+    // Eine Gruppe, die es nicht gibt: klare Meldung, nichts angelegt.
+    let fehler = aufruf(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "Z_DEMO_RUN",
+            "functionGroup": "ZGIBTSNICHT",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("ZGIBTSNICHT"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("gibt es in dev-100 nicht"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("nichts angelegt"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/fmodules", "POST"), 0);
+}
+
+// ---------------------------- Strukturen (Paket B, Vorgabe 8)
+
+#[tokio::test]
+async fn eine_struktur_wird_angelegt_und_wie_eine_tabelle_geschrieben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Anlegen: `TABL/DS` geht an `/ddic/structures`, Wurzel `blue:blueSource`.
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "TABL/DS",
+            "name": "ZDEMO_STRUKTUR",
+            "parentName": "$TMP",
+            "description": "Demo-Struktur"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("TABL/DS ZDEMO_STRUKTUR in $TMP angelegt"),
+        "{text}"
+    );
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/structures", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST auf die Strukturen");
+    assert_eq!(angelegt.pfad, "/sap/bc/adt/ddic/structures");
+    assert!(
+        angelegt.rumpf.contains("<blue:blueSource"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("xmlns:blue=\"http://www.sap.com/wbobj/blue\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:type=\"TABL/DS\""),
+        "{}",
+        angelegt.rumpf
+    );
+
+    // Schreiben: Sperre am Objekt, Quelle über `/source/main`.
+    let neu = "@EndUserText.label : 'Demo-Struktur'\ndefine structure zdemo_struktur {\n  key id   : abap.int4;\n      text : abap.char( 20 );\n      mehr : abap.char( 40 );\n}";
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "objectUrl": "/sap/bc/adt/ddic/structures/zdemo_struktur", "source": neu }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: ZDEMO_STRUKTUR"),
+        "{text}"
+    );
+    assert!(text.contains("Lock freigegeben"), "{text}");
+
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/structures/zdemo_struktur", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre auf der Struktur");
+    assert_eq!(sperre.pfad, "/sap/bc/adt/ddic/structures/zdemo_struktur");
+    assert!(!sperre.pfad.ends_with("/source/main"), "{}", sperre.pfad);
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/structures/zdemo_struktur", "PUT")
+        .pop()
+        .expect("kein PUT auf die Struktur");
+    assert_eq!(
+        put.pfad,
+        "/sap/bc/adt/ddic/structures/zdemo_struktur/source/main"
+    );
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert_eq!(
+        put.content_type.as_deref(),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+// ---------------------------- Pakete anlegen (Paket B, Vorgabe 10)
+
+#[tokio::test]
+async fn ein_paket_erbt_komponente_und_schicht_vom_oberpaket() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO",
+            "superPackage": "ZDEMO_OBEN",
+            "description": "Demo & Paket",
+            "transport": "DEVK900123"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Paket ZDEMO in ZDEMO_OBEN angelegt"),
+        "{text}"
+    );
+    assert!(text.contains("development"), "{text}");
+    assert!(text.contains("/sap/bc/adt/packages/zdemo"), "{text}");
+    // Komponente und Schicht kommen aus TDEVC.
+    assert!(text.contains("Softwarekomponente HOME"), "{text}");
+    assert!(text.contains("Transportschicht ZA4H"), "{text}");
+    assert!(text.contains("recordChanges=true"), "{text}");
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+
+    // Erst TDEVC zum Oberpaket lesen …
+    let tdevc = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/datapreview/ddic", "POST")
+        .into_iter()
+        .next()
+        .expect("keine TDEVC-Abfrage");
+    assert_eq!(tdevc.feld("ddicEntityName"), Some("TDEVC"));
+    assert!(
+        tdevc.rumpf.contains("DEVCLASS = 'ZDEMO_OBEN'"),
+        "{}",
+        tdevc.rumpf
+    );
+
+    // … dann anlegen, mit dem Medientyp der Vorgabe.
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.pfad == "/sap/bc/adt/packages")
+        .expect("kein POST auf die Pakete");
+    assert_eq!(
+        angelegt.content_type.as_deref(),
+        Some("application/vnd.sap.adt.packages.v2+xml")
+    );
+    assert_eq!(
+        angelegt.accept.as_deref(),
+        Some("application/vnd.sap.adt.packages.v2+xml")
+    );
+    assert_eq!(angelegt.feld("corrNr"), Some("DEVK900123"));
+    assert!(
+        angelegt.rumpf.contains("<pak:package"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:type=\"DEVC/K\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("adtcore:description=\"Demo &amp; Paket\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:responsible=\"DEVELOPER\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("<pak:superPackage adtcore:name=\"ZDEMO_OBEN\"/>"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("pak:recordChanges=\"true\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert_eq!(
+        attrappe.paket_angelegt("ZDEMO").as_deref(),
+        Some("DEVK900123")
+    );
+}
+
+#[tokio::test]
+async fn ein_lokales_paket_hat_keine_schicht_und_keinen_auftrag() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "$DEMO",
+            "superPackage": "$TMP",
+            "description": "Demo",
+            "transport": "DEVK900123"
+        }),
+    )
+    .await;
+    assert!(text.contains("Lokales Paket"), "{text}");
+    assert!(text.contains("LOCAL"), "{text}");
+    assert!(!text.contains("Transport: DEVK900123"), "{text}");
+
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST auf die Pakete");
+    // Ein lokales Paket wird nicht transportiert: kein `corrNr`, keine Schicht,
+    // keine Aufzeichnung.
+    assert_eq!(angelegt.feld("corrNr"), None);
+    assert!(
+        angelegt
+            .rumpf
+            .contains("<pak:softwareComponent pak:name=\"LOCAL\"/>"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("<pak:transportLayer/>"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("pak:recordChanges=\"false\""),
+        "{}",
+        angelegt.rumpf
+    );
+    // Ohne Transport braucht es auch keine TDEVC-Abfrage.
+    assert_eq!(attrappe.aufzeichnung.anzahl("/datapreview"), 0);
+}
+
+#[tokio::test]
+async fn ein_hauptpaket_nimmt_nur_unterpakete() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO_OBEN",
+            "superPackage": "ZDEMO",
+            "packageType": "main",
+            "softwareComponent": "HOME",
+            "transportLayer": "ZA4H",
+            "description": "Oben"
+        }),
+    )
+    .await;
+    assert!(text.contains("(main)"), "{text}");
+    assert!(text.contains("nur Unterpakete"), "{text}");
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST");
+    assert!(
+        angelegt.rumpf.contains("pak:packageType=\"main\""),
+        "{}",
+        angelegt.rumpf
+    );
+    // Die Aufzeichnung gilt für jedes transportierbare Paket.
+    assert!(
+        angelegt.rumpf.contains("pak:recordChanges=\"true\""),
+        "{}",
+        angelegt.rumpf
+    );
+}
+
+#[tokio::test]
+async fn ein_paket_bleibt_im_kundennamensraum_und_prueft_seine_angaben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Ein Standardpaket.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({ "name": "SAPBC", "superPackage": "$TMP", "description": "x" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum") || fehler.message.contains("nicht an"),
+        "{}",
+        fehler.message
+    );
+
+    // Ein Kundenpaket unter einem Standardpaket.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({ "name": "ZDEMO", "superPackage": "SAPBC", "description": "x" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Oberpaket"), "{}", fehler.message);
+
+    // Eine unbekannte Paketart.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO",
+            "superPackage": "$TMP",
+            "packageType": "transport",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("development"), "{}", fehler.message);
+
+    // Nichts davon ging an SAP.
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+
+    // Ein Oberpaket ohne Vorgabe in TDEVC: die Komponente muss kommen, sonst
+    // wird nichts angelegt.
+    let fehler = aufruf(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "ZDEMO",
+            "superPackage": "ZOHNE_VORGABE",
+            "description": "x"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("softwareComponent"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("nichts angelegt"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/packages", "POST"),
+        0
+    );
+}
+
+// ---------------------------- Paketwechsel (Paket B, Vorgabe 11)
+
+#[tokio::test]
+async fn ein_objekt_wechselt_in_ein_anderes_paket() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({
+            "name": "ZCL_DEMO",
+            "newPackage": "zdemo",
+            "transport": "devk900123"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("ZCL_DEMO ist von $TMP nach ZDEMO gewechselt"),
+        "{text}"
+    );
+    assert!(text.contains("TADIR bestätigt"), "{text}");
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+    assert!(text.contains("Beide Angaben im Entwurf"), "{text}");
+
+    // Alle drei Schritte gingen an den Refactoring-Endpunkt, in einer Sitzung.
+    let schritte: Vec<_> = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/refactorings", "POST");
+    assert_eq!(schritte.len(), 3, "{schritte:?}");
+    let step = |stelle: usize| schritte[stelle].feld("step").unwrap_or_default();
+    assert_eq!(step(0), "evaluate");
+    assert_eq!(step(1), "preview");
+    assert_eq!(step(2), "execute");
+    // Dieselbe Sitzung – der Entwurf gilt nur dort.
+    assert_eq!(schritte[0].cookie, schritte[1].cookie);
+    assert_eq!(schritte[1].cookie, schritte[2].cookie);
+    for schritt in &schritte {
+        assert!(schritt.ist_stateful(), "kein stateful Aufruf");
+        assert_eq!(schritt.content_type.as_deref(), Some("application/*"));
+        assert_eq!(schritt.accept.as_deref(), Some("application/*"));
+    }
+
+    // `evaluate` nennt Ausgangspunkt, Relation und Objekt mit altem Paket.
+    let bewerten = &schritte[0];
+    assert_eq!(
+        bewerten.feld("rel"),
+        Some("http://www.sap.com/adt/relations/refactoring/changepackage")
+    );
+    assert_eq!(
+        bewerten.feld("uri"),
+        Some("/sap/bc/adt/oo/classes/zcl_demo")
+    );
+    assert!(
+        bewerten.rumpf.contains("<generic:genericRefactoring"),
+        "{}",
+        bewerten.rumpf
+    );
+    assert!(
+        bewerten.rumpf.contains("adtcore:packageName=\"$TMP\""),
+        "{}",
+        bewerten.rumpf
+    );
+
+    // Ziel und Auftrag stehen im Entwurf für `preview` – zweimal das Paket.
+    let vorschau = &schritte[1];
+    assert_eq!(vorschau.feld("rel"), None);
+    assert_eq!(vorschau.rumpf.matches("newPackage=\"ZDEMO\"").count(), 2);
+    assert!(
+        vorschau.rumpf.contains("generic:transport=\"DEVK900123\""),
+        "{}",
+        vorschau.rumpf
+    );
+    // `execute` bekommt die Antwort der Vorschau, unverändert.
+    assert!(schritte[2].rumpf.contains("newPackage=\"ZDEMO\""));
+}
+
+#[tokio::test]
+async fn ein_paketwechsel_bleibt_im_kundennamensraum_und_bei_erprobten_arten() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Ein SAP-Standardobjekt.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "MARA", "newPackage": "ZDEMO" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum"),
+        "{}",
+        fehler.message
+    );
+
+    // Ein Zielpaket im SAP-Standard.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "SAPBC" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Zielpaket"), "{}", fehler.message);
+
+    // Ein Objekt, das schon dort liegt.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "$TMP" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("schon im Paket"),
+        "{}",
+        fehler.message
+    );
+
+    // Kein einziger Refactoring-Schritt ging hinaus (das Auflösen des Objekts
+    // liest nur).
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/refactorings", "POST"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn eine_funktionsgruppe_wird_nicht_verschoben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Punkt 11: FUGR geht nicht über ADT, sondern nur über die SE03.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({
+            "objectUrl": "/sap/bc/adt/functions/groups/zdemo_fg",
+            "newPackage": "ZDEMO"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("SE03"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("nichts geändert"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/refactorings", "POST"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn ein_paketwechsel_ohne_bestaetigung_von_tadir_ist_kein_erfolg() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // „ZBLOCKIERT“: SAP beantwortet alle drei Schritte mit `200`, TADIR führt
+    // das Objekt aber weiter im alten Paket. Das ist kein Erfolg.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "ZBLOCKIERT" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("TADIR"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("weiter im Paket"),
+        "{}",
+        fehler.message
+    );
 }

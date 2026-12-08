@@ -790,6 +790,9 @@ pub struct Geschrieben<'a> {
     pub angelegt: bool,
     /// Der Quelltext ist leer – das Include bleibt stehen.
     pub leer: bool,
+    /// Die Funktionsgruppe, zu der das Include gehört (`L<fugr>…`); dann ging
+    /// der `PUT` über `/sap/bc/adt/functions/groups/…` (Vorgabe 4).
+    pub funktionsgruppe: Option<String>,
     /// Der Auftrag, der als `corrNr` mitging.
     pub auftrag: Option<&'a str>,
 }
@@ -819,6 +822,14 @@ pub fn geschrieben_teil(was: &Geschrieben<'_>) -> String {
         text.push_str(
             "\nDer Quelltext ist leer: ADT kann ein Include nicht löschen, es bleibt leer stehen.",
         );
+    }
+    if let Some(gruppe) = &was.funktionsgruppe {
+        text.push_str(&format!(
+            "\nDas Include gehört zur Funktionsgruppe {gruppe}: gesperrt und geschrieben wurde \
+             über /sap/bc/adt/functions/groups/{}/includes/… – gelesen wird weiter über \
+             /sap/bc/adt/programs/includes/…",
+            gruppe.to_lowercase()
+        ));
     }
     text.push_str("\nMit abap_activate aktivieren.");
     text
@@ -934,6 +945,118 @@ pub fn neues_objekt(typ: &str, name: &str, paket: &str, url: &str) -> String {
         "{typ} {name} in {paket} angelegt: {url}\nMit abap_write den Quelltext schreiben und \
          danach mit abap_activate aktivieren."
     )
+}
+
+/// `abap_create_object` für einen Funktionsbaustein: Gruppe, Adresse und die
+/// zwei Stolperfalle des FB-Kopfes, die die Vorgabe nennt.
+pub fn neuer_funktionsbaustein(name: &str, gruppe: &str, url: &str) -> String {
+    format!(
+        "FUGR/FF {name} in der Funktionsgruppe {gruppe} angelegt: {url}\nDer Quelltext geht mit \
+         abap_write an `/sap/bc/adt/functions/groups/{}/fmodules/…`, aktiviert wird mit \
+         abap_activate. Im FB-Kopf steht `CHANGING` vor `TABLES`, und `LIKE` geht, `STRUCTURE` \
+         wird abgelehnt.",
+        gruppe.to_lowercase()
+    )
+}
+
+/// Was `abap_package_create` angelegt hat.
+#[derive(Debug, Clone)]
+pub struct PaketAngelegt<'a> {
+    pub name: &'a str,
+    pub oberpaket: &'a str,
+    /// `development` oder `main`.
+    pub art: &'a str,
+    pub komponente: &'a str,
+    /// Leer bei lokalen Paketen.
+    pub schicht: &'a str,
+    pub lokal: bool,
+    /// `recordChanges` im Rumpf.
+    pub aufzeichnen: bool,
+    pub url: &'a str,
+    /// Der Auftrag, der als `corrNr` mitging.
+    pub auftrag: Option<&'a str>,
+}
+
+/// `abap_package_create`: das neue Paket und was daran hängt.
+pub fn paket_angelegt(was: &PaketAngelegt<'_>) -> String {
+    let mut text = format!(
+        "Paket {} in {} angelegt ({}): {}",
+        was.name, was.oberpaket, was.art, was.url
+    );
+    if was.lokal {
+        text.push_str(&format!(
+            "\nLokales Paket: Softwarekomponente {}, keine Transportschicht, keine \
+             Änderungsaufzeichnung – es wird nicht transportiert.",
+            was.komponente
+        ));
+    } else {
+        text.push_str(&format!(
+            "\nSoftwarekomponente {}, Transportschicht {}.",
+            was.komponente,
+            if was.schicht.is_empty() {
+                "keine"
+            } else {
+                was.schicht
+            }
+        ));
+        if was.aufzeichnen {
+            text.push_str(" Änderungen werden aufgezeichnet (recordChanges=true).");
+        }
+    }
+    if let Some(auftrag) = was.auftrag.filter(|auftrag| !auftrag.trim().is_empty()) {
+        text.push_str(&format!("\nTransport: {auftrag}."));
+    }
+    if was.art == "main" {
+        text.push_str(
+            "\nEin Hauptpaket nimmt nur Unterpakete auf; Objekte gehören in ein \
+             Entwicklungspaket.",
+        );
+    }
+    text.push_str(&format!(
+        "\nMit abap_create_object und `parentName: \"{}\"` Objekte darin anlegen.",
+        was.name
+    ));
+    text
+}
+
+/// Was `abap_change_package` verschoben hat.
+#[derive(Debug, Clone)]
+pub struct PaketGewechselt<'a> {
+    pub name: &'a str,
+    pub altes_paket: &'a str,
+    pub neues_paket: &'a str,
+    pub url: &'a str,
+    /// Der Auftrag, der in den Entwurf gesetzt wurde.
+    pub auftrag: Option<&'a str>,
+    /// Wie viele `newPackage`-Werte in den Entwurf gesetzt wurden.
+    pub pakete: usize,
+    /// Gab es im Entwurf einen Platz für den Auftrag?
+    pub transport_gesetzt: bool,
+}
+
+/// `abap_change_package`: das Objekt ist umgehängt, belegt durch TADIR.
+pub fn paket_gewechselt(was: &PaketGewechselt<'_>) -> String {
+    let mut text = format!(
+        "{} ist von {} nach {} gewechselt ({}) – TADIR bestätigt das.",
+        was.name, was.altes_paket, was.neues_paket, was.url
+    );
+    match was.auftrag {
+        Some(auftrag) if was.transport_gesetzt => {
+            text.push_str(&format!("\nTransport: {auftrag}."));
+        }
+        Some(auftrag) => text.push_str(&format!(
+            "\nAchtung: der Auftrag {auftrag} ließ sich im Entwurf von SAP nicht unterbringen – \
+             bitte in der SE03 prüfen, ob das Objekt im richtigen Auftrag liegt."
+        )),
+        None => {}
+    }
+    if was.pakete > 1 {
+        text.push_str(&format!(
+            "\nBeide Angaben im Entwurf ({}) zeigen jetzt auf das Zielpaket.",
+            was.pakete
+        ));
+    }
+    text
 }
 
 /// `abap_set_text_elements`: wie viele Elemente geschrieben wurden.
@@ -1269,6 +1392,8 @@ mod tests {
                     url: "m".into(),
                 },
             ],
+            behaelter: None,
+            paket: "$TMP".into(),
         };
         let text = objektstruktur(&objekt);
         assert!(text.contains("Name: ZCL_DEMO"), "{text}");
@@ -1692,6 +1817,7 @@ mod tests {
             freigegeben: false,
             angelegt: true,
             leer: false,
+            funktionsgruppe: None,
             auftrag: Some("DEVK900123"),
         });
         assert!(

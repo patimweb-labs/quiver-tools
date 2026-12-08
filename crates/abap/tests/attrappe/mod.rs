@@ -162,6 +162,10 @@ pub struct Lage {
     pub in_bearbeitung: Option<(String, String)>,
     /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
     pub geloescht: BTreeMap<String, Tadir>,
+    /// Angelegte Pakete: Name → der `corrNr`, mit dem sie angelegt wurden.
+    pub pakete: BTreeMap<String, String>,
+    /// Objektname → Paket, in dem es nach einem Paketwechsel liegt.
+    pub paket_je_objekt: BTreeMap<String, String>,
 }
 
 /// Wie TADIR ein Objekt führt – nach einem `DELETE` und für ein Objekt, an dem
@@ -357,6 +361,14 @@ impl Attrappe {
         griff(&self.zustand.lage).meldungsklassen.get(pfad).cloned()
     }
 
+    /// Wurde dieses Paket angelegt? `Some(corrNr)` heißt ja.
+    pub fn paket_angelegt(&self, name: &str) -> Option<String> {
+        griff(&self.zustand.lage)
+            .pakete
+            .get(&name.to_ascii_uppercase())
+            .cloned()
+    }
+
     /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
     pub fn include_da(&self, pfad: &str) -> bool {
         griff(&self.zustand.lage).includes.contains_key(pfad)
@@ -487,7 +499,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         csrf: csrf.clone(),
         sessiontype: sessiontype.clone(),
         accept: accept.clone(),
-        content_type,
+        content_type: content_type.clone(),
     });
 
     // 1) Anmeldung: ohne richtige Basic-Auth gibt es nichts.
@@ -594,6 +606,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return meldungsklasse(&zustand, &methode, &pfad, &abfrage, &rumpf, &sitzung);
     }
 
+    // 8e) Ein Include einer Funktionsgruppe lässt sich nicht über das
+    //     Programm-Include schreiben – so antwortet ADT (Vorgabe 4).
+    if methode != "GET" && pfad.starts_with("/sap/bc/adt/programs/includes/") {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            "The syntax cannot be used for an object name.",
+        );
+    }
+
     // 8a) Schreiben: Quelltext (Hauptquelle und Klassen-Includes) und
     //     Textelemente.
     if methode == "PUT" {
@@ -612,9 +633,111 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return include_anlegen(&zustand, &pfad, &rumpf);
     }
 
+    // 9a) Paketwechsel (`POST /sap/bc/adt/refactorings`): drei Schritte in
+    //     einer Sitzung, wie ADT sie verlangt (Vorgabe 11).
+    if pfad == "/sap/bc/adt/refactorings" {
+        return refactoring_wechsel(&zustand, &abfrage, &rumpf, &sitzung);
+    }
+
+    // 9b) Ein Paket anlegen (`POST /sap/bc/adt/packages`) mit dem Medientyp
+    //     der Vorgabe. Wie SAP: nur Kundenpakete, und ein transportierbares
+    //     Paket ohne `recordChanges="true"` wird abgelehnt.
+    if pfad == "/sap/bc/adt/packages" {
+        if methode != "POST" {
+            return antwort(StatusCode::NOT_FOUND, "Nur POST legt ein Paket an.");
+        }
+        if !content_type
+            .as_deref()
+            .unwrap_or_default()
+            .contains("packages.v2+xml")
+        {
+            return antwort(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "Für Pakete gilt application/vnd.sap.adt.packages.v2+xml.",
+            );
+        }
+        let name = attribut_wert(&rumpf, "adtcore:name").unwrap_or_default();
+        if !(name.starts_with('$')
+            || name.starts_with('Z')
+            || name.starts_with('Y')
+            || name.starts_with('/'))
+        {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                "Das Paket liegt nicht im Kundennamensraum.",
+            );
+        }
+        let lokal = name.starts_with('$');
+        if !lokal && !rumpf.contains("pak:recordChanges=\"true\"") {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                "Change recording must be activated",
+            );
+        }
+        griff(&zustand.lage).pakete.insert(
+            name.to_ascii_uppercase(),
+            abfrage.get("corrNr").cloned().unwrap_or_default(),
+        );
+        return mit_kopfzeilen(
+            StatusCode::CREATED,
+            vec![(
+                "location",
+                format!("/sap/bc/adt/packages/{}", name.to_lowercase()),
+            )],
+            "",
+        );
+    }
+
     // 10) Anlegen: `POST` auf einen Anlegepfad, `Location` zurück.
     if methode == "POST" && ANLEGEPFADE.contains(&pfad.as_str()) {
         return anlegen(&pfad, &rumpf);
+    }
+
+    // 10a) Funktionsbaustein anlegen: unter der Funktionsgruppe. Gibt es die
+    //      Gruppe nicht, antwortet ADT mit `404` – hier wie dort.
+    if methode == "POST" && pfad.ends_with("/fmodules") {
+        let gruppe = pfad
+            .strip_prefix("/sap/bc/adt/functions/groups/")
+            .and_then(|rest| rest.strip_suffix("/fmodules"))
+            .unwrap_or_default();
+        if gruppe != "zdemo_fg" {
+            return antwort(StatusCode::NOT_FOUND, "Keine solche Funktionsgruppe.");
+        }
+        if !rumpf.contains("adtcore:type=\"FUGR/FF\"") {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                "Der Rumpf nennt keinen Funktionsbaustein.",
+            );
+        }
+        return anlegen(&pfad, &rumpf);
+    }
+
+    // 10b) Ein Include einer Funktionsgruppe: die Objektstruktur (mit
+    //      `containerRef` auf `SAPL<fugr>`) und seinen Quelltext gibt es über
+    //      das Programm-Include **und** über die Gruppe. Geschrieben wird nur
+    //      über die Gruppe (Schritt 8e).
+    if pfad == "/sap/bc/adt/programs/includes/lzdemo_fgf01"
+        || pfad == "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01"
+    {
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            FUGR_INCLUDE,
+        );
+    }
+    if pfad == "/sap/bc/adt/programs/includes/lzdemo_fgf01/source/main"
+        || pfad == FUGR_INCLUDE_QUELLE_PFAD
+    {
+        let inhalt = griff(&zustand.lage)
+            .geschrieben
+            .get(FUGR_INCLUDE_QUELLE_PFAD)
+            .cloned()
+            .unwrap_or_else(|| FUGR_INCLUDE_QUELLE.to_string());
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            &inhalt,
+        );
     }
 
     // 11) Klassen-Includes: nur als Klartext (`Accept: text/plain`) – mit
@@ -671,6 +794,8 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             }
             let rumpf = if abfrage.get("query").map(String::as_str) == Some("ZNIX") {
                 "<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\"/>"
+            } else if abfrage.get("query").map(String::as_str) == Some("LZDEMO_FGF01") {
+                SUCHE_INCLUDE
             } else {
                 SUCHE
             };
@@ -705,6 +830,28 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "text/plain; charset=utf-8".to_string())],
             TABELLEN_QUELLE,
         ),
+        // Eine Struktur ist ein Quelltext-Objekt wie eine Tabelle: gesperrt wird
+        // das Objekt, geschrieben `/source/main` (Vorgabe 8).
+        "/sap/bc/adt/ddic/structures/zdemo_struktur" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            STRUKTUR_OBJEKT,
+        ),
+        "/sap/bc/adt/ddic/structures/zdemo_struktur/source/main" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            &griff(&zustand.lage)
+                .geschrieben
+                .get("/sap/bc/adt/ddic/structures/zdemo_struktur/source/main")
+                .cloned()
+                .unwrap_or_else(|| STRUKTUR_QUELLE.to_string()),
+        ),
+        // Eine Funktionsgruppe, die es gibt (für den Funktionsbaustein).
+        "/sap/bc/adt/functions/groups/zdemo_fg" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            FUNKTIONSGRUPPE,
+        ),
         "/sap/bc/adt/repository/informationsystem/usageReferences" => mit_kopfzeilen(
             StatusCode::OK,
             vec![("content-type", "application/xml".to_string())],
@@ -735,15 +882,34 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     .get(&name)
                     .copied()
                     .unwrap_or(Tadir::Steht);
+                let paket = griff(&zustand.lage)
+                    .paket_je_objekt
+                    .get(&name)
+                    .cloned()
+                    .unwrap_or_else(|| "$TMP".to_string());
                 let inhalt = match zustand_tadir {
-                    Tadir::Geloescht => tadir(&name, "X"),
+                    Tadir::Geloescht => tadir(&name, "X", &paket),
                     Tadir::EintragWeg => TADIR_OHNE_ZEILE.to_string(),
-                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, ""),
+                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, "", &paket),
                 };
                 return mit_kopfzeilen(
                     StatusCode::OK,
                     vec![("content-type", "application/xml".to_string())],
                     &inhalt,
+                );
+            }
+            if tabelle == Some("TDEVC") {
+                // Vorgaben des Oberpakets: Komponente und Transportschicht.
+                let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
+                let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
+                    TDEVC
+                } else {
+                    TDEVC_OHNE_VORGABE
+                };
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    inhalt,
                 );
             }
             let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
@@ -902,13 +1068,14 @@ fn sitzungs_id(cookie: &str) -> String {
 }
 
 /// Die Anlegepfade, die die Attrappe kennt (`api/objectcreator.js`).
-const ANLEGEPFADE: [&str; 9] = [
+const ANLEGEPFADE: [&str; 10] = [
     "/sap/bc/adt/oo/classes",
     "/sap/bc/adt/oo/interfaces",
     "/sap/bc/adt/programs/programs",
     "/sap/bc/adt/programs/includes",
     "/sap/bc/adt/functions/groups",
     "/sap/bc/adt/ddic/tables",
+    "/sap/bc/adt/ddic/structures",
     "/sap/bc/adt/ddic/dataelements",
     "/sap/bc/adt/ddic/domains",
     "/sap/bc/adt/ddic/ddl/sources",
@@ -994,17 +1161,27 @@ fn textelement_objekt(pfad: &str) -> Option<String> {
 }
 
 /// Die Sperre, die zu einem schreibenden Aufruf passt (gleiches Objekt).
+///
+/// Zuerst zählt die Adresse: die Sperre liegt auf dem Objekt, unter dem der
+/// Pfad liegt (`/ddic/tables/ztable` und `…/ztable/source/main`). Textelemente
+/// sprechen das Objekt dagegen mitten in der Adresse an – dafür gibt es die
+/// Suche über den Namen.
 fn sperre_zu(lage: &Lage, pfad: &str) -> Option<Gesperrt> {
+    if let Some((_, sperre)) = lage.locks.iter().find(|(url, _)| {
+        pfad == url.as_str()
+            || pfad
+                .strip_prefix(url.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    }) {
+        return Some(sperre.clone());
+    }
     let name = textelement_objekt(pfad);
     let treffer = match &name {
         Some(name) => lage
             .locks
             .iter()
             .find(|(url, _)| url.rsplit('/').next() == Some(name.as_str())),
-        None => lage
-            .locks
-            .iter()
-            .find(|(url, _)| pfad.starts_with(url.as_str())),
+        None => None,
     };
     treffer.map(|(_, sperre)| sperre.clone())
 }
@@ -1163,8 +1340,76 @@ fn loeschen(
     antwort(StatusCode::OK, "Gelöscht.")
 }
 
-/// Eine TADIR-Zeile für die Datenvorschau: Name und `DELFLAG`.
-fn tadir(name: &str, delflag: &str) -> String {
+/// Der Paketwechsel: `step=evaluate|preview|execute`.
+///
+/// Wie ADT: jeder Schritt bekommt den Entwurf des vorigen als Rumpf, und ohne
+/// Zielpaket im Entwurf gibt es kein `preview`/`execute`. Die Antwort nennt das
+/// Objekt aus dem Rumpf und – wie SAP – das Ziel **zweimal**; der letzte Schritt
+/// schreibt das Paket in „TADIR“.
+fn refactoring_wechsel(
+    zustand: &Zustand,
+    abfrage: &BTreeMap<String, String>,
+    rumpf: &str,
+    _sitzung: &str,
+) -> Response {
+    let step = abfrage.get("step").map(String::as_str).unwrap_or_default();
+    if step == "evaluate" {
+        // Die Relation und die Objektadresse gehören dazu.
+        if abfrage.get("rel").map(String::as_str)
+            != Some("http://www.sap.com/adt/relations/refactoring/changepackage")
+        {
+            return antwort(StatusCode::BAD_REQUEST, "Falsche Relation.");
+        }
+        if !rumpf.contains("adtcore:objectReference") {
+            return antwort(StatusCode::BAD_REQUEST, "Kein Objekt im Rumpf.");
+        }
+    } else if step != "preview" && step != "execute" {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            &format!("Unbekannter Schritt {step}."),
+        );
+    }
+
+    let name = attribut_wert(rumpf, "adtcore:name").unwrap_or_default();
+    let uri = attribut_wert(rumpf, "adtcore:uri").unwrap_or_default();
+    let typ = attribut_wert(rumpf, "adtcore:type").unwrap_or_default();
+    let altes_paket = attribut_wert(rumpf, "adtcore:packageName").unwrap_or_default();
+    let ziel = attribut_wert(rumpf, "newPackage").unwrap_or_default();
+    if step != "evaluate" && ziel.is_empty() {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            "Der Entwurf nennt kein Zielpaket (newPackage).",
+        );
+    }
+
+    if step == "execute" {
+        // „ZBLOCKIERT“ ist der Fall, den SAP mit `200` beantwortet und nicht
+        // ausführt: TADIR behält dann das alte Paket.
+        if !ziel.eq_ignore_ascii_case("ZBLOCKIERT") {
+            griff(&zustand.lage)
+                .paket_je_objekt
+                .insert(name.to_ascii_uppercase(), ziel.to_uppercase());
+        }
+    }
+    // ADT gibt den Entwurf zurück, schon mit dem Ziel an beiden Stellen.
+    let inhalt = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<generic:genericRefactoring xmlns:generic=\"http://www.sap.com/adt/generic/refactoring\"\n\
+  xmlns:adtcore=\"http://www.sap.com/adt/core\" generic:newPackage=\"{ziel}\">\n\
+  <generic:transport generic:transport=\"\"/>\n\
+  <adtcore:objectReference adtcore:uri=\"{uri}\" adtcore:type=\"{typ}\" adtcore:name=\"{name}\"\n\
+    adtcore:packageName=\"{altes_paket}\" generic:newPackage=\"{ziel}\"/>\n\
+</generic:genericRefactoring>"
+    );
+    mit_kopfzeilen(
+        StatusCode::OK,
+        vec![("content-type", "application/xml".to_string())],
+        &inhalt,
+    )
+}
+
+/// Eine TADIR-Zeile für die Datenvorschau: Name, `DELFLAG` und `DEVCLASS`.
+fn tadir(name: &str, delflag: &str, paket: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
 <dataPreview:tableData xmlns:dataPreview=\"http://www.sap.com/adt/dataPreview\">\n\
@@ -1176,14 +1421,23 @@ fn tadir(name: &str, delflag: &str) -> String {
     <dataPreview:metadata dataPreview:name=\"DELFLAG\" dataPreview:type=\"C\"/>\n\
     <dataPreview:dataSet><dataPreview:data>{delflag}</dataPreview:data></dataPreview:dataSet>\n\
   </dataPreview:columns>\n\
+  <dataPreview:columns>\n\
+    <dataPreview:metadata dataPreview:name=\"DEVCLASS\" dataPreview:type=\"C\"/>\n\
+    <dataPreview:dataSet><dataPreview:data>{paket}</dataPreview:data></dataPreview:dataSet>\n\
+  </dataPreview:columns>\n\
 </dataPreview:tableData>"
     )
 }
 
 /// Der Wert hinter `OBJ_NAME = '` aus einem `WHERE` der Datenvorschau.
 fn where_wert(rumpf: &str) -> Option<String> {
+    where_feld(rumpf, "OBJ_NAME")
+}
+
+/// Der Wert hinter `<feld> = '` aus einem `WHERE` der Datenvorschau.
+fn where_feld(rumpf: &str, feld: &str) -> Option<String> {
     rumpf
-        .split("OBJ_NAME = '")
+        .split(&format!("{feld} = '"))
         .nth(1)?
         .split('\'')
         .next()
@@ -1392,6 +1646,7 @@ const KLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   adtcore:responsible="DEVELOPER" adtcore:language="DE"
   adtcore:version="active" adtcore:versionTitle="Aktiv">
   <!-- Wie ADT: der eigene Pfad relativ, dazu die Versionsverweise. -->
+  <adtcore:packageRef adtcore:name="$TMP"/>
   <atom:link href="/sap/bc/adt/oo/classes/zcl_demo" rel="self" type="text/html"/>
   <atom:link href="/sap/bc/adt/oo/classes/zcl_demo?version=active" rel="version"/>
   <atom:link href="/sap/bc/adt/versions/zcl_demo/versions" rel="http://www.sap.com/adt/relations/versions"/>
@@ -1408,6 +1663,71 @@ const QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n
 /// Das Include `definitions` derselben Klasse.
 const DEFINITIONS: &str =
     "CLASS lcl_helper DEFINITION.\n  PUBLIC SECTION.\n    METHODS help.\nENDCLASS.";
+
+/// Ein Include einer Funktionsgruppe, wie ADT es als Objektstruktur liefert:
+/// der Behälter (`adtcore:containerRef`) ist das Hauptprogramm `SAPL<fugr>`.
+const FUGR_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<include:abapInclude xmlns:include="http://www.sap.com/adt/programs/includes"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="LZDEMO_FGF01" adtcore:type="PROG/I" adtcore:description="Ereignis F01"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:containerRef adtcore:name="SAPLZDEMO_FG" adtcore:type="PROG/P"
+    adtcore:uri="/sap/bc/adt/programs/programs/saplzdemo_fg"/>
+  <include:sourceUri>/sap/bc/adt/programs/includes/lzdemo_fgf01/source/main</include:sourceUri>
+</include:abapInclude>"#;
+
+/// Die Adresse, unter der das FUGR-Include **über die Gruppe** liegt.
+const FUGR_INCLUDE_QUELLE_PFAD: &str =
+    "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01/source/main";
+
+/// Der Quelltext des FUGR-Includes – kurz, damit ein Test etwas Längeres
+/// schreiben kann, ohne in den Kürzungsschutz zu laufen.
+const FUGR_INCLUDE_QUELLE: &str = "INCLUDE lzdemo_fgdat.\n";
+
+/// Die Suche nach dem FUGR-Include nennt seine Programm-Adresse.
+const SUCHE_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">
+  <adtcore:objectReference adtcore:uri="/sap/bc/adt/programs/includes/lzdemo_fgf01"
+    adtcore:type="PROG/I" adtcore:name="LZDEMO_FGF01" adtcore:packageName="ZDEMO_FG"
+    adtcore:description="Ereignis F01"/>
+</adtcore:objectReferences>"#;
+
+/// So antwortet die Datenvorschau auf `TDEVC` für das Demo-Oberpaket: die
+/// Vorgaben, die ein Unterpaket erbt (Softwarekomponente, Transportschicht).
+const TDEVC: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DEVCLASS" dataPreview:type="C"/>
+    <dataPreview:dataSet><dataPreview:data>ZDEMO_OBEN</dataPreview:data></dataPreview:dataSet>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DLVUNIT" dataPreview:type="C"/>
+    <dataPreview:dataSet><dataPreview:data>HOME</dataPreview:data></dataPreview:dataSet>
+  </dataPreview:columns>
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="PDEVCLASS" dataPreview:type="C"/>
+    <dataPreview:dataSet><dataPreview:data>ZA4H</dataPreview:data></dataPreview:dataSet>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
+
+/// Ein Oberpaket ohne Vorgabe: `TDEVC` kennt keine Komponente dafür.
+const TDEVC_OHNE_VORGABE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
+  <dataPreview:columns>
+    <dataPreview:metadata dataPreview:name="DEVCLASS" dataPreview:type="C"/>
+    <dataPreview:dataSet/>
+  </dataPreview:columns>
+</dataPreview:tableData>"#;
+
+/// Eine Funktionsgruppe (`FUGR/F`) – sie muss es geben, bevor ein
+/// Funktionsbaustein darin entstehen kann.
+const FUNKTIONSGRUPPE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<group:abapFunctionGroup xmlns:group="http://www.sap.com/adt/functions/groups"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDEMO_FG" adtcore:type="FUGR/F" adtcore:description="Demo-Gruppe"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:packageRef adtcore:name="ZDEMO"/>
+</group:abapFunctionGroup>"#;
 
 /// Ein Programm – es hat keine Klassen-Includes (Vorgabe 2).
 const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -1451,6 +1771,19 @@ const TABELLE_OBJEKT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   adtcore:responsible="DEVELOPER" adtcore:language="DE">
   <adtcore:packageRef adtcore:name="Z_PAKET"/>
 </blue:blueSource>"#;
+
+/// Eine Struktur als Objekt (`GET /ddic/structures/zdemo_struktur`).
+const STRUKTUR_OBJEKT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDEMO_STRUKTUR" adtcore:type="TABL/DS" adtcore:description="Demo-Struktur"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+</blue:blueSource>"#;
+
+/// Die Quelle einer Struktur – derselbe Quelltext wie bei einer Tabelle,
+/// nur mit `define structure`.
+const STRUKTUR_QUELLE: &str = "@EndUserText.label : 'Demo-Struktur'\ndefine structure zdemo_struktur {\n  key id   : abap.int4;\n      text : abap.char( 20 );\n}";
 
 /// Die Quelle einer Tabelle – der Quelltext von `TABL/DT`.
 const TABELLEN_QUELLE: &str = "@EndUserText.label : 'Demo-Tabelle'\n@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE\ndefine table ztable {\n  key client : abap.clnt not null;\n  key id     : abap.int4 not null;\n}";

@@ -3,8 +3,9 @@
 `quiver-abap` works with ABAP objects over the SAP ADT REST service. It reads
 objects, table contents, syntax messages, unit tests, ATC findings, short dumps
 (ST22), traces and transports; it writes source code, activates, creates and
-deletes objects and maintains text elements — but only in the customer namespace
-and only after the user allowed writing for that system. `abap_classrun` runs
+deletes objects, maintains text elements, creates packages and moves objects
+between them — but only in the customer namespace and only after the user
+allowed writing for that system. `abap_classrun` runs
 your own ABAP code and has a switch of its own.
 
 ## Access
@@ -45,7 +46,7 @@ with the reason instead.
 
 Twenty-three tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other nine writing tools carry
+read-only nor destructive; the other eleven writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -75,14 +76,16 @@ read-only nor destructive; the other nine writing tools carry
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
-| `abap_write` | write | Save the full source: a class include, a program, a table source. Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
+| `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
-| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package | `objectType`, `name`, `parentName`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `TABL/DT`, `TABL/DS`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
 | `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
+| `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
 | `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
 ## Running a class
@@ -122,6 +125,81 @@ CLASS ycl_demo_run IMPLEMENTATION.
   ENDMETHOD.
 ENDCLASS.
 ```
+
+## Packages
+
+`abap_package_create` creates a package (`DEVC/K`):
+`POST /sap/bc/adt/packages` with
+`application/vnd.sap.adt.packages.v2+xml` as `Content-Type` **and** `Accept`.
+
+- **Only customer packages**: `$…`, `Z*`, `Y*`, `/ns/…`. `superPackage` has to
+  be `$TMP` or a customer package as well; a customer package below a SAP
+  package would not be maintainable.
+- **A package below a local one is local.** `$…` or a super package of `$…`
+  means software component `LOCAL`, no transport layer,
+  `recordChanges="false"` and **no `corrNr`** — a local package is not
+  transported, so naming a request would be a lie.
+- **Transportable packages need `recordChanges="true"`**, otherwise SAP answers
+  “Change recording must be activated”.
+- **Software component and transport layer** (`softwareComponent`,
+  `transportLayer`) are passed in or taken from the super package
+  (`TDEVC-DLVUNIT`, `TDEVC-PDEVCLASS`) — read once through the data preview. If
+  the super package has neither, the tool refuses and names
+  `softwareComponent`; nothing is created then.
+- **`packageType`** is `development` (default, objects allowed) or `main`
+  (sub-packages only).
+
+## Moving an object to another package
+
+`abap_change_package` uses ADT's `changepackage` refactoring, three `POST` on
+`/sap/bc/adt/refactorings` (`Content-Type` and `Accept`: `application/*`) in
+**one** stateful session — the draft from one step is the body of the next:
+
+1. `?step=evaluate&rel=…/refactoring/changepackage&uri=<objectUrl>` with a
+   `generic:genericRefactoring` body naming the object (uri, type, name) and its
+   **old** package (`adtcore:packageName`).
+2. SAP's answer is the draft. The tool sets **both** `newPackage` values to the
+   target package and the `transport` to the request (`corrNr` as well, if the
+   draft carries one). If the answer holds no `newPackage` at all, it stops
+   before the next request — a guessed draft would write past the object.
+3. `?step=preview` with that draft, then `?step=execute` with the preview's
+   answer, exactly as SAP returns it.
+4. **TADIR decides.** Only `DEVCLASS` = the target package counts as moved; a
+   `200` alone does not. Anything else is reported as a failure, naming the
+   package TADIR still holds.
+
+Source and target package both have to be `$TMP` or a customer package, and an
+object that already sits in the target is refused before any request.
+
+The refactoring does **not** work for everything: it is verified for classes
+(`CLAS`), interfaces (`INTF`), tables and structures (`TABL`), domains (`DOMA`)
+and data elements (`DTEL`). Function groups, search helps (`SHLP`), maintenance
+views and object catalogue entries (`TOBJ`) have no such path — there the entry
+in the object catalogue (SE03) is the way, and the tool refuses them before any
+request.
+
+## Function modules
+
+A function module is created with `abap_create_object`, `objectType: "FUGR/FF"`
+plus `functionGroup` — that is the one field a function module has and the other
+object types do not, so it belongs to the tool that already creates objects
+instead of a tool of its own.
+
+1. The **group has to exist**: the tool reads
+   `/sap/bc/adt/functions/groups/<fugr>` first. A group that is not there is
+   reported as such (`… gibt es in <system> nicht … erst die Gruppe anlegen`)
+   and nothing is created.
+2. `POST /sap/bc/adt/functions/groups/<fugr>/fmodules?corrNr=<tr>` with
+   `adtcore:type="FUGR/FF"` and a `adtcore:containerRef` naming the group
+   (`FUGR/F`, `…/functions/groups/<fugr>`). There is **no `packageRef`**: the
+   module lives in the package of its group, so `parentName` is optional and
+   `language` has no effect (the body carries no language).
+3. The source goes in with `abap_write` on
+   `/sap/bc/adt/functions/groups/<fugr>/fmodules/<fm>`, then `abap_activate`.
+
+Two things in the function module header are SAP's own and are passed through
+unchanged: `CHANGING` has to stand **before** `TABLES`, and `STRUCTURE` is
+refused where `LIKE` works.
 
 ## Deleting
 
@@ -179,6 +257,34 @@ object, so the lock goes to the class and not to the include.
 - **Deleting is not possible.** ADT refuses `DELETE` on an include; an empty
   `source` empties it instead, and the answer says so.
 
+## Function group includes
+
+An include of a function group (`L<fugr>TOP`, `L<fugr>F01` — the SE54 event
+includes, for example) is read like any other include:
+`GET /sap/bc/adt/programs/includes/<inc>`. **Writing is different**: that
+address answers “syntax cannot be used for an object name”. Lock, unlock and
+`PUT` go over the group instead:
+
+```
+POST /sap/bc/adt/functions/groups/<fugr>/includes/<inc>?_action=LOCK
+PUT  /sap/bc/adt/functions/groups/<fugr>/includes/<inc>/source/main
+POST /sap/bc/adt/functions/groups/<fugr>/includes/<inc>?_action=UNLOCK
+```
+
+`abap_lock`, `abap_unlock` and `abap_write` therefore redirect on their own;
+the agent passes the include as it knows it (`name` or `objectUrl`), and the
+answer names the address that was really used. Which group it is comes from the
+object structure: an include carries a container (`adtcore:containerRef`), and
+for a function group include that is the main program `SAPL<fugr>` — the rest
+after `SAPL` is the group; a container that names a group directly (`FUGR/F`) is
+used as it is. Only when the object structure names **no** container at all does
+the name decide (`L` + group + three characters: `TOP`, `U01`, `F01`, …). An
+include that sits in an ordinary program stays an ordinary include, whatever its
+name looks like.
+
+The namespace rule follows the group: `LZDEMO_FGF01` is checked as `ZDEMO_FG`.
+`abap_activate` is unchanged — it activates the object at its own address.
+
 ## Source length and line endings
 
 `abap_read` cuts at `max_chars` (default 20000) — but the hint stands at the
@@ -203,6 +309,27 @@ on `/sap/bc/adt/ddic/tables/<n>` — not on `/source/main` — and the source go
 are SAP's own and are passed through unchanged: a table with data may demand a
 conversion (SE14) when activated, which ADT cannot do, and a maintenance view on
 the table blocks removing or renaming fields (“VIEW … inconsistent”).
+
+## Structures as source
+
+A structure (`TABL/DS`) is a source object like a table, just with
+`define structure` instead of `define table`:
+
+| Step | Address |
+| --- | --- |
+| create | `POST /sap/bc/adt/ddic/structures` (`blue:blueSource`, `adtcore:type="TABL/DS"`) |
+| lock | `POST /sap/bc/adt/ddic/structures/<n>?_action=LOCK` |
+| write | `PUT /sap/bc/adt/ddic/structures/<n>/source/main` |
+| activate | `abap_activate` on the object address |
+
+`abap_write` reaches the right lock and the right source by itself: it takes
+the lock on the **object** address, never on `/source/main` — the same rule as
+for a table. The limits are SAP's: a structure with data behind it and a
+maintenance view on it behave like they do for a table (SE14, „VIEW …
+inconsistent“), and the messages come through unchanged.
+
+Table types (`TTYP/DA`) are still **not** offered for creating or writing: their
+media type could not be determined safely (see *DDIC as XML*).
 
 ## DDIC as XML
 

@@ -99,63 +99,89 @@ pub struct Anlegbar {
     pub wurzel: &'static str,
     /// Die Namensraum-Deklaration dazu.
     pub namensraum: &'static str,
+    /// Hängt die Art an einer Funktionsgruppe (`FUGR/FF`)? Dann braucht sie
+    /// `functionGroup`, und der Pfad geht über die Gruppe (Vorgabe 5).
+    pub braucht_gruppe: bool,
 }
 
-/// Die anlegbaren Objektarten – genau die der Aufgabe.
-pub const ANLEGBAR: [Anlegbar; 9] = [
+/// Die anlegbaren Objektarten – genau die der Aufgabe samt Funktionsbaustein.
+pub const ANLEGBAR: [Anlegbar; 11] = [
     Anlegbar {
         typ: "CLAS/OC",
         pfad: "oo/classes",
         wurzel: "class:abapClass",
         namensraum: "xmlns:class=\"http://www.sap.com/adt/oo/classes\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "INTF/OI",
         pfad: "oo/interfaces",
         wurzel: "intf:abapInterface",
         namensraum: "xmlns:intf=\"http://www.sap.com/adt/oo/interfaces\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "PROG/P",
         pfad: "programs/programs",
         wurzel: "program:abapProgram",
         namensraum: "xmlns:program=\"http://www.sap.com/adt/programs/programs\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "PROG/I",
         pfad: "programs/includes",
         wurzel: "include:abapInclude",
         namensraum: "xmlns:include=\"http://www.sap.com/adt/programs/includes\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "FUGR/F",
         pfad: "functions/groups",
         wurzel: "group:abapFunctionGroup",
         namensraum: "xmlns:group=\"http://www.sap.com/adt/functions/groups\"",
+        braucht_gruppe: false,
+    },
+    Anlegbar {
+        typ: "FUGR/FF",
+        pfad: "functions/groups",
+        wurzel: "fmodule:abapFunctionModule",
+        namensraum: "xmlns:fmodule=\"http://www.sap.com/adt/functions/fmodules\"",
+        braucht_gruppe: true,
     },
     Anlegbar {
         typ: "TABL/DT",
         pfad: "ddic/tables",
         wurzel: "blue:blueSource",
         namensraum: "xmlns:blue=\"http://www.sap.com/wbobj/blue\"",
+        braucht_gruppe: false,
+    },
+    Anlegbar {
+        typ: "TABL/DS",
+        pfad: "ddic/structures",
+        wurzel: "blue:blueSource",
+        namensraum: "xmlns:blue=\"http://www.sap.com/wbobj/blue\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "DTEL/DE",
         pfad: "ddic/dataelements",
         wurzel: "blue:wbobj",
         namensraum: "xmlns:blue=\"http://www.sap.com/wbobj/dictionary/dtel\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "DOMA/DD",
         pfad: "ddic/domains",
         wurzel: "domain:domain",
         namensraum: "xmlns:domain=\"http://www.sap.com/dictionary/domain\"",
+        braucht_gruppe: false,
     },
     Anlegbar {
         typ: "DDLS/DF",
         pfad: "ddic/ddl/sources",
         wurzel: "ddl:ddlSource",
         namensraum: "xmlns:ddl=\"http://www.sap.com/adt/ddic/ddlsources\"",
+        braucht_gruppe: false,
     },
 ];
 
@@ -167,7 +193,7 @@ pub fn anlegbar(typ: &str) -> Option<&'static Anlegbar> {
         .find(|art| art.typ.eq_ignore_ascii_case(typ))
 }
 
-/// Die Kennungen, die [`anlegbar`] kennt – für Fehlermeldungen.
+/// Die anlegbaren Arten als Aufzählung für eine Fehlermeldung.
 pub fn anlegbare_arten() -> String {
     ANLEGBAR
         .iter()
@@ -177,14 +203,23 @@ pub fn anlegbare_arten() -> String {
 }
 
 /// Der Anlegepfad einer Objektart.
-pub fn anlege_pfad(art: &Anlegbar) -> String {
-    format!("/sap/bc/adt/{}", art.pfad)
+///
+/// Ein Funktionsbaustein hängt an seiner Funktionsgruppe und wird deshalb
+/// unter ihr angelegt (Vorgabe 5); die anderen Arten haben einen festen Pfad.
+pub fn anlege_pfad(art: &Anlegbar, funktionsgruppe: Option<&str>) -> String {
+    match funktionsgruppe
+        .map(str::trim)
+        .filter(|gruppe| art.braucht_gruppe && !gruppe.is_empty())
+    {
+        Some(gruppe) => format!("{}/fmodules", gruppe_url(gruppe)),
+        None => format!("/sap/bc/adt/{}", art.pfad),
+    }
 }
 
 /// Die Adresse des angelegten Objekts, wenn der Server keinen `Location`-Kopf
 /// schickt (`objectPath` in `api/objectcreator.js`).
-pub fn neue_objekt_url(art: &Anlegbar, name: &str) -> String {
-    format!("{}/{}", anlege_pfad(art), url_name(name))
+pub fn neue_objekt_url(art: &Anlegbar, name: &str, funktionsgruppe: Option<&str>) -> String {
+    format!("{}/{}", anlege_pfad(art, funktionsgruppe), url_name(name))
 }
 
 /// Ein Objektname so, wie ADT ihn in der Adresse führt: klein, `/` als `%2F`
@@ -233,8 +268,34 @@ pub fn anlege_rumpf(
     )
 }
 
-// ------------------------------------------------------------ Aktivieren
+/// Der Rumpf für einen neuen Funktionsbaustein (`FUGR/FF`, Vorgabe 5).
+///
+/// Kein `packageRef`: ein Funktionsbaustein liegt im Paket seiner
+/// Funktionsgruppe. Der Bezug steht als `adtcore:containerRef` darin – er sagt
+/// SAP, in welche Gruppe der Baustein gehört.
+pub fn funktionsbaustein_rumpf(name: &str, beschreibung: &str, funktionsgruppe: &str) -> String {
+    let gruppe = funktionsgruppe.trim().to_uppercase();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<fmodule:abapFunctionModule xmlns:fmodule=\"http://www.sap.com/adt/functions/fmodules\"
+  xmlns:adtcore=\"http://www.sap.com/adt/core\"
+  adtcore:description=\"{beschreibung}\" adtcore:name=\"{name}\" adtcore:type=\"FUGR/FF\">
+  <adtcore:containerRef adtcore:name=\"{gruppe}\" adtcore:type=\"FUGR/F\"
+    adtcore:uri=\"{uri}\"/>
+</fmodule:abapFunctionModule>",
+        beschreibung = attribut_wert(beschreibung),
+        name = attribut_wert(name),
+        gruppe = attribut_wert(&gruppe),
+        uri = attribut_wert(&gruppe_url(&gruppe)),
+    )
+}
 
+/// Die Adresse einer Funktionsgruppe: Basis für `fmodules` und `includes`.
+pub fn gruppe_url(funktionsgruppe: &str) -> String {
+    format!("/sap/bc/adt/functions/groups/{}", url_name(funktionsgruppe))
+}
+
+// ------------------------------------------------------------ Aktivieren
 /// Der Rumpf für die Aktivierung (`api/activate.js`).
 ///
 /// `context` ist der Hauptinclude; SAP aktiviert damit genau das Objekt, dessen
@@ -455,11 +516,15 @@ mod tests {
     #[test]
     fn nur_die_arten_der_aufgabe_lassen_sich_anlegen() {
         for typ in [
-            "CLAS/OC", "INTF/OI", "PROG/P", "PROG/I", "FUGR/F", "TABL/DT", "DTEL/DE", "DOMA/DD",
-            "DDLS/DF",
+            "CLAS/OC", "INTF/OI", "PROG/P", "PROG/I", "FUGR/F", "FUGR/FF", "TABL/DT", "TABL/DS",
+            "DTEL/DE", "DOMA/DD", "DDLS/DF",
         ] {
             assert!(anlegbar(typ).is_some(), "{typ} fehlt");
         }
+        // Nur der Funktionsbaustein hängt an einer Funktionsgruppe.
+        assert!(anlegbar("FUGR/FF").unwrap().braucht_gruppe);
+        assert!(!anlegbar("FUGR/F").unwrap().braucht_gruppe);
+        assert!(!anlegbar("TABL/DT").unwrap().braucht_gruppe);
         assert_eq!(anlegbar("clas/oc").unwrap().typ, "CLAS/OC");
         assert!(anlegbar("DEVC/K").is_none());
         assert!(anlegbar("").is_none());
@@ -469,22 +534,68 @@ mod tests {
     #[test]
     fn der_anlegepfad_und_die_adresse_folgen_der_vorlage() {
         let klasse = anlegbar("CLAS/OC").unwrap();
-        assert_eq!(anlege_pfad(klasse), "/sap/bc/adt/oo/classes");
+        assert_eq!(anlege_pfad(klasse, None), "/sap/bc/adt/oo/classes");
         assert_eq!(
-            neue_objekt_url(klasse, "ZCL_NEU"),
+            neue_objekt_url(klasse, "ZCL_NEU", None),
             "/sap/bc/adt/oo/classes/zcl_neu"
         );
         // Namensraumobjekte werden in der Adresse kodiert.
         assert_eq!(url_name("ZCL_NEU"), "zcl_neu");
         assert_eq!(url_name(" /FOO/BAR "), "%2Ffoo%2Fbar");
         assert_eq!(
-            neue_objekt_url(klasse, "/FOO/CL_X"),
+            neue_objekt_url(klasse, "/FOO/CL_X", None),
             "/sap/bc/adt/oo/classes/%2Ffoo%2Fcl_x"
         );
         let programm = anlegbar("PROG/P").unwrap();
-        assert_eq!(anlege_pfad(programm), "/sap/bc/adt/programs/programs");
+        assert_eq!(anlege_pfad(programm, None), "/sap/bc/adt/programs/programs");
         let cds = anlegbar("DDLS/DF").unwrap();
-        assert_eq!(anlege_pfad(cds), "/sap/bc/adt/ddic/ddl/sources");
+        assert_eq!(anlege_pfad(cds, None), "/sap/bc/adt/ddic/ddl/sources");
+        // Ein Funktionsbaustein hängt an seiner Gruppe.
+        let baustein = anlegbar("FUGR/FF").unwrap();
+        assert_eq!(
+            anlege_pfad(baustein, Some("ZDEMO_FG")),
+            "/sap/bc/adt/functions/groups/zdemo_fg/fmodules"
+        );
+        assert_eq!(
+            neue_objekt_url(baustein, "Z_DEMO_RUN", Some("ZDEMO_FG")),
+            "/sap/bc/adt/functions/groups/zdemo_fg/fmodules/z_demo_run"
+        );
+        // Ohne Gruppe bleibt es beim festen Pfad – die Prüfung davor fängt das ab.
+        assert_eq!(anlege_pfad(baustein, None), "/sap/bc/adt/functions/groups");
+        assert_eq!(
+            gruppe_url("ZDEMO_FG"),
+            "/sap/bc/adt/functions/groups/zdemo_fg"
+        );
+    }
+
+    #[test]
+    fn der_funktionsbaustein_rumpf_nennt_die_gruppe_als_behaelter() {
+        let rumpf = funktionsbaustein_rumpf("Z_DEMO_RUN", "Läuft & zählt", "zdemo_fg");
+        assert!(rumpf.contains("<fmodule:abapFunctionModule"), "{rumpf}");
+        assert!(
+            rumpf.contains("xmlns:fmodule=\"http://www.sap.com/adt/functions/fmodules\""),
+            "{rumpf}"
+        );
+        assert!(rumpf.contains("adtcore:name=\"Z_DEMO_RUN\""), "{rumpf}");
+        assert!(rumpf.contains("adtcore:type=\"FUGR/FF\""), "{rumpf}");
+        assert!(
+            rumpf.contains("adtcore:description=\"Läuft &amp; zählt\""),
+            "{rumpf}"
+        );
+        // Der Behälter ist die Gruppe, groß geschrieben, mit ihrer Adresse.
+        assert!(
+            rumpf.contains(
+                "<adtcore:containerRef adtcore:name=\"ZDEMO_FG\" adtcore:type=\"FUGR/F\""
+            ),
+            "{rumpf}"
+        );
+        assert!(
+            rumpf.contains("adtcore:uri=\"/sap/bc/adt/functions/groups/zdemo_fg\""),
+            "{rumpf}"
+        );
+        // Kein Paket: der Baustein liegt im Paket der Gruppe.
+        assert!(!rumpf.contains("packageRef"), "{rumpf}");
+        assert!(rumpf.ends_with("</fmodule:abapFunctionModule>"));
     }
 
     #[test]

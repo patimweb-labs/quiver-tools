@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 34 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–A3).
+//! Der MCP-Server: 36 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–B).
 //!
-//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und elf schreibende (Teil 2, Pakete A2/A3) –
+//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und dreizehn schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -53,7 +53,10 @@ use crate::adt::xml::attribut_wert as xml_attribut;
 use crate::adt::AdtFehler;
 use crate::ddic;
 use crate::format;
+use crate::fugr;
 use crate::meldungen;
+use crate::paket;
+use crate::refactoring;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
 use crate::teile;
@@ -373,7 +376,7 @@ impl AbapServer {
         ]
     }
 
-    /// Die elf schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2/A3).
+    /// Die dreizehn schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2–B).
     fn schreibende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             aendernd::<SperrParam>(
@@ -381,9 +384,11 @@ impl AbapServer {
                 "Lock object",
                 "Locks an object for editing and returns the lock handle. The handle is valid only in \
                  this session and has to go to abap_write or be released with abap_unlock. An \
-                 include address (`…/includes/testclasses`) locks the class it belongs to. Only \
-                 objects in the customer namespace (Z*, Y*, /…/); the `write` switch has to be on \
-                 for the system.",
+                 include address (`…/includes/testclasses`) locks the class it belongs to; an \
+                 include of a function group (`L<fugr>…`) is locked over its group, \
+                 `/sap/bc/adt/functions/groups/<fugr>/includes/<inc>` – `/programs/includes` cannot\
+                 be written at all. Only objects in the customer namespace (Z*, Y*, /…/); the \
+                 `write` switch has to be on for the system.",
             ),
             aendernd::<EntsperrParam>(
                 "abap_unlock",
@@ -396,7 +401,8 @@ impl AbapServer {
                 "Write source",
                 "Writes (saves) the complete source of an object: a class include (`include` = \
                  `main`, `testclasses`, `definitions`, `implementations`, `macros`), a program, a \
-                 table source (`TABL/DT`, written to `/ddic/tables/<n>/source/main`) and others. \
+                 table source (`TABL/DT`, `/ddic/tables/<n>/source/main`) and a structure source \
+                 (`TABL/DS`, `/ddic/structures/<n>/source/main`) and others. \
                  Without `lockHandle` the class or object is locked, \
                  written and unlocked again; with `lockHandle` the lock stays, so several includes \
                  of one class go under one lock and are activated once. Line endings are normalised \
@@ -405,7 +411,11 @@ impl AbapServer {
                  An empty source empties an include – ADT cannot delete one. Tables with data may \
                  need a conversion (SE14) when activated, which ADT cannot do, and a maintenance \
                  view on the table blocks removing or renaming fields with „VIEW … inconsistent“; \
-                 both messages come through unchanged. At most 2 MB, customer namespace only, only \
+                 both messages come through unchanged. A function group include (`L<fugr>…`, e.g. \
+                 `LZDEMO_FGF01`) is written over its group, \
+                 `/sap/bc/adt/functions/groups/<fugr>/includes/<inc>/source/main`: `/programs/includes` \
+                 answers \"syntax cannot be used for an object name\". Reading stays there. \
+                 At most 2 MB, customer namespace only, only \
                  with `write` switched on. Activate afterwards with abap_activate.",
             ),
             schreibend::<AktivierParam>(
@@ -417,11 +427,15 @@ impl AbapServer {
             schreibend::<AnlegenParam>(
                 "abap_create_object",
                 "Create object",
-                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, TABL/DT, DTEL/DE, \
-                 DOMA/DD or DDLS/DF. The package is `$TMP` or a customer package; the name has to \
-                 be in the customer namespace. `language` is the original language (default `EN`) \
-                 and goes into `adtcore:language` and `adtcore:masterLanguage`. Returns the address \
-                 of the new object.",
+                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, TABL/DT, \
+                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is `$TMP` or a customer \
+                 has to be in the customer namespace. `language` is the original language (default \
+                 `EN`) for `adtcore:language` and `adtcore:masterLanguage`. A function module \
+                 (`FUGR/FF`) needs `functionGroup`: the group has to exist (checked first), the \
+                 module is created under it and takes its package, so `parentName` is optional and \
+                 `language` has no effect. Returns the address of the new object; the module's \
+                 source goes to `/sap/bc/adt/functions/groups/<fugr>/fmodules/<fm>` with \
+                 abap_write.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",
@@ -489,6 +503,32 @@ impl AbapServer {
                  ADT rejects deleting a single message (“invalid lock handle”), so delete in \
                  SE91. Only with `write` switched on and only in the customer namespace.",
             ),
+            schreibend::<PaketParam>(
+                "abap_package_create",
+                "Create package",
+                "Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages` and returns its \
+                 address. Only `$…` and customer packages (Z*, Y*, /…/); `superPackage` has to be \
+                 `$TMP` or a customer package, and a package under a local one becomes local too. \
+                 A local package gets software component `LOCAL`, no transport layer and no change \
+                 recording; a transportable one needs `recordChanges=\"true\"` (otherwise SAP \
+                 answers “Change recording must be activated”), and its `softwareComponent` and \
+                 `transportLayer` are taken from the super package (`TDEVC-DLVUNIT`, \
+                 `TDEVC-PDEVCLASS`) when not passed. `packageType` is `development` (default) or \
+                 `main` (sub-packages only). Only with `write` switched on.",
+            ),
+            schreibend::<PaketwechselParam>(
+                "abap_change_package",
+                "Move to another package",
+                "Moves an object into another package with ADT's `changepackage` refactoring: \
+                 `POST /sap/bc/adt/refactorings` with `step=evaluate`, then `preview`, then \
+                 `execute`, all in one stateful session. After that, TADIR decides: only \
+                 `DEVCLASS` = the target package counts as moved. Works for CLAS, INTF, TABL \
+                 (table and structure), DOMA and DTEL; **not** for function groups, search helps, \
+                 maintenance views or TOBJ entries — those need the object catalogue (SE03), and \
+                 the tool refuses them before any request. Source and target package have to be \
+                 `$TMP` or a customer package; `transport` is the request, the object is moved into \
+                 it.",
+            ),
         ]
     }
 
@@ -526,6 +566,8 @@ impl AbapServer {
             "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
+            "abap_package_create" => self.paket_anlegen(argumente).await,
+            "abap_change_package" => self.paket_wechseln(argumente).await,
             "abap_classrun" => self.klassenlauf(argumente).await,
             "abap_delete" => self.loeschen(argumente).await,
             "abap_profile" => self.profile(argumente),
@@ -1406,21 +1448,16 @@ impl AbapServer {
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
         let sitzung = self.sitzung(&system)?;
+        // Ein Include einer Funktionsgruppe wird über seine Gruppe gesperrt
+        // (Vorgabe 4): über `/programs/includes` antwortet ADT „syntax cannot
+        // be used for an object name“.
+        let adresse = sperr_adresse(&objekt);
         let sperre = sitzung
-            .sperren(&objekt.objekt_url, &modus)
+            .sperren(&adresse, &modus)
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        sitzung.merken_mit_auftrag(
-            &objekt.objekt_url,
-            &objekt.name,
-            &sperre.handle,
-            &sperre.auftrag,
-        );
-        Ok(antwort(format::sperre(
-            &objekt.name,
-            &objekt.objekt_url,
-            &sperre,
-        )))
+        sitzung.merken_mit_auftrag(&adresse, &objekt.name, &sperre.handle, &sperre.auftrag);
+        Ok(antwort(format::sperre(&objekt.name, &adresse, &sperre)))
     }
 
     /// `abap_unlock`: eine Sperre dieser Sitzung freigeben.
@@ -1440,11 +1477,12 @@ impl AbapServer {
             return Err(unbekannter_handle());
         }
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
+        let adresse = sperr_adresse(&objekt);
         sitzung
-            .entsperren(&objekt.objekt_url, &handle)
+            .entsperren(&adresse, &handle)
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        Ok(antwort(format::entsperrt(&objekt.name, &objekt.objekt_url)))
+        Ok(antwort(format::entsperrt(&objekt.name, &adresse)))
     }
 
     /// `abap_write`: Quelltext speichern, Sperre wie `finally` behandeln.
@@ -1507,10 +1545,12 @@ impl AbapServer {
 
         // Kein stiller Datenverlust (Vorgabe B3): eine gekürzte Quelle aus
         // abap_read ist kürzer als die gespeicherte. Gelesen wird ohne Sitzung,
-        // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört.
-        let ziel = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
+        // damit ein Lesefehler keinen Schreibvorgang in der Sitzung stört – und
+        // über die **Leseadresse** des Includes, die auch bei einer
+        // Funktionsgruppe `/programs/includes` bleibt (Vorgabe 4).
+        let leseadresse = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
         if !p.allow_shrink.unwrap_or(false) {
-            if let Some(gespeichert) = self.gespeicherte_quelle(&system, &ziel).await {
+            if let Some(gespeichert) = self.gespeicherte_quelle(&system, &leseadresse).await {
                 if teile::zu_kurz(&p.source, &gespeichert) {
                     return Err(McpError::invalid_params(
                         format!(
@@ -1530,6 +1570,7 @@ impl AbapServer {
         let sperrung = self
             .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
             .await?;
+        let ziel = schreibziel(&objekt, art);
         let ergebnis = self
             .teil_schreiben(
                 &sitzung,
@@ -1537,6 +1578,7 @@ impl AbapServer {
                 &Teil {
                     objekt: &objekt,
                     art,
+                    ziel: &ziel,
                     quelle: &p.source,
                 },
                 p.transport.as_deref(),
@@ -1554,6 +1596,7 @@ impl AbapServer {
         Ok(antwort(format::geschrieben_teil(&format::Geschrieben {
             name: &objekt.name,
             include: (!art.ist_haupt()).then(|| art.name()),
+            funktionsgruppe: fugr::fund(&objekt).map(|fund| fund.gruppe),
             zeichen: teile::zeilenenden(&p.source).chars().count(),
             freigegeben,
             angelegt: geschrieben.angelegt,
@@ -1648,6 +1691,56 @@ impl AbapServer {
     /// Gelesen wird ohne Sitzung, damit ein Lesefehler das Löschen nicht
     /// nachträglich stört.
     async fn tadir_weg(&self, system: &System, name: &str) -> Result<bool, McpError> {
+        let abfrage = self.tadir_abfrage(system, name).await?;
+        let Ok(spalte) = abfrage
+            .spalten
+            .iter()
+            .position(|spalte| spalte.eq_ignore_ascii_case("DELFLAG"))
+            .ok_or(())
+        else {
+            // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
+            return Ok(abfrage.zeilen.is_empty());
+        };
+        Ok(abfrage.zeilen.iter().all(|zeile| {
+            zeile
+                .get(spalte)
+                .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
+                .unwrap_or(false)
+        }))
+    }
+
+    /// Eine Spalte eines TADIR-Eintrags lesen (`None` = kein Eintrag).
+    async fn tadir_wert(
+        &self,
+        system: &System,
+        name: &str,
+        spalte: &str,
+    ) -> Result<Option<String>, McpError> {
+        let abfrage = self.tadir_abfrage(system, name).await?;
+        let stelle = abfrage
+            .spalten
+            .iter()
+            .position(|gefunden| gefunden.eq_ignore_ascii_case(spalte))
+            .ok_or_else(|| {
+                McpError::internal_error(
+                    format!(
+                        "TADIR lieferte keine Spalte `{spalte}` – die Abfrage über die \
+                         Datenvorschau gibt auf diesem System nicht alle Spalten heraus. Bitte mit \
+                         abap_table auf TADIR nachsehen."
+                    ),
+                    None,
+                )
+            })?;
+        Ok(abfrage
+            .zeilen
+            .first()
+            .and_then(|zeile| zeile.get(stelle))
+            .map(|wert| wert.trim().to_string())
+            .filter(|wert| !wert.is_empty()))
+    }
+
+    /// TADIR zu einem Objektnamen lesen (`WHERE OBJ_NAME = '<n>'`).
+    async fn tadir_abfrage(&self, system: &System, name: &str) -> Result<daten::Abfrage, McpError> {
         // Der Name ist im Kundennamensraum geprüft; ein Hochkomma würde die
         // Abfrage umbauen und geht darum nicht hinaus.
         if name.contains('\'') {
@@ -1673,22 +1766,7 @@ impl AbapServer {
             )
             .await
             .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-        let abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-        let Ok(spalte) = abfrage
-            .spalten
-            .iter()
-            .position(|spalte| spalte.eq_ignore_ascii_case("DELFLAG"))
-            .ok_or(())
-        else {
-            // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
-            return Ok(abfrage.zeilen.is_empty());
-        };
-        Ok(abfrage.zeilen.iter().all(|zeile| {
-            zeile
-                .get(spalte)
-                .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
-                .unwrap_or(false)
-        }))
+        daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))
     }
 
     /// `abap_activate`: aktivieren und die Meldungen zeigen.
@@ -1725,6 +1803,10 @@ impl AbapServer {
     }
 
     /// `abap_create_object`: ein neues Objekt im Kundenpaket anlegen.
+    ///
+    /// Ein Funktionsbaustein (`FUGR/FF`) ist der einzige Fall mit einem
+    /// Behälter: er wird unter seiner Funktionsgruppe angelegt, die es dafür
+    /// schon geben muss (Vorgabe 5).
     async fn anlegen(&self, roh: Option<JsonObject>) -> Ergebnis {
         let p: AnlegenParam = argumente(roh)?;
         let system = match self.schreiben_erlaubt(p.system.as_deref()) {
@@ -1745,25 +1827,55 @@ impl AbapServer {
         if !schreiben::im_kundennamensraum(name) {
             return Err(McpError::invalid_params(format::namensraum(name), None));
         }
-        let paket = pflicht(&p.parent_name, "parentName")?;
-        if !schreiben::paket_erlaubt(paket) {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
-                     Kundenpakete (Z*, Y*, /…/)."
-                ),
-                None,
-            ));
-        }
+
+        // Ein Funktionsbaustein hängt an seiner Gruppe und liegt in deren
+        // Paket; alle anderen Arten brauchen ein Paket.
+        let funktionsgruppe = if art.braucht_gruppe {
+            let gruppe = pflicht(
+                p.function_group.as_deref().unwrap_or_default(),
+                "functionGroup",
+            )?;
+            if !schreiben::im_kundennamensraum(gruppe) {
+                return Err(McpError::invalid_params(format::namensraum(gruppe), None));
+            }
+            self.gruppe_pruefen(&system, gruppe).await?;
+            Some(gruppe.to_uppercase())
+        } else {
+            None
+        };
+        let paket = if art.braucht_gruppe {
+            // Nur zur Anzeige: der Baustein nimmt das Paket der Gruppe.
+            p.parent_name.as_deref().map(str::trim).unwrap_or_default()
+        } else {
+            let paket = pflicht(p.parent_name.as_deref().unwrap_or_default(), "parentName")?;
+            if !schreiben::paket_erlaubt(paket) {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "Das Paket „{paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                         Kundenpakete (Z*, Y*, /…/)."
+                    ),
+                    None,
+                ));
+            }
+            paket
+        };
         let beschreibung = pflicht(&p.description, "description")?;
         let sprache = sprache(p.language.as_deref())?;
 
-        let rumpf =
-            schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer);
+        let rumpf = match &funktionsgruppe {
+            Some(gruppe) => schreiben::funktionsbaustein_rumpf(name, beschreibung, gruppe),
+            None => {
+                schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer)
+            }
+        };
         let anfrage = mit_transport(
-            Anfrage::senden(Methode::Post, schreiben::anlege_pfad(art), rumpf)
-                .mit_annahme("application/*")
-                .mit_kopf("Content-Type", "application/*"),
+            Anfrage::senden(
+                Methode::Post,
+                schreiben::anlege_pfad(art, funktionsgruppe.as_deref()),
+                rumpf,
+            )
+            .mit_annahme("application/*")
+            .mit_kopf("Content-Type", "application/*"),
             p.transport.as_deref(),
         );
 
@@ -1775,8 +1887,36 @@ impl AbapServer {
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
-            .unwrap_or_else(|| schreiben::neue_objekt_url(art, name));
-        Ok(antwort(format::neues_objekt(art.typ, name, paket, &url)))
+            .unwrap_or_else(|| schreiben::neue_objekt_url(art, name, funktionsgruppe.as_deref()));
+        match &funktionsgruppe {
+            Some(gruppe) => Ok(antwort(format::neuer_funktionsbaustein(name, gruppe, &url))),
+            None => Ok(antwort(format::neues_objekt(art.typ, name, paket, &url))),
+        }
+    }
+
+    /// Gibt es diese Funktionsgruppe? Ein Baustein lässt sich nur in einer
+    /// vorhandenen Gruppe anlegen – ohne diese Prüfung antwortet SAP mit einer
+    /// Meldung, die den Grund nicht nennt.
+    async fn gruppe_pruefen(&self, system: &System, gruppe: &str) -> Result<(), McpError> {
+        let client = Self::client(system)?;
+        let url = schreiben::gruppe_url(gruppe);
+        match client
+            .anfrage(&Anfrage::holen(&url).mit_annahme("application/*"))
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(fehler) if fehlt_das_ziel(&fehler) => Err(McpError::invalid_params(
+                format!(
+                    "Die Funktionsgruppe „{gruppe}“ gibt es in {} nicht (ADT meldet „nicht \
+                     gefunden“). Ein Funktionsbaustein entsteht nur in einer vorhandenen Gruppe – \
+                     erst die Gruppe anlegen (`FUGR/F`), dann den Baustein. Es wurde nichts \
+                     angelegt.",
+                    system.name
+                ),
+                None,
+            )),
+            Err(fehler) => Err(fehler_zu_mcp(system, fehler)),
+        }
     }
 
     /// `abap_set_text_elements`: Textelemente schreiben.
@@ -2153,6 +2293,293 @@ impl AbapServer {
         )))
     }
 
+    /// `abap_package_create`: ein Paket anlegen (Vorgabe 10).
+    ///
+    /// Drei Fälle unterscheidet die Vorgabe:
+    ///
+    /// - **lokal** (`$…`, und alles unter einem lokalen Paket): Komponente
+    ///   `LOCAL`, keine Transportschicht, `recordChanges="false"`, kein Auftrag.
+    /// - **transportierbar**: `recordChanges="true"` – ohne das antwortet SAP
+    ///   „Change recording must be activated“; Komponente und Schicht kommen aus
+    ///   dem Oberpaket, wenn sie nicht übergeben werden.
+    /// - **Hauptpaket** (`main`): nimmt nur Unterpakete auf; die Aufzeichnung
+    ///   steht trotzdem auf `true`, weil es dieselbe Transportregel trifft.
+    async fn paket_anlegen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: PaketParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        if !paket::name_erlaubt(&name) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Paket „{name}“ legt dieses Werkzeug nicht an – erlaubt sind lokale Pakete \
+                     ($…) und Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+        let oberpaket = pflicht(&p.super_package, "superPackage")?.to_uppercase();
+        // Ein Hochkomma würde die TDEVC-Abfrage umbauen; in einem Paketnamen hat
+        // es ohnehin nichts verloren.
+        if oberpaket.contains('\'') {
+            return Err(McpError::invalid_params(
+                format!("Der Paketname „{oberpaket}“ ist kein gültiger Paketname."),
+                None,
+            ));
+        }
+        if !schreiben::paket_erlaubt(&oberpaket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Oberpaket „{oberpaket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                     Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+        let art = paket::Art::aus_text(p.package_type.as_deref())
+            .map_err(|text| McpError::invalid_params(text, None))?;
+        let beschreibung = pflicht(&p.description, "description")?;
+        let sprache = sprache(p.language.as_deref())?;
+
+        // Ein Paket unter `$…` ist selbst lokal: SAP nimmt dort keinen Transport.
+        let lokal = paket::ist_lokal(&name) || paket::ist_lokal(&oberpaket);
+        let (komponente, schicht) = if lokal {
+            (paket::LOKAL.to_string(), String::new())
+        } else {
+            let mut komponente = wert_oder_leer(p.software_component.as_deref());
+            let mut schicht = wert_oder_leer(p.transport_layer.as_deref());
+            if komponente.is_empty() || schicht.is_empty() {
+                // Standardwerte des Oberpakets (Vorgabe 10).
+                let (aus_tdevc_komponente, aus_tdevc_schicht) =
+                    self.tdevc_werte(&system, &oberpaket).await;
+                if komponente.is_empty() {
+                    komponente = aus_tdevc_komponente;
+                }
+                if schicht.is_empty() {
+                    schicht = aus_tdevc_schicht;
+                }
+            }
+            if komponente.is_empty() {
+                return Err(McpError::invalid_params(
+                    format!(
+                        "Die Softwarekomponente fehlt: `TDEVC` führt für das Oberpaket \
+                         „{oberpaket}“ keine `DLVUNIT`. Bitte `softwareComponent` übergeben \
+                         (z. B. `HOME`). Es wurde nichts angelegt."
+                    ),
+                    None,
+                ));
+            }
+            (komponente, schicht)
+        };
+        // `recordChanges="true"` gilt für jedes transportierbare Paket – ohne
+        // das antwortet SAP „Change recording must be activated“ (Vorgabe 10).
+        let aufzeichnen = !lokal;
+
+        let rumpf = paket::rumpf(&paket::Angaben {
+            name: &name,
+            beschreibung,
+            oberpaket: &oberpaket,
+            art,
+            komponente: &komponente,
+            schicht: &schicht,
+            sprache: &sprache,
+            verantwortlich: &system.benutzer,
+            aenderungen_aufzeichnen: aufzeichnen,
+        });
+        let anfrage = Anfrage::senden(Methode::Post, paket::PFAD, rumpf)
+            .mit_annahme(paket::MEDIENTYP)
+            .mit_kopf("Content-Type", paket::MEDIENTYP);
+        // Ein lokales Paket wird nicht transportiert, also gibt es auch keinen
+        // Auftrag (`corrNr`).
+        let anfrage = if lokal {
+            anfrage
+        } else {
+            mit_transport(anfrage, p.transport.as_deref())
+        };
+
+        let sitzung = self.sitzung(&system)?;
+        let geantwortet = sitzung
+            .anfrage(&anfrage)
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let url = geantwortet
+            .ort
+            .filter(|ort| !ort.trim().is_empty())
+            .unwrap_or_else(|| paket::url(&name));
+        Ok(antwort(format::paket_angelegt(&format::PaketAngelegt {
+            name: &name,
+            oberpaket: &oberpaket,
+            art: art.name(),
+            komponente: &komponente,
+            schicht: &schicht,
+            lokal,
+            aufzeichnen,
+            url: &url,
+            // Ein lokales Paket wird nicht transportiert – der Auftrag wäre
+            // eine falsche Auskunft.
+            auftrag: if lokal { None } else { p.transport.as_deref() },
+        })))
+    }
+
+    /// `abap_change_package`: ein Objekt in ein anderes Paket verschieben
+    /// (Vorgabe 11).
+    ///
+    /// Drei `POST` auf `/sap/bc/adt/refactorings` in **einer** stateful
+    /// Sitzung: `evaluate` → Entwurf umschreiben → `preview` → `execute`.
+    /// Danach entscheidet TADIR (`DEVCLASS`), ob das Objekt wirklich umgehängt
+    /// ist – ein `200` allein beweist es nicht.
+    async fn paket_wechseln(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: PaketwechselParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let objekt_param = p.objekt_param();
+        self.namensraum_pruefen(&objekt_param)?;
+        let neues_paket = pflicht(&p.new_package, "newPackage")?.to_uppercase();
+        if !schreiben::paket_erlaubt(&neues_paket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Zielpaket „{neues_paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                     Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+
+        let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
+        // Nicht jedes Objekt lässt sich per Refactoring verschieben.
+        if !refactoring::umhaengbar(&objekt.typ) {
+            return Err(McpError::invalid_params(
+                refactoring::nicht_umhaengbar(&objekt.typ),
+                None,
+            ));
+        }
+        // Das Quellpaket muss ebenfalls im Kundennamensraum liegen.
+        if !schreiben::paket_erlaubt(&objekt.paket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Objekt liegt im Paket „{}“ – das ist kein Kundenpaket. Ein Objekt im \
+                     SAP-Standard verschiebt dieses Werkzeug nicht.",
+                    objekt.paket
+                ),
+                None,
+            ));
+        }
+        if objekt.paket.eq_ignore_ascii_case(&neues_paket) {
+            return Err(McpError::invalid_params(
+                format!("{} liegt schon im Paket {neues_paket}.", objekt.name),
+                None,
+            ));
+        }
+
+        let sitzung = self.sitzung(&system)?;
+        let auftrag = p
+            .transport
+            .as_deref()
+            .map(str::trim)
+            .filter(|auftrag| !auftrag.is_empty())
+            .map(str::to_uppercase);
+        // 1. evaluate: SAP baut den Entwurf für das Verschieben.
+        let rumpf =
+            refactoring::rumpf(&objekt.name, &objekt.typ, &objekt.objekt_url, &objekt.paket);
+        let entwurf = sitzung
+            .anfrage(&refactoring_anfrage(
+                "evaluate",
+                Some((refactoring::RELATION, &objekt.objekt_url)),
+                rumpf,
+            ))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // 2. Ziel und Auftrag in den Entwurf setzen.
+        let umgebaut = refactoring::umhaengen(&entwurf.text, &neues_paket, auftrag.as_deref())
+            .map_err(|text| McpError::internal_error(format!("{}: {text}", system.name), None))?;
+        // 3. preview mit dem umgebauten Entwurf.
+        let vorschau = sitzung
+            .anfrage(&refactoring_anfrage("preview", None, umgebaut.xml.clone()))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // 4. execute mit der Antwort der Vorschau – so, wie SAP sie gibt.
+        sitzung
+            .anfrage(&refactoring_anfrage("execute", None, vorschau.text.clone()))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+
+        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist.
+        let stand = self.tadir_wert(&system, &objekt.name, "DEVCLASS").await?;
+        let nachher = match stand {
+            Some(paket) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
+            Some(paket) => {
+                return Err(McpError::internal_error(
+                    format!(
+                        "{} hat den Wechsel mit `execute` beantwortet, aber TADIR führt „{}“ \
+                         weiter im Paket {paket} statt in {neues_paket}. Bitte mit abap_table auf \
+                         TADIR nachsehen (Grund oft: das Objekt steckt noch in einem offenen \
+                         Auftrag).",
+                        system.name, objekt.name
+                    ),
+                    None,
+                ))
+            }
+            None => {
+                return Err(McpError::internal_error(
+                    format!(
+                        "Für „{}“ hat TADIR keinen Eintrag geliefert – ob das Objekt im Paket \
+                         {neues_paket} liegt, ist damit nicht belegt. Bitte mit abap_table auf \
+                         TADIR nachsehen.",
+                        objekt.name
+                    ),
+                    None,
+                ))
+            }
+        };
+
+        Ok(antwort(format::paket_gewechselt(
+            &format::PaketGewechselt {
+                name: &objekt.name,
+                altes_paket: &objekt.paket,
+                neues_paket: &nachher,
+                url: &objekt.objekt_url,
+                auftrag: auftrag.as_deref(),
+                pakete: umgebaut.pakete,
+                transport_gesetzt: umgebaut.transport_gesetzt,
+            },
+        )))
+    }
+
+    /// Softwarekomponente und Transportschicht des Oberpakets (`TDEVC`).
+    ///
+    /// Kein Fehler, wenn die Abfrage nicht geht: dann bleibt es leer und der
+    /// Agent muss die Werte übergeben. Gelesen wird ohne Sitzung, damit ein
+    /// Lesefehler den Anlegevorgang nicht stört.
+    async fn tdevc_werte(&self, system: &System, oberpaket: &str) -> (String, String) {
+        let Ok(client) = Self::client(system) else {
+            return (String::new(), String::new());
+        };
+        let anfrage = Anfrage::senden(
+            Methode::Post,
+            DATENVORSCHAU_DDIC,
+            format!("WHERE DEVCLASS = '{oberpaket}'"),
+        )
+        .mit_annahme("application/*")
+        .mit_kopf("Content-Type", "text/plain")
+        .mit_abfrage("rowNumber", "1")
+        .mit_abfrage("ddicEntityName", "TDEVC");
+        match client.holen(&anfrage).await {
+            Ok(xml) => paket::aus_tdevc(&xml).unwrap_or_default(),
+            Err(fehler) => {
+                tracing::debug!(
+                    system = %system.name,
+                    paket = %oberpaket,
+                    "TDEVC nicht gelesen: {fehler}"
+                );
+                (String::new(), String::new())
+            }
+        }
+    }
+
     /// Eine **frische** Sitzung für die Nachrichtenklasse (Vorgabe 9).
     ///
     /// In derselben Sitzung, in der die Klasse angelegt wurde, antwortet SAP
@@ -2314,7 +2741,7 @@ impl AbapServer {
             schreiben::name_aus_url(&objekt.objekt_url),
         ];
         for name in gemeldet.into_iter().flatten() {
-            if !schreiben::im_kundennamensraum(&name) {
+            if !schreiben::im_kundennamensraum(fugr::namensraum_name(&name)) {
                 return Err(McpError::invalid_params(format::namensraum(&name), None));
             }
         }
@@ -2349,23 +2776,19 @@ impl AbapServer {
         objekt: &Objekt,
         uebergeben: Option<String>,
     ) -> Result<Sperrung, McpError> {
+        let adresse = sperr_adresse(objekt);
         match uebergeben {
             Some(handle) => Ok(Sperrung {
-                auftrag: sitzung.auftrag_fuer(&objekt.objekt_url),
+                auftrag: sitzung.auftrag_fuer(&adresse),
                 handle,
                 selbst_gesperrt: false,
             }),
             None => {
                 let sperre = sitzung
-                    .sperren(&objekt.objekt_url, "MODIFY")
+                    .sperren(&adresse, "MODIFY")
                     .await
                     .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-                sitzung.merken_mit_auftrag(
-                    &objekt.objekt_url,
-                    &objekt.name,
-                    &sperre.handle,
-                    &sperre.auftrag,
-                );
+                sitzung.merken_mit_auftrag(&adresse, &objekt.name, &sperre.handle, &sperre.auftrag);
                 Ok(Sperrung {
                     auftrag: Some(sperre.auftrag.clone())
                         .filter(|auftrag| !auftrag.trim().is_empty()),
@@ -2393,7 +2816,7 @@ impl AbapServer {
     /// Eine selbst geholte Sperre freigeben. Fehler nur ins Log – der
     /// Schreibvorgang ist wichtiger als das Aufräumen.
     async fn freigeben(&self, sitzung: &Sitzung, objekt: &Objekt, handle: &str) -> bool {
-        match sitzung.entsperren(&objekt.objekt_url, handle).await {
+        match sitzung.entsperren(&sperr_adresse(objekt), handle).await {
             Ok(()) => true,
             Err(fehler) => {
                 tracing::warn!(
@@ -2445,12 +2868,12 @@ impl AbapServer {
         let Teil {
             objekt,
             art,
+            ziel,
             quelle,
         } = *teil;
         let auftrag = self
             .auftrag(system, transport, sperrung.auftrag.as_deref())
             .await;
-        let ziel = art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url);
         let mut angelegt = false;
 
         // Das Test-Include gibt es erst, wenn es angelegt ist. Ein POST auf ein
@@ -2485,7 +2908,7 @@ impl AbapServer {
         self.put_quelle(
             sitzung,
             system,
-            &ziel,
+            ziel,
             quelle,
             auftrag.as_deref(),
             &sperrung.handle,
@@ -2654,6 +3077,27 @@ impl AbapServer {
 
 // ---------------------------------------------------------------- Helfer
 
+/// Die Adresse, unter der ein Objekt gesperrt und entsperrt wird.
+///
+/// Bei einem Include einer Funktionsgruppe ist das die Includes-Adresse der
+/// Gruppe (Vorgabe 4); alles andere wird an seiner eigenen Adresse gesperrt.
+fn sperr_adresse(objekt: &Objekt) -> String {
+    fugr::fund(objekt)
+        .map(|fund| fund.sperr_url())
+        .unwrap_or_else(|| objekt.objekt_url.clone())
+}
+
+/// Die Adresse, an die der Quelltext geht.
+///
+/// Nur bei einem FUGR-Include weicht sie ab: dort wird über die Funktionsgruppe
+/// geschrieben, gelesen wird weiter über das Programm-Include.
+fn schreibziel(objekt: &Objekt, art: teile::Art) -> String {
+    match fugr::fund(objekt) {
+        Some(fund) if art.ist_haupt() => fund.quell_url(),
+        _ => art.schreib_url(&objekt.objekt_url, &objekt.quelltext_url),
+    }
+}
+
 /// Eine Sperre, mit der in diesem Aufruf geschrieben wird.
 struct Sperrung {
     /// Der Handle, den jedes Schreiben in dieser Sitzung mitgeben muss.
@@ -2668,6 +3112,9 @@ struct Sperrung {
 struct Teil<'a> {
     objekt: &'a Objekt,
     art: teile::Art,
+    /// Die Adresse, an die der `PUT` geht (bei einem FUGR-Include die der
+    /// Funktionsgruppe, sonst das Include bzw. `/source/main` am Objekt).
+    ziel: &'a str,
     quelle: &'a str,
 }
 
@@ -2734,6 +3181,21 @@ fn enho_nicht_loeschbar() -> McpError {
     )
 }
 
+/// Ein Schritt des Paketwechsels (`POST /sap/bc/adt/refactorings`).
+///
+/// `rel` und `uri` gehören nur zum Schritt `evaluate`; die anderen Schritte
+/// bekommen den Entwurf von SAP als Rumpf.
+fn refactoring_anfrage(step: &str, bezug: Option<(&str, &str)>, rumpf: String) -> Anfrage {
+    let mut anfrage = Anfrage::senden(Methode::Post, refactoring::PFAD, rumpf)
+        .mit_annahme("application/*")
+        .mit_kopf("Content-Type", "application/*")
+        .mit_abfrage("step", step);
+    if let Some((rel, uri)) = bezug {
+        anfrage = anfrage.mit_abfrage("rel", rel).mit_abfrage("uri", uri);
+    }
+    anfrage
+}
+
 /// Ein Werkzeug, das nichts ändert (`read_only_hint`, AGENTS.md §8).
 fn lesend<P: JsonSchema + Any>(
     name: &'static str,
@@ -2794,11 +3256,13 @@ fn schreibend<P: JsonSchema + Any>(
 fn namen_ohne_anfrage(name: Option<&str>, object_url: Option<&str>) -> Vec<String> {
     let mut namen = Vec::new();
     if let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) {
-        namen.push(name.to_string());
+        // Ein Include einer Funktionsgruppe heißt `L<fugr>…`; geprüft wird die
+        // Gruppe (Vorgabe 4), sonst fiele jedes FUGR-Include durch.
+        namen.push(fugr::namensraum_name(name).to_string());
     }
     if let Some(url) = object_url.map(str::trim).filter(|url| !url.is_empty()) {
         if let Some(name) = schreiben::name_aus_url(&teile::objekt_url(url)) {
-            namen.push(name);
+            namen.push(fugr::namensraum_name(&name).to_string());
         }
     }
     namen
@@ -2835,6 +3299,11 @@ fn unbekannter_handle() -> McpError {
             .to_string(),
         None,
     )
+}
+
+/// Ein Textparameter ohne Leerraum; leer heißt „nicht übergeben“.
+fn wert_oder_leer(wert: Option<&str>) -> String {
+    wert.map(str::trim).unwrap_or_default().to_string()
 }
 
 /// Der übergebene Lock-Handle, falls einer dabei ist.
@@ -3493,19 +3962,24 @@ pub struct AnlegenParam {
     /// System; bei genau einem darf der Name fehlen.
     #[serde(default)]
     pub system: Option<String>,
-    /// Objektart: `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `TABL/DT`,
-    /// `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
+    /// Objektart: `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`,
+    /// `TABL/DT`, `TABL/DS` (Struktur), `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
     #[serde(rename = "objectType")]
     pub object_type: String,
     /// Name des neuen Objekts, z. B. `ZCL_NEU`.
     pub name: String,
-    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/).
-    #[serde(rename = "parentName")]
-    pub parent_name: String,
+    /// Paket, in das angelegt wird (`$TMP` für lokal, sonst Z*, Y*, /…/). Bei
+    /// `FUGR/FF` nicht nötig: der Baustein liegt im Paket der Funktionsgruppe.
+    #[serde(default, rename = "parentName")]
+    pub parent_name: Option<String>,
+    /// Funktionsgruppe, in der ein Funktionsbaustein entsteht (Pflicht bei
+    /// `FUGR/FF`); sie muss es schon geben.
+    #[serde(default, rename = "functionGroup")]
+    pub function_group: Option<String>,
     /// Beschreibung des Objekts.
     pub description: String,
     /// Originalsprache des Objekts als zweistelliger Schlüssel (`DE`, `EN`).
-    /// Standard `EN`.
+    /// Standard `EN`; bei `FUGR/FF` ohne Wirkung (der Rumpf trägt keine Sprache).
     #[serde(default)]
     pub language: Option<String>,
     /// Transportauftrag.
@@ -3645,6 +4119,72 @@ pub struct MeldungenSetzenParam {
     pub lock_handle: Option<String>,
 }
 
+/// Parameter von `abap_package_create`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct PaketParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name des neuen Pakets, z. B. `ZDEMO` oder `$DEMO`.
+    pub name: String,
+    /// Paket, in dem das neue liegt, z. B. `$TMP` oder `ZDEMO_OBEN`.
+    #[serde(default, rename = "superPackage")]
+    pub super_package: String,
+    /// Beschreibung des Pakets.
+    pub description: String,
+    /// `development` (Standard: Objekte erlaubt) oder `main` (nur Unterpakete).
+    #[serde(default, rename = "packageType")]
+    pub package_type: Option<String>,
+    /// Softwarekomponente, z. B. `HOME`. Ohne Angabe aus dem Oberpaket
+    /// (`TDEVC-DLVUNIT`); bei lokalen Paketen immer `LOCAL`.
+    #[serde(default, rename = "softwareComponent")]
+    pub software_component: Option<String>,
+    /// Transportschicht, z. B. `ZA4H`. Ohne Angabe aus dem Oberpaket
+    /// (`TDEVC-PDEVCLASS`); lokale Pakete haben keine.
+    #[serde(default, rename = "transportLayer")]
+    pub transport_layer: Option<String>,
+    /// Originalsprache als zweistelliger Schlüssel (`DE`, `EN`). Standard `EN`.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Transportauftrag; bei lokalen Paketen wirkungslos.
+    #[serde(default)]
+    pub transport: Option<String>,
+}
+
+/// Parameter von `abap_change_package`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct PaketwechselParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Objektname, z. B. `ZCL_DEMO`.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Objekt-URL. Geht vor `name`.
+    #[serde(default, rename = "objectUrl")]
+    pub object_url: Option<String>,
+    /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
+    #[serde(rename = "type", alias = "typ", default)]
+    pub typ: Option<String>,
+    /// Zielpaket, z. B. `ZDEMO` oder `$TMP`.
+    #[serde(default, rename = "newPackage")]
+    pub new_package: String,
+    /// Transportauftrag, in den das Objekt wandert.
+    #[serde(default)]
+    pub transport: Option<String>,
+}
+
+impl PaketwechselParam {
+    fn objekt_param(&self) -> ObjektParam {
+        ObjektParam {
+            system: self.system.clone(),
+            name: self.name.clone(),
+            object_url: self.object_url.clone(),
+            typ: self.typ.clone(),
+        }
+    }
+}
+
 // -------------------------------------------------------------- MCP-Anker
 
 impl ServerHandler for AbapServer {
@@ -3740,7 +4280,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 34, "33 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 36, "35 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -3752,6 +4292,8 @@ mod tests {
             "abap_ddic_put",
             "abap_messageclass_create",
             "abap_messages_set",
+            "abap_package_create",
+            "abap_change_package",
         ];
         let aendernd = ["abap_lock", "abap_unlock"];
 
@@ -3797,7 +4339,11 @@ mod tests {
         assert_eq!(namen[30], "abap_ddic_put");
         assert_eq!(namen[31], "abap_messageclass_create");
         assert_eq!(namen[32], "abap_messages_set");
-        assert_eq!(namen[33], "abap_profile");
+        // Die neuen Werkzeuge hängen hinten an, damit die Nummern der alten
+        // gleich bleiben.
+        assert_eq!(namen[33], "abap_package_create");
+        assert_eq!(namen[34], "abap_change_package");
+        assert_eq!(namen[35], "abap_profile");
     }
 
     #[test]

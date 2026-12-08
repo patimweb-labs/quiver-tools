@@ -137,8 +137,8 @@ impl Werkzeug for Abap {
                 standard: Some("aus"),
                 hilfe:
                     "Erlaubt abap_write, abap_activate, abap_create_object, abap_delete, \
-                        abap_set_text_elements und Locks auf diesem System. Für Produktivsysteme aus \
-                        lassen.",
+                        abap_set_text_elements, abap_package_create, abap_change_package und Locks auf \
+                        diesem System. Für Produktivsysteme aus lassen.",
                 link: None,
             },
             Feld {

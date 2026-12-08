@@ -2213,15 +2213,21 @@ async fn eine_aufgabe_wird_ueber_e070_zum_auftrag() {
     assert!(text.contains("Transport: DEVK900123"), "{text}");
 
     // Nachgeschlagen wurde in E070, und geschrieben wurde mit dem Auftrag.
+    // Nachgeschlagen wird wie bei abap_query: ein vollständiges SELECT über
+    // die freie Datenvorschau (Abnahme F4).
     let nachschlag = attrappe
         .aufzeichnung
-        .zu("datapreview/ddic")
+        .zu("datapreview/freestyle")
         .into_iter()
         .find(|aufruf| aufruf.rumpf.contains("DEVK900124"))
         .expect("E070 nicht befragt");
-    assert_eq!(nachschlag.feld("ddicEntityName"), Some("E070"));
     assert!(
-        nachschlag.rumpf.contains("TRKORR = 'DEVK900124'"),
+        nachschlag.rumpf.contains("FROM e070"),
+        "{}",
+        nachschlag.rumpf
+    );
+    assert!(
+        nachschlag.rumpf.contains("trkorr = 'DEVK900124'"),
         "{}",
         nachschlag.rumpf
     );
@@ -2586,17 +2592,38 @@ async fn loeschen_sperrt_loescht_und_prueft_tadir() {
         .expect("keine Sicherung gelesen");
     assert_eq!(quelle.annahme().as_deref(), Some("text/plain"));
 
-    // Erst TADIR macht aus dem 200 ein belegtes Löschen.
+    // Erst TADIR macht aus dem 200 ein belegtes Löschen – und zwar über die
+    // **freie** Vorschau mit einem vollständigen SELECT (Abnahme F4): die
+    // DDIC-Vorschau antwortet darauf mit „Invalid query string. Only SELECT
+    // statement is allowed.“
     let tadir = attrappe
         .aufzeichnung
-        .zu_mit("datapreview/ddic", "POST")
+        .zu_mit("datapreview/freestyle", "POST")
         .into_iter()
-        .find(|aufruf| aufruf.feld("ddicEntityName") == Some("TADIR"))
+        .find(|aufruf| aufruf.rumpf.contains("FROM tadir"))
         .expect("TADIR nicht geprüft");
     assert!(
-        tadir.rumpf.contains("OBJ_NAME = 'ZCL_DEMO'"),
+        tadir
+            .rumpf
+            .starts_with("SELECT object, obj_name, delflag FROM tadir"),
         "{}",
         tadir.rumpf
+    );
+    assert!(tadir.rumpf.contains("object = 'CLAS'"), "{}", tadir.rumpf);
+    assert!(
+        tadir.rumpf.contains("obj_name = 'ZCL_DEMO'"),
+        "{}",
+        tadir.rumpf
+    );
+    // Die Prüfabfrage ging nicht über die DDIC-Vorschau.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu_mit("datapreview/ddic", "POST")
+            .into_iter()
+            .filter(|aufruf| aufruf.feld("ddicEntityName") == Some("TADIR"))
+            .count(),
+        0
     );
 
     // SAP gibt die Sperre mit dem Löschen frei; die Attrappe auch.
@@ -2634,6 +2661,46 @@ async fn loeschen_gilt_auch_wenn_der_tadir_eintrag_ganz_weg_ist() {
     let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
     assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
     assert!(text.contains("kein Eintrag mehr"), "{text}");
+}
+
+#[tokio::test]
+async fn eine_nicht_moegliche_tadir_pruefung_ist_kein_fehler() {
+    // SAP hat das Löschen mit 2xx bestätigt. Läuft die Prüfung über TADIR
+    // danach nicht (Dienst weg, Rechte, Release), ist das Löschen trotzdem ein
+    // Erfolg – nur mit Hinweis. Ein Erfolg darf nie als Fehler zurückkommen
+    // (Abnahme F4; manche Agenten sperren den Server nach drei Fehlern).
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    attrappe.vorschau_scheitert();
+
+    let text = antwort(&server, "abap_delete", json!({ "name": "ZCL_DEMO" })).await;
+    assert!(text.contains("ZCL_DEMO (CLAS/OC) ist gelöscht"), "{text}");
+    assert!(text.contains("Prüfung über TADIR nicht möglich"), "{text}");
+    // Der Grund steht dabei, und „TADIR bestätigt“ wird nicht behauptet.
+    assert!(
+        text.contains("500") || text.contains("Datenvorschau"),
+        "{text}"
+    );
+    assert!(!text.contains("TADIR bestätigt"), "{text}");
+    assert!(attrappe.ist_geloescht("ZCL_DEMO"));
+}
+
+#[tokio::test]
+async fn ein_paketwechsel_ohne_laufende_pruefung_bleibt_ein_erfolg() {
+    // Dasselbe für den Paketwechsel: `execute` ist durch, nur die Prüfung über
+    // TADIR (`DEVCLASS`) kann nicht laufen.
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    attrappe.vorschau_scheitert();
+
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "ZDEMO" }),
+    )
+    .await;
+    assert!(text.contains("von $TMP nach ZDEMO gewechselt"), "{text}");
+    assert!(text.contains("Prüfung über TADIR nicht möglich"), "{text}");
 }
 
 #[tokio::test]
@@ -4082,13 +4149,12 @@ async fn ein_paket_erbt_komponente_und_schicht_vom_oberpaket() {
     // Erst TDEVC zum Oberpaket lesen …
     let tdevc = attrappe
         .aufzeichnung
-        .zu_mit("/sap/bc/adt/datapreview/ddic", "POST")
+        .zu_mit("/sap/bc/adt/datapreview/freestyle", "POST")
         .into_iter()
-        .next()
+        .find(|aufruf| aufruf.rumpf.contains("FROM tdevc"))
         .expect("keine TDEVC-Abfrage");
-    assert_eq!(tdevc.feld("ddicEntityName"), Some("TDEVC"));
     assert!(
-        tdevc.rumpf.contains("DEVCLASS = 'ZDEMO_OBEN'"),
+        tdevc.rumpf.contains("devclass = 'ZDEMO_OBEN'"),
         "{}",
         tdevc.rumpf
     );

@@ -211,6 +211,9 @@ struct Zustand {
     tadir_bleibt: AtomicBool,
     /// TADIR streicht den Eintrag ganz (so verschwinden `$TMP`-Objekte).
     tadir_weg: AtomicBool,
+    /// Die nächste freie Abfrage scheitert mit `500` – so sieht eine Prüfung
+    /// aus, die nach einem bestätigten Löschen nicht mehr laufen kann.
+    vorschau_scheitert: AtomicBool,
 }
 
 /// Eine laufende Attrappe.
@@ -243,6 +246,7 @@ impl Attrappe {
             delete_scheitert: AtomicBool::new(false),
             tadir_bleibt: AtomicBool::new(false),
             tadir_weg: AtomicBool::new(false),
+            vorschau_scheitert: AtomicBool::new(false),
         });
 
         let app = Router::new().fallback(adt).with_state(zustand.clone());
@@ -314,6 +318,15 @@ impl Attrappe {
     /// lokalen Objekten).
     pub fn tadir_weg(&self) {
         self.zustand.tadir_weg.store(true, Ordering::SeqCst);
+    }
+
+    /// Die nächste freie Abfrage scheitert mit `500` (Datenvorschau nicht
+    /// erreichbar) – die Prüfung nach einem bestätigten Löschen kann dann nicht
+    /// laufen.
+    pub fn vorschau_scheitert(&self) {
+        self.zustand
+            .vorschau_scheitert
+            .store(true, Ordering::SeqCst);
     }
 
     /// Hat die Attrappe dieses Objekt gelöscht?
@@ -926,16 +939,74 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "application/xml".to_string())],
             KNOTEN,
         ),
-        "/sap/bc/adt/datapreview/ddic" | "/sap/bc/adt/datapreview/freestyle" => {
+        // Die DDIC-Vorschau nimmt einen `WHERE`-Zusatz zu einer Tabelle an –
+        // das ist der Weg von `abap_table`. `TADIR` gibt es dort **nicht**: so
+        // hat das echte System auf die Prüfabfrage nach dem Löschen geantwortet
+        // (Abnahme F4). Interne Prüfungen gehen darum wie `abap_query` über die
+        // freie Vorschau mit einem vollständigen `SELECT`.
+        "/sap/bc/adt/datapreview/ddic" => {
+            let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
+            if tabelle == Some("TADIR") {
+                return mit_kopfzeilen(
+                    StatusCode::BAD_REQUEST,
+                    vec![("content-type", "application/xml".to_string())],
+                    DATENVORSCHAU_NUR_SELECT,
+                );
+            }
             // `E070` ist die Attrappe-Antwort mit einer Zeile mehr, als `rowNumber`
             // verlangt – so antworten echte Systeme manchmal. Fragt jemand nach
             // der Aufgabe DEVK900124, steht dort ihr Auftrag (STRKORR).
-            let tabelle = abfrage.get("ddicEntityName").map(String::as_str);
-            if tabelle == Some("TADIR") {
+            if tabelle == Some("TDEVC") {
+                let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
+                let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
+                    TDEVC
+                } else {
+                    TDEVC_OHNE_VORGABE
+                };
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    inhalt,
+                );
+            }
+            let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
+                E070_AUFGABE
+            } else if tabelle == Some("E070") {
+                TABELLE_EINE_MEHR
+            } else {
+                TABELLE
+            };
+            mit_kopfzeilen(
+                StatusCode::OK,
+                vec![("content-type", "application/xml".to_string())],
+                inhalt,
+            )
+        }
+        // Die freie Vorschau führt nur ein `SELECT` aus. Alles andere quittiert
+        // SAP mit derselben Ausnahme wie oben.
+        "/sap/bc/adt/datapreview/freestyle" => {
+            if zustand.vorschau_scheitert.swap(false, Ordering::SeqCst) {
+                return antwort(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Die Datenvorschau ist nicht erreichbar.",
+                );
+            }
+            if !ist_select(&rumpf) {
+                return mit_kopfzeilen(
+                    StatusCode::BAD_REQUEST,
+                    vec![("content-type", "application/xml".to_string())],
+                    DATENVORSCHAU_NUR_SELECT,
+                );
+            }
+            let tabelle = from_tabelle(&rumpf);
+            if tabelle.eq_ignore_ascii_case("tadir") {
                 // Gelöscht: `DELFLAG = 'X'` (oder der Eintrag ist ganz weg, wie
                 // bei lokalen Objekten). Ein Objekt, an dem nichts geschah,
                 // steht ohne Flag da.
-                let name = where_wert(&rumpf).unwrap_or_default().to_ascii_uppercase();
+                let name = where_wert(&rumpf)
+                    .unwrap_or_default()
+                    .trim_matches('\'')
+                    .to_ascii_uppercase();
                 let zustand_tadir = griff(&zustand.lage)
                     .geloescht
                     .get(&name)
@@ -957,8 +1028,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     &inhalt,
                 );
             }
-            if tabelle == Some("TDEVC") {
-                // Vorgaben des Oberpakets: Komponente und Transportschicht.
+            if tabelle.eq_ignore_ascii_case("tdevc") {
                 let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
                 let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
                     TDEVC
@@ -971,9 +1041,9 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     inhalt,
                 );
             }
-            let inhalt = if tabelle == Some("E070") && rumpf.contains("DEVK900124") {
+            let inhalt = if tabelle.eq_ignore_ascii_case("e070") && rumpf.contains("DEVK900124") {
                 E070_AUFGABE
-            } else if tabelle == Some("E070") {
+            } else if tabelle.eq_ignore_ascii_case("e070") {
                 TABELLE_EINE_MEHR
             } else {
                 TABELLE
@@ -1494,13 +1564,33 @@ fn where_wert(rumpf: &str) -> Option<String> {
 }
 
 /// Der Wert hinter `<feld> = '` aus einem `WHERE` der Datenvorschau.
+///
+/// Feldnamen sind ohne Rücksicht auf Groß-/Kleinschreibung gesucht – ABAP SQL
+/// kennt keinen Unterschied, und ein `SELECT` schreibt sie klein.
 fn where_feld(rumpf: &str, feld: &str) -> Option<String> {
+    let gross = rumpf.to_ascii_uppercase();
+    let suche = format!("{} = '", feld.to_ascii_uppercase());
+    let anfang = gross.find(&suche)? + suche.len();
+    rumpf[anfang..].split('\'').next().map(str::to_string)
+}
+
+/// Beginnt der Rumpf (nach Leerraum und Kommentaren) mit `SELECT`?
+fn ist_select(rumpf: &str) -> bool {
     rumpf
-        .split(&format!("{feld} = '"))
-        .nth(1)?
-        .split('\'')
-        .next()
-        .map(str::to_string)
+        .trim_start()
+        .get(..6)
+        .is_some_and(|anfang| anfang.eq_ignore_ascii_case("select"))
+}
+
+/// Die Tabelle hinter `FROM` einer freien Abfrage.
+fn from_tabelle(rumpf: &str) -> String {
+    rumpf
+        .split_ascii_whitespace()
+        .skip_while(|wort| !wort.eq_ignore_ascii_case("from"))
+        .nth(1)
+        .unwrap_or_default()
+        .trim_matches(|zeichen: char| zeichen == '\'' || zeichen == '"')
+        .to_string()
 }
 
 /// Ein Klassen-Include lesen: nur als Klartext, und nur wenn es da ist.
@@ -2175,6 +2265,14 @@ const MELDUNGSKLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <mc:messages mc:msgno="001" mc:msgtext="Erster Text" mc:selfexplainatory="true" mc:documented="false" adtcore:name=""/>
   <mc:messages mc:msgno="002" mc:msgtext="Text mit &amp;1" mc:selfexplainatory="false" mc:documented="false" adtcore:name=""/>
 </mc:messageClass>"#;
+
+/// So antwortet die Datenvorschau auf einen Text, der kein `SELECT` ist – Wort
+/// für Wort die Meldung aus der Abnahme (F4).
+const DATENVORSCHAU_NUR_SELECT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<exc:exception xmlns:exc="http://www.sap.com/abapxml/types/communicationframework">
+  <exc:type id="ExceptionDataPreviewGeneral"/>
+  <exc:message lang="EN">Invalid query string. Only SELECT statement is allowed.</exc:message>
+</exc:exception>"#;
 
 /// So antwortet ADT, wenn es die Nachrichtenklasse nicht gibt.
 const MELDUNGSKLASSE_FEHLT: &str = r#"<?xml version="1.0" encoding="utf-8"?>

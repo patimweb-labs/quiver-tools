@@ -848,6 +848,9 @@ pub struct Geloescht<'a> {
     pub quelle: Option<&'a str>,
     /// Wurde ein Backup verlangt? Trennt „nicht verlangt“ von „nicht möglich“.
     pub backup: bool,
+    /// Konnte TADIR nicht geprüft werden, obwohl SAP das Löschen bestätigt hat?
+    /// Dann ist das Löschen trotzdem ein Erfolg – mit diesem Hinweis.
+    pub pruefung: Option<&'a str>,
 }
 
 /// `abap_delete`: was weg ist, womit es belegt ist und die gesicherte Quelle.
@@ -860,10 +863,13 @@ pub fn geloescht(was: &Geloescht<'_>) -> String {
     } else {
         format!(" ({})", was.typ)
     };
-    let mut text = format!(
-        "{}{typ} ist gelöscht ({}). TADIR bestätigt: DELFLAG = 'X' oder kein Eintrag mehr.",
-        was.name, was.url
-    );
+    let mut text = format!("{}{typ} ist gelöscht ({}).", was.name, was.url);
+    match was.pruefung {
+        None => text.push_str(" TADIR bestätigt: DELFLAG = 'X' oder kein Eintrag mehr."),
+        // Die Prüfung ließ sich nicht ausführen; das Löschen selbst hat SAP
+        // mit 2xx bestätigt. Ein Erfolg darf nie als Fehler zurückkommen.
+        Some(grund) => text.push_str(&format!("\nPrüfung über TADIR nicht möglich: {grund}")),
+    }
     if let Some(auftrag) = was.auftrag {
         text.push_str(&format!("\nTransport: {auftrag}."));
     }
@@ -1032,14 +1038,21 @@ pub struct PaketGewechselt<'a> {
     pub pakete: usize,
     /// Gab es im Entwurf einen Platz für den Auftrag?
     pub transport_gesetzt: bool,
+    /// Konnte TADIR nicht geprüft werden? Dann bleibt der Wechsel ein Erfolg,
+    /// die Antwort sagt aber, dass er nicht belegt ist.
+    pub pruefung: Option<&'a str>,
 }
 
 /// `abap_change_package`: das Objekt ist umgehängt, belegt durch TADIR.
 pub fn paket_gewechselt(was: &PaketGewechselt<'_>) -> String {
     let mut text = format!(
-        "{} ist von {} nach {} gewechselt ({}) – TADIR bestätigt das.",
+        "{} ist von {} nach {} gewechselt ({})",
         was.name, was.altes_paket, was.neues_paket, was.url
     );
+    match was.pruefung {
+        None => text.push_str(" – TADIR bestätigt das."),
+        Some(grund) => text.push_str(&format!("\nPrüfung über TADIR nicht möglich: {grund}")),
+    }
     match was.auftrag {
         Some(auftrag) if was.transport_gesetzt => {
             text.push_str(&format!("\nTransport: {auftrag}."));

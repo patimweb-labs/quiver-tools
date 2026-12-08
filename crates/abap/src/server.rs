@@ -934,17 +934,12 @@ impl AbapServer {
             .map_err(|fehler| McpError::invalid_params(fehler.to_string(), None))?;
         let zeilen = zeilen(&p.max_zeilen);
 
-        let client = Self::client(&system)?;
-        let xml = client
-            .holen(
-                &Anfrage::senden(Methode::Post, DATENVORSCHAU_SQL, sql)
-                    .mit_annahme("application/*")
-                    .mit_kopf("Content-Type", "text/plain")
-                    .mit_abfrage("rowNumber", zeilen.to_string()),
-            )
+        // Derselbe Weg wie alle internen Prüfabfragen (`freie_abfrage`): ein
+        // vollständiges SELECT an die freie Datenvorschau.
+        let mut abfrage = self
+            .freie_abfrage(&system, sql, zeilen)
             .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
-        let mut abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+            .map_err(|text| McpError::internal_error(text, None))?;
         daten::kappen(&mut abfrage, zeilen as usize);
         Ok(antwort(format::abfrage(&abfrage)))
     }
@@ -1668,19 +1663,27 @@ impl AbapServer {
         // damit beim Beenden keine Freigabe für ein gelöschtes Objekt läuft.
         sitzung.vergessen(&objekt.objekt_url);
 
-        // Erst TADIR entscheidet, ob das Löschen wirklich passiert ist.
-        if !self.tadir_weg(&system, &objekt.name).await? {
-            return Err(McpError::internal_error(
-                format!(
-                    "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
-                     weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
-                     abap_object_structure und abap_table auf TADIR prüfen (Grund oft: falscher \
-                     Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
-                    system.name, objekt.name
-                ),
-                None,
-            ));
-        }
+        // Erst TADIR entscheidet, ob das Löschen wirklich passiert ist. Kann die
+        // Prüfung selbst nicht laufen, bleibt das Löschen ein Erfolg – SAP hat
+        // es mit 2xx bestätigt (Abnahme F4): ein Erfolg darf nie als Fehler
+        // zurückkommen.
+        let pruefung = match self.tadir_stand(&system, &objekt).await {
+            TadirStand::Weg => None,
+            TadirStand::Steht => {
+                return Err(McpError::internal_error(
+                    format!(
+                        "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
+                         weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
+                         abap_object_structure und abap_query (`SELECT object, obj_name, delflag \
+                         FROM tadir WHERE obj_name = '{}'`) prüfen (Grund oft: falscher \
+                         Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
+                        system.name, objekt.name, objekt.name
+                    ),
+                    None,
+                ))
+            }
+            TadirStand::Unbekannt(grund) => Some(grund),
+        };
         Ok(antwort(format::geloescht(&format::Geloescht {
             name: &objekt.name,
             typ: &objekt.typ,
@@ -1688,16 +1691,21 @@ impl AbapServer {
             auftrag: auftrag.as_deref(),
             quelle: quelle.as_deref(),
             backup,
+            pruefung: pruefung.as_deref(),
         })))
     }
 
-    /// Führt TADIR das Objekt nach dem Löschen noch? `true` heißt: gelöscht
-    /// (`DELFLAG = 'X'` oder gar kein Eintrag mehr).
+    /// Führt TADIR das Objekt nach dem Löschen noch?
     ///
     /// Gelesen wird ohne Sitzung, damit ein Lesefehler das Löschen nicht
-    /// nachträglich stört.
-    async fn tadir_weg(&self, system: &System, name: &str) -> Result<bool, McpError> {
-        let abfrage = self.tadir_abfrage(system, name).await?;
+    /// nachträglich stört. Kann die Prüfung selbst nicht laufen, ist das
+    /// **kein** Fehler: SAP hat das Löschen schon mit 2xx bestätigt
+    /// ([`TadirStand::Unbekannt`], Abnahme F4).
+    async fn tadir_stand(&self, system: &System, objekt: &Objekt) -> TadirStand {
+        let abfrage = match self.tadir_abfrage(system, &objekt.typ, &objekt.name).await {
+            Ok(abfrage) => abfrage,
+            Err(grund) => return TadirStand::Unbekannt(grund),
+        };
         let Ok(spalte) = abfrage
             .spalten
             .iter()
@@ -1705,36 +1713,47 @@ impl AbapServer {
             .ok_or(())
         else {
             // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
-            return Ok(abfrage.zeilen.is_empty());
+            return if abfrage.zeilen.is_empty() {
+                TadirStand::Weg
+            } else {
+                TadirStand::Steht
+            };
         };
-        Ok(abfrage.zeilen.iter().all(|zeile| {
+        if abfrage.zeilen.iter().all(|zeile| {
             zeile
                 .get(spalte)
                 .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
                 .unwrap_or(false)
-        }))
+        }) {
+            TadirStand::Weg
+        } else {
+            TadirStand::Steht
+        }
     }
 
-    /// Eine Spalte eines TADIR-Eintrags lesen (`None` = kein Eintrag).
+    /// Eine Spalte eines TADIR-Eintrags lesen (`Ok(None)` = kein Eintrag).
+    ///
+    /// `Err` heißt: die Abfrage ließ sich nicht ausführen (Text = Grund). Das
+    /// ist etwas anderes als „kein Eintrag“ und darf nach einem bestätigten
+    /// Schreibvorgang nicht als Fehler gelten (Abnahme F4).
     async fn tadir_wert(
         &self,
         system: &System,
-        name: &str,
+        objekt: &Objekt,
         spalte: &str,
-    ) -> Result<Option<String>, McpError> {
-        let abfrage = self.tadir_abfrage(system, name).await?;
+    ) -> Result<Option<String>, String> {
+        let abfrage = self
+            .tadir_abfrage(system, &objekt.typ, &objekt.name)
+            .await?;
         let stelle = abfrage
             .spalten
             .iter()
             .position(|gefunden| gefunden.eq_ignore_ascii_case(spalte))
             .ok_or_else(|| {
-                McpError::internal_error(
-                    format!(
-                        "TADIR lieferte keine Spalte `{spalte}` – die Abfrage über die \
-                         Datenvorschau gibt auf diesem System nicht alle Spalten heraus. Bitte mit \
-                         abap_table auf TADIR nachsehen."
-                    ),
-                    None,
+                format!(
+                    "TADIR lieferte keine Spalte `{spalte}` – die Datenvorschau gibt auf diesem \
+                     System nicht alle Spalten heraus. Bitte mit abap_query ein SELECT auf tadir \
+                     schicken."
                 )
             })?;
         Ok(abfrage
@@ -1745,34 +1764,55 @@ impl AbapServer {
             .filter(|wert| !wert.is_empty()))
     }
 
-    /// TADIR zu einem Objektnamen lesen (`WHERE OBJ_NAME = '<n>'`).
-    async fn tadir_abfrage(&self, system: &System, name: &str) -> Result<daten::Abfrage, McpError> {
+    /// TADIR zu einem Objekt lesen – `SELECT … FROM tadir` wie bei `abap_query`.
+    ///
+    /// Der Weg ist derselbe wie beim freien `abap_query` (vollständiges
+    /// `SELECT` über die freie Datenvorschau): die DDIC-Vorschau antwortet auf
+    /// ein `WHERE` mit „Invalid query string. Only SELECT statement is
+    /// allowed.“, und ein gelungenes Löschen kam dadurch als Fehler zurück
+    /// (Abnahme F4).
+    async fn tadir_abfrage(
+        &self,
+        system: &System,
+        typ: &str,
+        name: &str,
+    ) -> Result<daten::Abfrage, String> {
         // Der Name ist im Kundennamensraum geprüft; ein Hochkomma würde die
-        // Abfrage umbauen und geht darum nicht hinaus.
-        if name.contains('\'') {
-            return Err(McpError::invalid_params(
-                format!(
-                    "Der Objektname „{name}“ enthält ein Hochkomma und lässt sich nicht abfragen."
-                ),
-                None,
+        // Abfrage umbauen.
+        if name.contains('\'') || typ.contains('\'') {
+            return Err(format!(
+                "Der Objektname „{name}“ enthält ein Hochkomma und lässt sich nicht abfragen."
             ));
         }
-        let client = Self::client(system)?;
+        self.freie_abfrage(system, &crate::sql::tadir_abfrage(typ, name), 100)
+            .await
+    }
+
+    /// Eine Abfrage über die **freie** Datenvorschau – derselbe Weg wie
+    /// `abap_query`.
+    ///
+    /// Alle internen Prüfabfragen (TADIR, TDEVC, E070) gehen hier durch, damit
+    /// sie genau die Form haben, die SAP von `abap_query` kennt: ein
+    /// vollständiges `SELECT`, geprüft von [`crate::sql::nur_select`]. Gelesen
+    /// wird ohne Sitzung.
+    async fn freie_abfrage(
+        &self,
+        system: &System,
+        sql: &str,
+        zeilen: u32,
+    ) -> Result<daten::Abfrage, String> {
+        crate::sql::nur_select(sql).map_err(|fehler| fehler.to_string())?;
+        let client = Self::client(system).map_err(|fehler| fehler.message)?;
         let xml = client
             .holen(
-                &Anfrage::senden(
-                    Methode::Post,
-                    DATENVORSCHAU_DDIC,
-                    format!("WHERE OBJ_NAME = '{name}'"),
-                )
-                .mit_annahme("application/*")
-                .mit_kopf("Content-Type", "text/plain")
-                .mit_abfrage("rowNumber", "100")
-                .mit_abfrage("ddicEntityName", "TADIR"),
+                &Anfrage::senden(Methode::Post, DATENVORSCHAU_SQL, sql)
+                    .mit_annahme("application/*")
+                    .mit_kopf("Content-Type", "text/plain")
+                    .mit_abfrage("rowNumber", zeilen.to_string()),
             )
             .await
-            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-        daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))
+            .map_err(|fehler| fehler_zu_mcp(system, fehler).message.to_string())?;
+        daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler).message.to_string())
     }
 
     /// `abap_activate`: aktivieren und die Meldungen zeigen.
@@ -2503,32 +2543,38 @@ impl AbapServer {
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
 
-        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist.
-        let stand = self.tadir_wert(&system, &objekt.name, "DEVCLASS").await?;
-        let nachher = match stand {
-            Some(paket) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
-            Some(paket) => {
+        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist. Kann
+        //    die Prüfung selbst nicht laufen, bleibt der Wechsel ein Erfolg –
+        //    SAP hat `execute` mit 2xx beantwortet (Abnahme F4).
+        let mut pruefung: Option<String> = None;
+        let nachher = match self.tadir_wert(&system, &objekt, "DEVCLASS").await {
+            Ok(Some(paket)) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
+            Ok(Some(paket)) => {
                 return Err(McpError::internal_error(
                     format!(
                         "{} hat den Wechsel mit `execute` beantwortet, aber TADIR führt „{}“ \
-                         weiter im Paket {paket} statt in {neues_paket}. Bitte mit abap_table auf \
-                         TADIR nachsehen (Grund oft: das Objekt steckt noch in einem offenen \
-                         Auftrag).",
-                        system.name, objekt.name
+                         weiter im Paket {paket} statt in {neues_paket}. Bitte mit abap_query \
+                         (`SELECT devclass FROM tadir WHERE obj_name = '{}'`) nachsehen (Grund \
+                         oft: das Objekt steckt noch in einem offenen Auftrag).",
+                        system.name, objekt.name, objekt.name
                     ),
                     None,
                 ))
             }
-            None => {
+            Ok(None) => {
                 return Err(McpError::internal_error(
                     format!(
                         "Für „{}“ hat TADIR keinen Eintrag geliefert – ob das Objekt im Paket \
-                         {neues_paket} liegt, ist damit nicht belegt. Bitte mit abap_table auf \
-                         TADIR nachsehen.",
+                         {neues_paket} liegt, ist damit nicht belegt. Bitte mit abap_query ein \
+                         SELECT auf tadir schicken.",
                         objekt.name
                     ),
                     None,
                 ))
+            }
+            Err(grund) => {
+                pruefung = Some(grund);
+                neues_paket.clone()
             }
         };
 
@@ -2541,6 +2587,7 @@ impl AbapServer {
                 auftrag: auftrag.as_deref(),
                 pakete: umgebaut.pakete,
                 transport_gesetzt: umgebaut.transport_gesetzt,
+                pruefung: pruefung.as_deref(),
             },
         )))
     }
@@ -2551,29 +2598,18 @@ impl AbapServer {
     /// Agent muss die Werte übergeben. Gelesen wird ohne Sitzung, damit ein
     /// Lesefehler den Anlegevorgang nicht stört.
     async fn tdevc_werte(&self, system: &System, oberpaket: &str) -> (String, String) {
-        let Ok(client) = Self::client(system) else {
+        let Ok(abfrage) = self
+            .freie_abfrage(system, &crate::sql::tdevc_abfrage(oberpaket), 1)
+            .await
+        else {
+            tracing::debug!(
+                system = %system.name,
+                paket = %oberpaket,
+                "TDEVC nicht gelesen"
+            );
             return (String::new(), String::new());
         };
-        let anfrage = Anfrage::senden(
-            Methode::Post,
-            DATENVORSCHAU_DDIC,
-            format!("WHERE DEVCLASS = '{oberpaket}'"),
-        )
-        .mit_annahme("application/*")
-        .mit_kopf("Content-Type", "text/plain")
-        .mit_abfrage("rowNumber", "1")
-        .mit_abfrage("ddicEntityName", "TDEVC");
-        match client.holen(&anfrage).await {
-            Ok(xml) => paket::aus_tdevc(&xml).unwrap_or_default(),
-            Err(fehler) => {
-                tracing::debug!(
-                    system = %system.name,
-                    paket = %oberpaket,
-                    "TDEVC nicht gelesen: {fehler}"
-                );
-                (String::new(), String::new())
-            }
-        }
+        paket::werte(&abfrage)
     }
 
     /// Eine **eigene** Sitzung für einen Vorgang neben der Schreibsitzung.
@@ -3037,22 +3073,10 @@ impl AbapServer {
         {
             return None;
         }
-        let client = Self::client(system).ok()?;
-        let xml = client
-            .holen(
-                &Anfrage::senden(
-                    Methode::Post,
-                    DATENVORSCHAU_DDIC,
-                    format!("WHERE TRKORR = '{nummer}'"),
-                )
-                .mit_annahme("application/*")
-                .mit_kopf("Content-Type", "text/plain")
-                .mit_abfrage("rowNumber", "1")
-                .mit_abfrage("ddicEntityName", "E070"),
-            )
+        let abfrage = self
+            .freie_abfrage(system, &crate::sql::e070_abfrage(nummer), 1)
             .await
             .ok()?;
-        let abfrage = daten::abfrage(&xml).ok()?;
         let spalte = abfrage
             .spalten
             .iter()
@@ -3164,6 +3188,17 @@ struct Teil<'a> {
     /// Funktionsgruppe, sonst das Include bzw. `/source/main` am Objekt).
     ziel: &'a str,
     quelle: &'a str,
+}
+
+/// Wie TADIR ein Objekt nach einem bestätigten Schreibvorgang führt.
+enum TadirStand {
+    /// Gelöscht: `DELFLAG = 'X'` oder gar kein Eintrag mehr.
+    Weg,
+    /// Der Eintrag steht ohne `DELFLAG` da – das Objekt ist noch da.
+    Steht,
+    /// Die Prüfung ließ sich nicht ausführen (Text = Grund). Kein Fehler des
+    /// Werkzeugs: SAP hat den Vorgang schon mit 2xx bestätigt (Abnahme F4).
+    Unbekannt(String),
 }
 
 /// Was ein Schreibvorgang zurückmeldet.

@@ -160,6 +160,53 @@ pub fn nur_select(sql: &str) -> Result<(), SqlFehler> {
     Ok(())
 }
 
+// ------------------------------------------------- Interne Prüfabfragen
+
+/// Die TADIR-Art zu einer ADT-Kennung: `CLAS/OC` → `CLAS`.
+///
+/// TADIR führt in `OBJECT` nur den ersten Teil (`CLAS`, `PROG`, `TABL`, `MSAG`,
+/// `FUGR`), in `PGMID` steht `R3TR`.
+pub fn tadir_art(adt_typ: &str) -> String {
+    adt_typ
+        .trim()
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase()
+}
+
+/// Die Prüfabfrage, ob ein Objekt noch in TADIR steht (Abnahme F4).
+///
+/// **Vollständiges `SELECT`**, so wie `abap_query` es schickt: die Prüfung nach
+/// einem `DELETE` ging vorher als `WHERE …` an die DDIC-Vorschau, und die
+/// antwortete mit „Invalid query string. Only SELECT statement is allowed.“ –
+/// ein gelungenes Löschen kam dadurch als Fehler zurück.
+pub fn tadir_abfrage(adt_typ: &str, name: &str) -> String {
+    format!(
+        "SELECT object, obj_name, delflag FROM tadir WHERE pgmid = 'R3TR' AND object = '{art}' \
+         AND obj_name = '{name}'",
+        art = tadir_art(adt_typ),
+        name = name.trim(),
+    )
+}
+
+/// Die Zeile des Oberpakets in `TDEVC` (Softwarekomponente, Transportschicht).
+pub fn tdevc_abfrage(paket: &str) -> String {
+    format!(
+        "SELECT devclass, dlvunit, pdevclass FROM tdevc WHERE devclass = '{}'",
+        paket.trim()
+    )
+}
+
+/// Die Zeile eines Auftrags in `E070` (eine Aufgabe nennt in `STRKORR` ihren
+/// Auftrag).
+pub fn e070_abfrage(nummer: &str) -> String {
+    format!(
+        "SELECT trkorr, strkorr FROM e070 WHERE trkorr = '{}'",
+        nummer.trim()
+    )
+}
+
 /// Prüft den Filter von `abap_table`: kein `;`, kein Kommentarzeichen.
 pub fn filter(filter: &str) -> Result<(), SqlFehler> {
     let (sauber, kommentar) = ueberlesen(filter)?;
@@ -229,6 +276,40 @@ mod tests {
             Err(SqlFehler::Offen)
         );
         assert_eq!(nur_select("/* SELECT a FROM t"), Err(SqlFehler::Offen));
+    }
+
+    #[test]
+    fn die_internen_pruefabfragen_sind_vollstaendige_selects() {
+        // Abnahme F4: die Datenvorschau nimmt nur ein SELECT an.
+        let tadir = tadir_abfrage("CLAS/OC", " ZCL_DEMO ");
+        assert_eq!(
+            tadir,
+            "SELECT object, obj_name, delflag FROM tadir WHERE pgmid = 'R3TR' AND object = \
+             'CLAS' AND obj_name = 'ZCL_DEMO'"
+        );
+        // Ein Typ ohne Schrägstrich bleibt, wie er ist; klein wird groß.
+        assert_eq!(tadir_art("clas/oc"), "CLAS");
+        assert_eq!(tadir_art("TABL/DS"), "TABL");
+        assert_eq!(tadir_art("MSAG/N"), "MSAG");
+        assert_eq!(tadir_art("PROG"), "PROG");
+        for sql in [
+            &tadir,
+            &tdevc_abfrage(" $TMP "),
+            &e070_abfrage("devk900124"),
+        ] {
+            assert_eq!(nur_select(sql), Ok(()), "{sql}");
+            // Kein führender Leerraum, kein Zeilenumbruch, kein Semikolon.
+            assert!(!sql.trim().contains('\n'), "{sql}");
+            assert_eq!(sql.trim_start(), sql, "{sql}");
+        }
+        assert_eq!(
+            tdevc_abfrage("ZDEMO_OBEN"),
+            "SELECT devclass, dlvunit, pdevclass FROM tdevc WHERE devclass = 'ZDEMO_OBEN'"
+        );
+        assert_eq!(
+            e070_abfrage("DEVK900124"),
+            "SELECT trkorr, strkorr FROM e070 WHERE trkorr = 'DEVK900124'"
+        );
     }
 
     #[test]

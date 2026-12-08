@@ -152,7 +152,11 @@ pub fn url(name: &str) -> String {
 /// Gelesen wird über die Datenvorschau; fehlen die Spalten, ist das Ergebnis
 /// leer – dann muss der Agent die Werte übergeben.
 pub fn aus_tdevc(xml: &str) -> Result<(String, String), AdtFehler> {
-    let abfrage: Abfrage = abfrage(xml)?;
+    Ok(werte(&abfrage(xml)?))
+}
+
+/// Dieselben Werte aus einer schon gelesenen Abfrage.
+pub fn werte(abfrage: &Abfrage) -> (String, String) {
     let spalte = |name: &str| {
         abfrage
             .spalten
@@ -168,8 +172,8 @@ pub fn aus_tdevc(xml: &str) -> Result<(String, String), AdtFehler> {
             .unwrap_or_default()
     };
     match (spalte("DLVUNIT"), spalte("PDEVCLASS")) {
-        (Some(komponente), Some(schicht)) => Ok((wert(komponente), wert(schicht))),
-        _ => Ok((String::new(), String::new())),
+        (Some(komponente), Some(schicht)) => (wert(komponente), wert(schicht)),
+        _ => (String::new(), String::new()),
     }
 }
 

@@ -60,7 +60,7 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_object_types` | read | The object types the search can filter on (`CLAS`, `PROG`, `FUGR`, …) | `system` |
 | `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects). Descriptions are matched by object type, not by position, and empty placeholder nodes are dropped | `parentType`, `parentName`, `system` |
 | `abap_table` | read | First rows of a DDIC table or view; `filter` is an SQL condition without WHERE. Output is cut to `max_rows` even when SAP sends one row more | `table`, `filter`, `max_rows` (default 100, max 1000), `system` |
-| `abap_query` | read | Free ABAP SQL `SELECT` (data preview) | `sql`, `max_rows` (default 100, max 1000), `system` |
+| `abap_query` | read | Free ABAP SQL `SELECT` (free data preview) — the same path the internal TADIR/TDEVC/E070 checks use | `sql`, `max_rows` (default 100, max 1000), `system` |
 | `abap_syntax_check` | read | Syntax check of the saved source or of a passed `source` — nothing is saved | `name`, `type`, `objectUrl`, `source`, `system` |
 | `abap_unit_test` | read | ABAP Unit run; by default only short, harmless tests | `name`, `type`, `objectUrl`, `dangerous`, `critical`, `medium`, `long`, `system` |
 | `abap_atc` | read | ATC run for an object with findings, priority, check and line | `name`, `type`, `objectUrl`, `variant` (default `DEFAULT`), `maxResults`, `system` |
@@ -144,9 +144,10 @@ ENDCLASS.
   “Change recording must be activated”.
 - **Software component and transport layer** (`softwareComponent`,
   `transportLayer`) are passed in or taken from the super package
-  (`TDEVC-DLVUNIT`, `TDEVC-PDEVCLASS`) — read once through the data preview. If
-  the super package has neither, the tool refuses and names
-  `softwareComponent`; nothing is created then.
+  (`TDEVC-DLVUNIT`, `TDEVC-PDEVCLASS`) — read once with
+  `SELECT devclass, dlvunit, pdevclass FROM tdevc WHERE devclass = '<p>'` over
+  the free data preview. If the super package has neither, the tool refuses and
+  names `softwareComponent`; nothing is created then.
 - **`packageType`** is `development` (default, objects allowed) or `main`
   (sub-packages only).
 
@@ -167,7 +168,11 @@ ENDCLASS.
    answer, exactly as SAP returns it.
 4. **TADIR decides.** Only `DEVCLASS` = the target package counts as moved; a
    `200` alone does not. Anything else is reported as a failure, naming the
-   package TADIR still holds.
+   package TADIR still holds. Like the delete check, the query is a full
+   `SELECT` (`SELECT devclass, dlvunit, pdevclass FROM tdevc …`,
+   `SELECT trkorr, strkorr FROM e070 …`) over the free data preview; if it cannot
+   run after a 2xx `execute`, the move stays a success with the note
+   `Prüfung über TADIR nicht möglich: …`.
 
 Source and target package both have to be a local package (`$…`) or a
 customer package, and an object that already sits in the target is refused
@@ -214,9 +219,15 @@ refused where `LIKE` works.
 3. `DELETE <objectUrl>?lockHandle=<h>&corrNr=<tr>`. Without `transport` the
    request from the lock (`CORRNR`) is used, and a task number is walked up
    `E070-STRKORR` to its request.
-4. Read `TADIR` (`WHERE OBJ_NAME = '<n>'`, `DELFLAG`). Only `DELFLAG = 'X'` or no
-   entry at all counts as deleted — a `200` alone does not. Anything else is
-   reported as a failure, naming what TADIR still holds.
+4. Read `TADIR` with a full `SELECT` — the same way `abap_query` goes:
+   `SELECT object, obj_name, delflag FROM tadir WHERE pgmid = 'R3TR' AND
+   object = '<T>' AND obj_name = '<n>'` over `/sap/bc/adt/datapreview/freestyle`.
+   Only `DELFLAG = 'X'` or no entry at all counts as deleted — a `200` alone
+   does not. A found entry without `DELFLAG` is reported as a failure, naming
+   what TADIR still holds. **If the check itself cannot run** (service gone,
+   missing authorisation, release), the delete stays a success with the note
+   `Prüfung über TADIR nicht möglich: …`: SAP already answered the `DELETE` with
+   2xx, and a success must never come back as an error.
 5. The lock is gone with the object (SAP drops it); if the `DELETE` fails, the
    lock the tool took itself is released anyway, like `finally`.
 

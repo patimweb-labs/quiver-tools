@@ -3,8 +3,9 @@
 `quiver-abap` works with ABAP objects over the SAP ADT REST service. It reads
 objects, table contents, syntax messages, unit tests, ATC findings, short dumps
 (ST22), traces and transports; it writes source code, activates, creates and
-deletes objects and maintains text elements — but only in the customer namespace
-and only after the user allowed writing for that system. `abap_classrun` runs
+deletes objects, maintains text elements, creates packages and moves objects
+between them — but only in the customer namespace and only after the user
+allowed writing for that system. `abap_classrun` runs
 your own ABAP code and has a switch of its own.
 
 ## Access

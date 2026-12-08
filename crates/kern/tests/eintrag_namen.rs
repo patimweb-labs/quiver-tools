@@ -374,6 +374,21 @@ fn der_anmeldevertrag_steht_nur_bei_den_richtigen_werkzeugen() {
     }
 }
 
+/// Die Version im Eintrag ist die des Arbeitsbereichs (`[workspace.package]`,
+/// die alle Kisten erben). `verteilung/eintraege.sh` schreibt sie als
+/// `version` in `ENTRIES.json` und bricht ab, wenn ein Eintrag etwas anderes
+/// nennt — der quiver-Server erkennt daran, ob sein Abgleich zum Release paßt.
+#[test]
+fn jeder_eintrag_traegt_die_version_des_arbeitsbereichs() {
+    for (id, json) in eintraege() {
+        assert_eq!(
+            json["version"],
+            env!("CARGO_PKG_VERSION"),
+            "{id}: der Eintrag nennt eine andere Version als der Arbeitsbereich"
+        );
+    }
+}
+
 /// Kein Programm fehlt in dieser Prüfung – und keines steht doppelt darin.
 #[test]
 fn jedes_programm_hat_genau_einen_eintrag_in_der_liste() {

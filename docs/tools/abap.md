@@ -45,7 +45,7 @@ with the reason instead.
 
 Twenty-three tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
-read-only nor destructive; the other ten writing tools carry
+read-only nor destructive; the other eleven writing tools carry
 `destructiveHint`.
 
 | Tool | Kind | What it does | Parameters |
@@ -83,6 +83,7 @@ read-only nor destructive; the other ten writing tools carry
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
 | `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in `$TMP` or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
 | `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
 | `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
@@ -146,6 +147,35 @@ ENDCLASS.
   `softwareComponent`; nothing is created then.
 - **`packageType`** is `development` (default, objects allowed) or `main`
   (sub-packages only).
+
+## Moving an object to another package
+
+`abap_change_package` uses ADT's `changepackage` refactoring, three `POST` on
+`/sap/bc/adt/refactorings` (`Content-Type` and `Accept`: `application/*`) in
+**one** stateful session — the draft from one step is the body of the next:
+
+1. `?step=evaluate&rel=…/refactoring/changepackage&uri=<objectUrl>` with a
+   `generic:genericRefactoring` body naming the object (uri, type, name) and its
+   **old** package (`adtcore:packageName`).
+2. SAP's answer is the draft. The tool sets **both** `newPackage` values to the
+   target package and the `transport` to the request (`corrNr` as well, if the
+   draft carries one). If the answer holds no `newPackage` at all, it stops
+   before the next request — a guessed draft would write past the object.
+3. `?step=preview` with that draft, then `?step=execute` with the preview's
+   answer, exactly as SAP returns it.
+4. **TADIR decides.** Only `DEVCLASS` = the target package counts as moved; a
+   `200` alone does not. Anything else is reported as a failure, naming the
+   package TADIR still holds.
+
+Source and target package both have to be `$TMP` or a customer package, and an
+object that already sits in the target is refused before any request.
+
+The refactoring does **not** work for everything: it is verified for classes
+(`CLAS`), interfaces (`INTF`), tables and structures (`TABL`), domains (`DOMA`)
+and data elements (`DTEL`). Function groups, search helps (`SHLP`), maintenance
+views and object catalogue entries (`TOBJ`) have no such path — there the entry
+in the object catalogue (SE03) is the way, and the tool refuses them before any
+request.
 
 ## Function modules
 

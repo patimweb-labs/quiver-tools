@@ -58,6 +58,8 @@ pub struct Objekt {
     pub includes: Vec<Include>,
     /// Programm oder Funktionsgruppe, zu der das Objekt gehört (bei Includes).
     pub behaelter: Option<Behaelter>,
+    /// Das Paket des Objekts (`adtcore:packageRef`), z. B. `$TMP`.
+    pub paket: String,
 }
 
 /// Ein Knoten des Objektbaums (Paketinhalt).
@@ -428,6 +430,10 @@ pub fn objekt(xml: &str, objekt_url: &str) -> Result<Objekt, AdtFehler> {
         quelltext_url,
         includes,
         behaelter,
+        paket: wurzel
+            .kind("packageRef")
+            .map(|knoten| attr(knoten, "name"))
+            .unwrap_or_default(),
     })
 }
 

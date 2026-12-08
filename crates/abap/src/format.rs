@@ -1019,6 +1019,46 @@ pub fn paket_angelegt(was: &PaketAngelegt<'_>) -> String {
     text
 }
 
+/// Was `abap_change_package` verschoben hat.
+#[derive(Debug, Clone)]
+pub struct PaketGewechselt<'a> {
+    pub name: &'a str,
+    pub altes_paket: &'a str,
+    pub neues_paket: &'a str,
+    pub url: &'a str,
+    /// Der Auftrag, der in den Entwurf gesetzt wurde.
+    pub auftrag: Option<&'a str>,
+    /// Wie viele `newPackage`-Werte in den Entwurf gesetzt wurden.
+    pub pakete: usize,
+    /// Gab es im Entwurf einen Platz für den Auftrag?
+    pub transport_gesetzt: bool,
+}
+
+/// `abap_change_package`: das Objekt ist umgehängt, belegt durch TADIR.
+pub fn paket_gewechselt(was: &PaketGewechselt<'_>) -> String {
+    let mut text = format!(
+        "{} ist von {} nach {} gewechselt ({}) – TADIR bestätigt das.",
+        was.name, was.altes_paket, was.neues_paket, was.url
+    );
+    match was.auftrag {
+        Some(auftrag) if was.transport_gesetzt => {
+            text.push_str(&format!("\nTransport: {auftrag}."));
+        }
+        Some(auftrag) => text.push_str(&format!(
+            "\nAchtung: der Auftrag {auftrag} ließ sich im Entwurf von SAP nicht unterbringen – \
+             bitte in der SE03 prüfen, ob das Objekt im richtigen Auftrag liegt."
+        )),
+        None => {}
+    }
+    if was.pakete > 1 {
+        text.push_str(&format!(
+            "\nBeide Angaben im Entwurf ({}) zeigen jetzt auf das Zielpaket.",
+            was.pakete
+        ));
+    }
+    text
+}
+
 /// `abap_set_text_elements`: wie viele Elemente geschrieben wurden.
 pub fn textelemente_geschrieben(
     name: &str,
@@ -1353,6 +1393,7 @@ mod tests {
                 },
             ],
             behaelter: None,
+            paket: "$TMP".into(),
         };
         let text = objektstruktur(&objekt);
         assert!(text.contains("Name: ZCL_DEMO"), "{text}");

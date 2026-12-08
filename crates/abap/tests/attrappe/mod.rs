@@ -164,6 +164,8 @@ pub struct Lage {
     pub geloescht: BTreeMap<String, Tadir>,
     /// Angelegte Pakete: Name → der `corrNr`, mit dem sie angelegt wurden.
     pub pakete: BTreeMap<String, String>,
+    /// Objektname → Paket, in dem es nach einem Paketwechsel liegt.
+    pub paket_je_objekt: BTreeMap<String, String>,
 }
 
 /// Wie TADIR ein Objekt führt – nach einem `DELETE` und für ein Objekt, an dem
@@ -631,6 +633,12 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return include_anlegen(&zustand, &pfad, &rumpf);
     }
 
+    // 9a) Paketwechsel (`POST /sap/bc/adt/refactorings`): drei Schritte in
+    //     einer Sitzung, wie ADT sie verlangt (Vorgabe 11).
+    if pfad == "/sap/bc/adt/refactorings" {
+        return refactoring_wechsel(&zustand, &abfrage, &rumpf, &sitzung);
+    }
+
     // 9b) Ein Paket anlegen (`POST /sap/bc/adt/packages`) mit dem Medientyp
     //     der Vorgabe. Wie SAP: nur Kundenpakete, und ein transportierbares
     //     Paket ohne `recordChanges="true"` wird abgelehnt.
@@ -874,10 +882,15 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     .get(&name)
                     .copied()
                     .unwrap_or(Tadir::Steht);
+                let paket = griff(&zustand.lage)
+                    .paket_je_objekt
+                    .get(&name)
+                    .cloned()
+                    .unwrap_or_else(|| "$TMP".to_string());
                 let inhalt = match zustand_tadir {
-                    Tadir::Geloescht => tadir(&name, "X"),
+                    Tadir::Geloescht => tadir(&name, "X", &paket),
                     Tadir::EintragWeg => TADIR_OHNE_ZEILE.to_string(),
-                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, ""),
+                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, "", &paket),
                 };
                 return mit_kopfzeilen(
                     StatusCode::OK,
@@ -1327,8 +1340,76 @@ fn loeschen(
     antwort(StatusCode::OK, "Gelöscht.")
 }
 
-/// Eine TADIR-Zeile für die Datenvorschau: Name und `DELFLAG`.
-fn tadir(name: &str, delflag: &str) -> String {
+/// Der Paketwechsel: `step=evaluate|preview|execute`.
+///
+/// Wie ADT: jeder Schritt bekommt den Entwurf des vorigen als Rumpf, und ohne
+/// Zielpaket im Entwurf gibt es kein `preview`/`execute`. Die Antwort nennt das
+/// Objekt aus dem Rumpf und – wie SAP – das Ziel **zweimal**; der letzte Schritt
+/// schreibt das Paket in „TADIR“.
+fn refactoring_wechsel(
+    zustand: &Zustand,
+    abfrage: &BTreeMap<String, String>,
+    rumpf: &str,
+    _sitzung: &str,
+) -> Response {
+    let step = abfrage.get("step").map(String::as_str).unwrap_or_default();
+    if step == "evaluate" {
+        // Die Relation und die Objektadresse gehören dazu.
+        if abfrage.get("rel").map(String::as_str)
+            != Some("http://www.sap.com/adt/relations/refactoring/changepackage")
+        {
+            return antwort(StatusCode::BAD_REQUEST, "Falsche Relation.");
+        }
+        if !rumpf.contains("adtcore:objectReference") {
+            return antwort(StatusCode::BAD_REQUEST, "Kein Objekt im Rumpf.");
+        }
+    } else if step != "preview" && step != "execute" {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            &format!("Unbekannter Schritt {step}."),
+        );
+    }
+
+    let name = attribut_wert(rumpf, "adtcore:name").unwrap_or_default();
+    let uri = attribut_wert(rumpf, "adtcore:uri").unwrap_or_default();
+    let typ = attribut_wert(rumpf, "adtcore:type").unwrap_or_default();
+    let altes_paket = attribut_wert(rumpf, "adtcore:packageName").unwrap_or_default();
+    let ziel = attribut_wert(rumpf, "newPackage").unwrap_or_default();
+    if step != "evaluate" && ziel.is_empty() {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            "Der Entwurf nennt kein Zielpaket (newPackage).",
+        );
+    }
+
+    if step == "execute" {
+        // „ZBLOCKIERT“ ist der Fall, den SAP mit `200` beantwortet und nicht
+        // ausführt: TADIR behält dann das alte Paket.
+        if !ziel.eq_ignore_ascii_case("ZBLOCKIERT") {
+            griff(&zustand.lage)
+                .paket_je_objekt
+                .insert(name.to_ascii_uppercase(), ziel.to_uppercase());
+        }
+    }
+    // ADT gibt den Entwurf zurück, schon mit dem Ziel an beiden Stellen.
+    let inhalt = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<generic:genericRefactoring xmlns:generic=\"http://www.sap.com/adt/generic/refactoring\"\n\
+  xmlns:adtcore=\"http://www.sap.com/adt/core\" generic:newPackage=\"{ziel}\">\n\
+  <generic:transport generic:transport=\"\"/>\n\
+  <adtcore:objectReference adtcore:uri=\"{uri}\" adtcore:type=\"{typ}\" adtcore:name=\"{name}\"\n\
+    adtcore:packageName=\"{altes_paket}\" generic:newPackage=\"{ziel}\"/>\n\
+</generic:genericRefactoring>"
+    );
+    mit_kopfzeilen(
+        StatusCode::OK,
+        vec![("content-type", "application/xml".to_string())],
+        &inhalt,
+    )
+}
+
+/// Eine TADIR-Zeile für die Datenvorschau: Name, `DELFLAG` und `DEVCLASS`.
+fn tadir(name: &str, delflag: &str, paket: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
 <dataPreview:tableData xmlns:dataPreview=\"http://www.sap.com/adt/dataPreview\">\n\
@@ -1339,6 +1420,10 @@ fn tadir(name: &str, delflag: &str) -> String {
   <dataPreview:columns>\n\
     <dataPreview:metadata dataPreview:name=\"DELFLAG\" dataPreview:type=\"C\"/>\n\
     <dataPreview:dataSet><dataPreview:data>{delflag}</dataPreview:data></dataPreview:dataSet>\n\
+  </dataPreview:columns>\n\
+  <dataPreview:columns>\n\
+    <dataPreview:metadata dataPreview:name=\"DEVCLASS\" dataPreview:type=\"C\"/>\n\
+    <dataPreview:dataSet><dataPreview:data>{paket}</dataPreview:data></dataPreview:dataSet>\n\
   </dataPreview:columns>\n\
 </dataPreview:tableData>"
     )
@@ -1561,6 +1646,7 @@ const KLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   adtcore:responsible="DEVELOPER" adtcore:language="DE"
   adtcore:version="active" adtcore:versionTitle="Aktiv">
   <!-- Wie ADT: der eigene Pfad relativ, dazu die Versionsverweise. -->
+  <adtcore:packageRef adtcore:name="$TMP"/>
   <atom:link href="/sap/bc/adt/oo/classes/zcl_demo" rel="self" type="text/html"/>
   <atom:link href="/sap/bc/adt/oo/classes/zcl_demo?version=active" rel="version"/>
   <atom:link href="/sap/bc/adt/versions/zcl_demo/versions" rel="http://www.sap.com/adt/relations/versions"/>

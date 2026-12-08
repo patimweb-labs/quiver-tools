@@ -4131,3 +4131,185 @@ async fn ein_paket_bleibt_im_kundennamensraum_und_prueft_seine_angaben() {
         0
     );
 }
+
+// ---------------------------- Paketwechsel (Paket B, Vorgabe 11)
+
+#[tokio::test]
+async fn ein_objekt_wechselt_in_ein_anderes_paket() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({
+            "name": "ZCL_DEMO",
+            "newPackage": "zdemo",
+            "transport": "devk900123"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("ZCL_DEMO ist von $TMP nach ZDEMO gewechselt"),
+        "{text}"
+    );
+    assert!(text.contains("TADIR bestätigt"), "{text}");
+    assert!(text.contains("Transport: DEVK900123"), "{text}");
+    assert!(text.contains("Beide Angaben im Entwurf"), "{text}");
+
+    // Alle drei Schritte gingen an den Refactoring-Endpunkt, in einer Sitzung.
+    let schritte: Vec<_> = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/refactorings", "POST");
+    assert_eq!(schritte.len(), 3, "{schritte:?}");
+    let step = |stelle: usize| schritte[stelle].feld("step").unwrap_or_default();
+    assert_eq!(step(0), "evaluate");
+    assert_eq!(step(1), "preview");
+    assert_eq!(step(2), "execute");
+    // Dieselbe Sitzung – der Entwurf gilt nur dort.
+    assert_eq!(schritte[0].cookie, schritte[1].cookie);
+    assert_eq!(schritte[1].cookie, schritte[2].cookie);
+    for schritt in &schritte {
+        assert!(schritt.ist_stateful(), "kein stateful Aufruf");
+        assert_eq!(schritt.content_type.as_deref(), Some("application/*"));
+        assert_eq!(schritt.accept.as_deref(), Some("application/*"));
+    }
+
+    // `evaluate` nennt Ausgangspunkt, Relation und Objekt mit altem Paket.
+    let bewerten = &schritte[0];
+    assert_eq!(
+        bewerten.feld("rel"),
+        Some("http://www.sap.com/adt/relations/refactoring/changepackage")
+    );
+    assert_eq!(
+        bewerten.feld("uri"),
+        Some("/sap/bc/adt/oo/classes/zcl_demo")
+    );
+    assert!(
+        bewerten.rumpf.contains("<generic:genericRefactoring"),
+        "{}",
+        bewerten.rumpf
+    );
+    assert!(
+        bewerten.rumpf.contains("adtcore:packageName=\"$TMP\""),
+        "{}",
+        bewerten.rumpf
+    );
+
+    // Ziel und Auftrag stehen im Entwurf für `preview` – zweimal das Paket.
+    let vorschau = &schritte[1];
+    assert_eq!(vorschau.feld("rel"), None);
+    assert_eq!(vorschau.rumpf.matches("newPackage=\"ZDEMO\"").count(), 2);
+    assert!(
+        vorschau.rumpf.contains("generic:transport=\"DEVK900123\""),
+        "{}",
+        vorschau.rumpf
+    );
+    // `execute` bekommt die Antwort der Vorschau, unverändert.
+    assert!(schritte[2].rumpf.contains("newPackage=\"ZDEMO\""));
+}
+
+#[tokio::test]
+async fn ein_paketwechsel_bleibt_im_kundennamensraum_und_bei_erprobten_arten() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Ein SAP-Standardobjekt.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "MARA", "newPackage": "ZDEMO" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("Kundennamensraum"),
+        "{}",
+        fehler.message
+    );
+
+    // Ein Zielpaket im SAP-Standard.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "SAPBC" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("Zielpaket"), "{}", fehler.message);
+
+    // Ein Objekt, das schon dort liegt.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "$TMP" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("schon im Paket"),
+        "{}",
+        fehler.message
+    );
+
+    // Kein einziger Refactoring-Schritt ging hinaus (das Auflösen des Objekts
+    // liest nur).
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/refactorings", "POST"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn eine_funktionsgruppe_wird_nicht_verschoben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Punkt 11: FUGR geht nicht über ADT, sondern nur über die SE03.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({
+            "objectUrl": "/sap/bc/adt/functions/groups/zdemo_fg",
+            "newPackage": "ZDEMO"
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("SE03"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("nichts geändert"),
+        "{}",
+        fehler.message
+    );
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/refactorings", "POST"),
+        0
+    );
+}
+
+#[tokio::test]
+async fn ein_paketwechsel_ohne_bestaetigung_von_tadir_ist_kein_erfolg() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // „ZBLOCKIERT“: SAP beantwortet alle drei Schritte mit `200`, TADIR führt
+    // das Objekt aber weiter im alten Paket. Das ist kein Erfolg.
+    let fehler = aufruf(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "ZBLOCKIERT" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("TADIR"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("weiter im Paket"),
+        "{}",
+        fehler.message
+    );
+}

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 35 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–B).
+//! Der MCP-Server: 36 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–B).
 //!
-//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und zwölf schreibende (Teil 2, Pakete A2–B) –
+//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und dreizehn schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -56,6 +56,7 @@ use crate::format;
 use crate::fugr;
 use crate::meldungen;
 use crate::paket;
+use crate::refactoring;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
 use crate::teile;
@@ -375,7 +376,7 @@ impl AbapServer {
         ]
     }
 
-    /// Die zwölf schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2–B).
+    /// Die dreizehn schreibenden Werkzeuge (Teil 2, Aufgabe 08, Pakete A2–B).
     fn schreibende_werkzeuge(&self) -> Vec<Tool> {
         vec![
             aendernd::<SperrParam>(
@@ -515,6 +516,19 @@ impl AbapServer {
                  `TDEVC-PDEVCLASS`) when not passed. `packageType` is `development` (default) or \
                  `main` (sub-packages only). Only with `write` switched on.",
             ),
+            schreibend::<PaketwechselParam>(
+                "abap_change_package",
+                "Move to another package",
+                "Moves an object into another package with ADT's `changepackage` refactoring: \
+                 `POST /sap/bc/adt/refactorings` with `step=evaluate`, then `preview`, then \
+                 `execute`, all in one stateful session. After that, TADIR decides: only \
+                 `DEVCLASS` = the target package counts as moved. Works for CLAS, INTF, TABL \
+                 (table and structure), DOMA and DTEL; **not** for function groups, search helps, \
+                 maintenance views or TOBJ entries — those need the object catalogue (SE03), and \
+                 the tool refuses them before any request. Source and target package have to be \
+                 `$TMP` or a customer package; `transport` is the request, the object is moved into \
+                 it.",
+            ),
         ]
     }
 
@@ -553,6 +567,7 @@ impl AbapServer {
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
             "abap_package_create" => self.paket_anlegen(argumente).await,
+            "abap_change_package" => self.paket_wechseln(argumente).await,
             "abap_classrun" => self.klassenlauf(argumente).await,
             "abap_delete" => self.loeschen(argumente).await,
             "abap_profile" => self.profile(argumente),
@@ -1676,6 +1691,56 @@ impl AbapServer {
     /// Gelesen wird ohne Sitzung, damit ein Lesefehler das Löschen nicht
     /// nachträglich stört.
     async fn tadir_weg(&self, system: &System, name: &str) -> Result<bool, McpError> {
+        let abfrage = self.tadir_abfrage(system, name).await?;
+        let Ok(spalte) = abfrage
+            .spalten
+            .iter()
+            .position(|spalte| spalte.eq_ignore_ascii_case("DELFLAG"))
+            .ok_or(())
+        else {
+            // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
+            return Ok(abfrage.zeilen.is_empty());
+        };
+        Ok(abfrage.zeilen.iter().all(|zeile| {
+            zeile
+                .get(spalte)
+                .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
+                .unwrap_or(false)
+        }))
+    }
+
+    /// Eine Spalte eines TADIR-Eintrags lesen (`None` = kein Eintrag).
+    async fn tadir_wert(
+        &self,
+        system: &System,
+        name: &str,
+        spalte: &str,
+    ) -> Result<Option<String>, McpError> {
+        let abfrage = self.tadir_abfrage(system, name).await?;
+        let stelle = abfrage
+            .spalten
+            .iter()
+            .position(|gefunden| gefunden.eq_ignore_ascii_case(spalte))
+            .ok_or_else(|| {
+                McpError::internal_error(
+                    format!(
+                        "TADIR lieferte keine Spalte `{spalte}` – die Abfrage über die \
+                         Datenvorschau gibt auf diesem System nicht alle Spalten heraus. Bitte mit \
+                         abap_table auf TADIR nachsehen."
+                    ),
+                    None,
+                )
+            })?;
+        Ok(abfrage
+            .zeilen
+            .first()
+            .and_then(|zeile| zeile.get(stelle))
+            .map(|wert| wert.trim().to_string())
+            .filter(|wert| !wert.is_empty()))
+    }
+
+    /// TADIR zu einem Objektnamen lesen (`WHERE OBJ_NAME = '<n>'`).
+    async fn tadir_abfrage(&self, system: &System, name: &str) -> Result<daten::Abfrage, McpError> {
         // Der Name ist im Kundennamensraum geprüft; ein Hochkomma würde die
         // Abfrage umbauen und geht darum nicht hinaus.
         if name.contains('\'') {
@@ -1701,22 +1766,7 @@ impl AbapServer {
             )
             .await
             .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-        let abfrage = daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))?;
-        let Ok(spalte) = abfrage
-            .spalten
-            .iter()
-            .position(|spalte| spalte.eq_ignore_ascii_case("DELFLAG"))
-            .ok_or(())
-        else {
-            // Ohne `DELFLAG`-Spalte bleibt nur: keine Zeile = kein Eintrag.
-            return Ok(abfrage.zeilen.is_empty());
-        };
-        Ok(abfrage.zeilen.iter().all(|zeile| {
-            zeile
-                .get(spalte)
-                .map(|wert| wert.trim().eq_ignore_ascii_case("X"))
-                .unwrap_or(false)
-        }))
+        daten::abfrage(&xml).map_err(|fehler| fehler_zu_mcp(system, fehler))
     }
 
     /// `abap_activate`: aktivieren und die Meldungen zeigen.
@@ -2373,6 +2423,132 @@ impl AbapServer {
         })))
     }
 
+    /// `abap_change_package`: ein Objekt in ein anderes Paket verschieben
+    /// (Vorgabe 11).
+    ///
+    /// Drei `POST` auf `/sap/bc/adt/refactorings` in **einer** stateful
+    /// Sitzung: `evaluate` → Entwurf umschreiben → `preview` → `execute`.
+    /// Danach entscheidet TADIR (`DEVCLASS`), ob das Objekt wirklich umgehängt
+    /// ist – ein `200` allein beweist es nicht.
+    async fn paket_wechseln(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: PaketwechselParam = argumente(roh)?;
+        let system = match self.schreiben_erlaubt(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let objekt_param = p.objekt_param();
+        self.namensraum_pruefen(&objekt_param)?;
+        let neues_paket = pflicht(&p.new_package, "newPackage")?.to_uppercase();
+        if !schreiben::paket_erlaubt(&neues_paket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Zielpaket „{neues_paket}“ ist nicht erlaubt – erlaubt sind `$TMP` und \
+                     Kundenpakete (Z*, Y*, /…/)."
+                ),
+                None,
+            ));
+        }
+
+        let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
+        // Nicht jedes Objekt lässt sich per Refactoring verschieben.
+        if !refactoring::umhaengbar(&objekt.typ) {
+            return Err(McpError::invalid_params(
+                refactoring::nicht_umhaengbar(&objekt.typ),
+                None,
+            ));
+        }
+        // Das Quellpaket muss ebenfalls im Kundennamensraum liegen.
+        if !schreiben::paket_erlaubt(&objekt.paket) {
+            return Err(McpError::invalid_params(
+                format!(
+                    "Das Objekt liegt im Paket „{}“ – das ist kein Kundenpaket. Ein Objekt im \
+                     SAP-Standard verschiebt dieses Werkzeug nicht.",
+                    objekt.paket
+                ),
+                None,
+            ));
+        }
+        if objekt.paket.eq_ignore_ascii_case(&neues_paket) {
+            return Err(McpError::invalid_params(
+                format!("{} liegt schon im Paket {neues_paket}.", objekt.name),
+                None,
+            ));
+        }
+
+        let sitzung = self.sitzung(&system)?;
+        let auftrag = p
+            .transport
+            .as_deref()
+            .map(str::trim)
+            .filter(|auftrag| !auftrag.is_empty())
+            .map(str::to_uppercase);
+        // 1. evaluate: SAP baut den Entwurf für das Verschieben.
+        let rumpf =
+            refactoring::rumpf(&objekt.name, &objekt.typ, &objekt.objekt_url, &objekt.paket);
+        let entwurf = sitzung
+            .anfrage(&refactoring_anfrage(
+                "evaluate",
+                Some((refactoring::RELATION, &objekt.objekt_url)),
+                rumpf,
+            ))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // 2. Ziel und Auftrag in den Entwurf setzen.
+        let umgebaut = refactoring::umhaengen(&entwurf.text, &neues_paket, auftrag.as_deref())
+            .map_err(|text| McpError::internal_error(format!("{}: {text}", system.name), None))?;
+        // 3. preview mit dem umgebauten Entwurf.
+        let vorschau = sitzung
+            .anfrage(&refactoring_anfrage("preview", None, umgebaut.xml.clone()))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // 4. execute mit der Antwort der Vorschau – so, wie SAP sie gibt.
+        sitzung
+            .anfrage(&refactoring_anfrage("execute", None, vorschau.text.clone()))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+
+        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist.
+        let stand = self.tadir_wert(&system, &objekt.name, "DEVCLASS").await?;
+        let nachher = match stand {
+            Some(paket) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
+            Some(paket) => {
+                return Err(McpError::internal_error(
+                    format!(
+                        "{} hat den Wechsel mit `execute` beantwortet, aber TADIR führt „{}“ \
+                         weiter im Paket {paket} statt in {neues_paket}. Bitte mit abap_table auf \
+                         TADIR nachsehen (Grund oft: das Objekt steckt noch in einem offenen \
+                         Auftrag).",
+                        system.name, objekt.name
+                    ),
+                    None,
+                ))
+            }
+            None => {
+                return Err(McpError::internal_error(
+                    format!(
+                        "Für „{}“ hat TADIR keinen Eintrag geliefert – ob das Objekt im Paket \
+                         {neues_paket} liegt, ist damit nicht belegt. Bitte mit abap_table auf \
+                         TADIR nachsehen.",
+                        objekt.name
+                    ),
+                    None,
+                ))
+            }
+        };
+
+        Ok(antwort(format::paket_gewechselt(
+            &format::PaketGewechselt {
+                name: &objekt.name,
+                altes_paket: &objekt.paket,
+                neues_paket: &nachher,
+                url: &objekt.objekt_url,
+                auftrag: auftrag.as_deref(),
+                pakete: umgebaut.pakete,
+                transport_gesetzt: umgebaut.transport_gesetzt,
+            },
+        )))
+    }
+
     /// Softwarekomponente und Transportschicht des Oberpakets (`TDEVC`).
     ///
     /// Kein Fehler, wenn die Abfrage nicht geht: dann bleibt es leer und der
@@ -3003,6 +3179,21 @@ fn enho_nicht_loeschbar() -> McpError {
             .to_string(),
         None,
     )
+}
+
+/// Ein Schritt des Paketwechsels (`POST /sap/bc/adt/refactorings`).
+///
+/// `rel` und `uri` gehören nur zum Schritt `evaluate`; die anderen Schritte
+/// bekommen den Entwurf von SAP als Rumpf.
+fn refactoring_anfrage(step: &str, bezug: Option<(&str, &str)>, rumpf: String) -> Anfrage {
+    let mut anfrage = Anfrage::senden(Methode::Post, refactoring::PFAD, rumpf)
+        .mit_annahme("application/*")
+        .mit_kopf("Content-Type", "application/*")
+        .mit_abfrage("step", step);
+    if let Some((rel, uri)) = bezug {
+        anfrage = anfrage.mit_abfrage("rel", rel).mit_abfrage("uri", uri);
+    }
+    anfrage
 }
 
 /// Ein Werkzeug, das nichts ändert (`read_only_hint`, AGENTS.md §8).
@@ -3960,6 +4151,40 @@ pub struct PaketParam {
     pub transport: Option<String>,
 }
 
+/// Parameter von `abap_change_package`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct PaketwechselParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Objektname, z. B. `ZCL_DEMO`.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Objekt-URL. Geht vor `name`.
+    #[serde(default, rename = "objectUrl")]
+    pub object_url: Option<String>,
+    /// Art als Hinweis für die Suche, z. B. `CLAS/OC`.
+    #[serde(rename = "type", alias = "typ", default)]
+    pub typ: Option<String>,
+    /// Zielpaket, z. B. `ZDEMO` oder `$TMP`.
+    #[serde(default, rename = "newPackage")]
+    pub new_package: String,
+    /// Transportauftrag, in den das Objekt wandert.
+    #[serde(default)]
+    pub transport: Option<String>,
+}
+
+impl PaketwechselParam {
+    fn objekt_param(&self) -> ObjektParam {
+        ObjektParam {
+            system: self.system.clone(),
+            name: self.name.clone(),
+            object_url: self.object_url.clone(),
+            typ: self.typ.clone(),
+        }
+    }
+}
+
 // -------------------------------------------------------------- MCP-Anker
 
 impl ServerHandler for AbapServer {
@@ -4055,7 +4280,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 35, "34 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 36, "35 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -4068,6 +4293,7 @@ mod tests {
             "abap_messageclass_create",
             "abap_messages_set",
             "abap_package_create",
+            "abap_change_package",
         ];
         let aendernd = ["abap_lock", "abap_unlock"];
 
@@ -4116,7 +4342,8 @@ mod tests {
         // Die neuen Werkzeuge hängen hinten an, damit die Nummern der alten
         // gleich bleiben.
         assert_eq!(namen[33], "abap_package_create");
-        assert_eq!(namen[34], "abap_profile");
+        assert_eq!(namen[34], "abap_change_package");
+        assert_eq!(namen[35], "abap_profile");
     }
 
     #[test]

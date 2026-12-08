@@ -48,6 +48,9 @@
 #   verteilung/pruefen.sh        das Archiv entpacken, Summen prüfen und jedes
 #                                Programm kurz starten (`--version`, `eintrag`,
 #                                MCP `initialize`/`tools/list`)
+#   verteilung/eintraege.sh      die Bibliothekseinträge aller Programme als
+#                                `ENTRIES.json` neben die Archive legen — für
+#                                den Abgleich im quiver-Server
 #   verteilung/rea-rauchtest.sh  quiver-rea mit einem temporären Datenordner starten
 #                                (der erste Start entpackt sein npm-Paket)
 #   verteilung/release-ziel.sh   was dieser Lauf mit Tag und Release tut
@@ -374,6 +377,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Für `verteilung/eintraege.sh` (Bibliothekseinträge) — das Skript liegt
+      # im Baum, nicht in den Artefakten.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       # `archiv-*` sind in diesem Lauf gebaut, `uebernommen-*` stammen aus einem
       # früheren Lauf auf demselben Baum. Beide tragen dieselben Dateinamen —
       # die Archive selbst bleiben also, wie sie sind.
@@ -437,6 +446,30 @@ jobs:
           print(f"{len(programme)} Programme in PROGRAMME.json aus {len(gefunden)} Archiven")
           PY
 
+      # Die Bibliothekseinträge als **eine** Datei: der quiver-Server gleicht
+      # damit seine Bibliothek ab, statt darauf zu warten, dass ein neues Feld
+      # (etwa der Schalter `execute` bei ABAP) oder `connectionTest` von Hand
+      # nachgetragen wird. Genau die Ausgabe von `quiver-<tool> eintrag`, nichts
+      # umbenannt, nach `id` sortiert.
+      #
+      # Erzeugt aus dem **Linux-x86_64-Archiv**: die Programme laufen auf diesem
+      # Läufer, es sind die ausgelieferten Bytes, und es entsteht kein zweiter
+      # Bau. Der Eintrag ist plattformneutral (`befehl` ist `quiver-<tool>`,
+      # nie ein Pfad), also genügt eine Plattform.
+      #
+      # Vor den Prüfsummen: `SHA256SUMS` deckt `ENTRIES.json` mit ab.
+      - name: Bibliothekseinträge
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          programme=$(mktemp -d)
+          # Das Archiv ist flach: die Programme liegen direkt darin. `quiver-rea`
+          # ist mit dabei und kann `eintrag` auch ohne seine Nutzlast.
+          tar -xzf release/quiver-tools-*-linux-x86_64.tar.gz -C "$programme"
+          verteilung/eintraege.sh "$programme" "$VERSION" release/ENTRIES.json
+          rm -rf "$programme"
+
       - name: Prüfsummen
         working-directory: release
         run: |
@@ -481,6 +514,13 @@ jobs:
           quiver-Server übernimmt die Archive und liefert jedem Gerät die
           Programme, die ihm zugewiesen sind. `quiver-<tool> eintrag` zeigt den
           Bibliothekseintrag.
+
+          Neben den Archiven liegt `ENTRIES.json`: die Bibliothekseinträge
+          **aller** Programme in einer Datei (`{ "version", "entries" }`, je
+          Eintrag genau die Ausgabe von `quiver-<tool> eintrag`, nach `id`
+          sortiert). quiver gleicht damit seine Bibliothek gegen dieses Release
+          ab — so kommen neue Felder und `connectionTest` an, ohne dass jemand
+          sie von Hand nachträgt.
 
           Jedes Programm wurde auf seinem System gestartet: `--version`,
           `eintrag` und ein MCP-Handschlag über Pipes (`initialize`,

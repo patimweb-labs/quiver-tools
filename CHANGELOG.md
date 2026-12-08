@@ -8,6 +8,25 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.11.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.10.1...v0.11.0) (2026-12-08)
+
+
+### Neu
+
+* **abap:** allgemeiner lesender ADT-Aufruf abap_adt_get ([f19ee4c](https://github.com/patimweb-labs/quiver-tools/commit/f19ee4cfa68c0a2ededa4dc8b5c47ba49a244260))
+* **abap:** BAdI-Implementierungen mit abap_enhancement_read lesen ([223115e](https://github.com/patimweb-labs/quiver-tools/commit/223115e4703bc20aceab769a985e2b3fb5acb03d))
+* **abap:** BSP- und UI5-Dateien mit abap_bsp_read lesen ([10fdea7](https://github.com/patimweb-labs/quiver-tools/commit/10fdea70db933f2f3cf695f401fc4790a82a054c))
+* **abap:** Hinweis zum Funktionsbaustein-Kopf, offene Tabellentypen vermerkt ([d3e7fd4](https://github.com/patimweb-labs/quiver-tools/commit/d3e7fd48a8a8b86a6e9317191e2f5941b267a306))
+* **abap:** Paket C – BAdI, Tabelleneinstellungen, BSP, ADT-GET, sourceFile ([3b1dac7](https://github.com/patimweb-labs/quiver-tools/commit/3b1dac78e92f6e9983a8d5433d0a0dea45c88769))
+* **abap:** Quelltext aus einer Datei im Arbeitsordner (sourceFile) ([8ffbab4](https://github.com/patimweb-labs/quiver-tools/commit/8ffbab44c54d9ed94b2a4105995802585cb7bd38))
+* **abap:** technische Einstellungen von Tabellen lesen ([9f1aac7](https://github.com/patimweb-labs/quiver-tools/commit/9f1aac7671fae980e874455a02b723913a1aa376))
+
+
+### Behoben
+
+* **abap:** abap_adt_get lehnt jeden kodierten Punkt im Pfad ab ([2ccbe33](https://github.com/patimweb-labs/quiver-tools/commit/2ccbe33b689f6fea9a9072ea0b27dfa291733eda))
+* **rea:** auf laufende Ghidra-Aufrufe warten, bevor die Laufzeit endet ([6eb2673](https://github.com/patimweb-labs/quiver-tools/commit/6eb2673b30570403089bd227d63d8677eddb47a8))
+
 ## [0.10.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.10.0...v0.10.1) (2026-12-08)
 
 

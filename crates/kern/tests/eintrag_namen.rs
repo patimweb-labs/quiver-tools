@@ -55,6 +55,9 @@ const PROGRAMME: &[Programm] = &[
             // Neu in Paket A2: ein eigener Schalter neben „schreiben“. Ein neuer
             // Name verdrängt keinen alten – der Client legt ihn neu an.
             "execute",
+            // Neu in Paket C (B4): der Arbeitsordner für `sourceFile`. Auch er
+            // ist neu und verdrängt keinen eingetragenen Wert.
+            "source_folder",
         ],
         umgebung: None,
     },

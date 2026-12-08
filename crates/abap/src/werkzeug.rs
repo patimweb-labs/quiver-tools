@@ -13,8 +13,8 @@ use quiver_tools_kern::{hinweis_zugang, Bericht, Feld, FeldArt, Profil, Werkzeug
 
 use crate::adt::client::{Anfrage, Client};
 use crate::systeme::{
-    Sammlung, AUSFUEHREN, BENUTZER, CA_ZERTIFIKAT, MANDANT, PASSWORT, SCHREIBEN, SPRACHE,
-    UNVERSCHLUESSELT, URL, ZERTIFIKAT_PRUEFEN,
+    Sammlung, AUSFUEHREN, BENUTZER, CA_ZERTIFIKAT, MANDANT, PASSWORT, QUELLORDNER, SCHREIBEN,
+    SPRACHE, UNVERSCHLUESSELT, URL, ZERTIFIKAT_PRUEFEN,
 };
 
 /// Kurzname: Teil der Werkzeugnamen (`abap_search`) und des Programms.
@@ -152,6 +152,19 @@ impl Werkzeug for Abap {
                         aus und kann Daten ändern. Unabhängig von ‚Schreiben erlauben‘.",
                 link: None,
             },
+            Feld {
+                name: QUELLORDNER,
+                titel: "Arbeitsordner für Quelltextdateien",
+                art: FeldArt::Ordner,
+                pflicht: false,
+                standard: None,
+                hilfe:
+                    "Ordner auf diesem Gerät, aus dem abap_write und abap_syntax_check eine \
+                        Quelldatei lesen dürfen (Parameter `sourceFile`). Nur Dateien innerhalb \
+                        dieses Ordners; Pfade nach außen und Symlinks dorthin sind gesperrt. Leer \
+                        heißt: `sourceFile` ist nicht verfügbar, der Quelltext geht über `source`.",
+                link: None,
+            },
         ]
     }
 
@@ -211,7 +224,8 @@ mod tests {
                 "ca_certificate",
                 "allow_insecure",
                 "write",
-                "execute"
+                "execute",
+                "source_folder"
             ]
         );
         // Reihenfolge und Art wie in der Aufgabe vorgegeben.
@@ -255,6 +269,16 @@ mod tests {
         assert!(felder[9].hilfe.contains("abap_classrun"));
         assert!(felder[9].hilfe.contains("Rechten des Benutzers"));
         assert!(felder[9].hilfe.contains("Unabhängig"));
+        // Der Arbeitsordner für Quelltextdateien (Paket C, B4): Art „Ordner“,
+        // optional, und die Hilfe nennt beide Werkzeuge und die Sperre.
+        let ordner = &felder[10];
+        assert_eq!(ordner.name, QUELLORDNER);
+        assert_eq!(ordner.art, FeldArt::Ordner);
+        assert!(!ordner.pflicht);
+        assert_eq!(ordner.standard, None);
+        assert!(ordner.hilfe.contains("sourceFile"));
+        assert!(ordner.hilfe.contains("abap_write"));
+        assert!(ordner.hilfe.contains("Symlinks"));
         // Alle Hilfe-Texte erklären das Feld, keiner ist leer.
         assert!(felder.iter().all(|feld| !feld.hilfe.is_empty()));
     }

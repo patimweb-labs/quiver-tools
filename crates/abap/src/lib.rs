@@ -19,6 +19,7 @@
 //! | [`refactoring`] | Paketwechsel: Entwurf, Umbau, erprobte Objektarten | keiner |
 //! | [`teile`] | Klassen-Includes, Zeilenenden, Kürzungsschutz | keiner |
 //! | [`bsp`] | BSP-/UI5-Dateien: Adressen der Ablage | keiner |
+//! | [`quellordner`] | Quelltext aus einer Datei im Arbeitsordner (`sourceFile`) | Dateisystem |
 //! | [`fugr`] | Includes von Funktionsgruppen: Gruppe, Sperr- und Schreibadresse | keiner |
 //! | [`sql`] | „nur ein SELECT“ für die Datenvorschau | keiner |
 //! | [`format`] | reine Funktionen: Daten → Text | keiner |
@@ -35,6 +36,7 @@ pub mod format;
 pub mod fugr;
 pub mod meldungen;
 pub mod paket;
+pub mod quellordner;
 pub mod refactoring;
 pub mod schreiben;
 pub mod server;

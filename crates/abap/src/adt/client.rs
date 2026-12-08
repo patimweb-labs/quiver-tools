@@ -501,6 +501,7 @@ mod tests {
             schreiben: true,
             ausfuehren: true,
             ca_zertifikat: None,
+            quellordner: None,
             hindernis: None,
         }
     }

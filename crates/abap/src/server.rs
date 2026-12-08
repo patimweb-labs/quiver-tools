@@ -57,6 +57,7 @@ use crate::format;
 use crate::fugr;
 use crate::meldungen;
 use crate::paket;
+use crate::quellordner::Quellordner;
 use crate::refactoring;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
@@ -300,8 +301,10 @@ impl AbapServer {
             lesend::<SyntaxParam>(
                 "abap_syntax_check",
                 "Syntax check",
-                "Checks a source for syntax errors. Without `source` the stored main source is \
-                 checked; with `source` the one passed in – nothing is saved.",
+                "Checks a source for syntax errors. Without `source`/`sourceFile` the stored \
+                 main source is checked; with `source` or `sourceFile` the one passed in – exactly \
+                 one of the two, nothing is saved. `sourceFile` is read from the system's work \
+                 folder (`source_folder`), like in abap_write.",
             ),
             lesend::<TestParam>(
                 "abap_unit_test",
@@ -470,7 +473,11 @@ impl AbapServer {
                  `/sap/bc/adt/functions/groups/<fugr>/includes/<inc>/source/main`: `/programs/includes` \
                  answers \"syntax cannot be used for an object name\". Reading stays there. \
                  At most 2 MB, customer namespace only, only \
-                 with `write` switched on. Activate afterwards with abap_activate.",
+                 with `write` switched on. Activate afterwards with abap_activate. Instead of \
+                 `source` a file may be passed with `sourceFile` – exactly one of the two –, read \
+                 from the work folder the user configured for the system (`source_folder`): only \
+                 files inside it, symlinks out of it are refused, at most 2 MB, UTF-8 only. Line \
+                 endings and the `allow_shrink` check behave exactly as with `source`.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
@@ -1008,6 +1015,27 @@ impl AbapServer {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
+        // Ohne `source`/`sourceFile` wird der gespeicherte Quelltext geprüft;
+        // beide zusammen sind ein Widerspruch – geprüft **vor** jeder Anfrage.
+        let aus_datei = p
+            .source_file
+            .as_deref()
+            .map(str::trim)
+            .filter(|pfad| !pfad.is_empty());
+        if p.source.is_some() && aus_datei.is_some() {
+            return Err(McpError::invalid_params(
+                "Bitte genau eins von `source` und `sourceFile` angeben – beide zusammen sind \
+                 widersprüchlich."
+                    .to_string(),
+                None,
+            ));
+        }
+        let inhalt = match (p.source.as_deref(), aus_datei) {
+            (Some(quelle), _) => Some(quelle.to_string()),
+            (None, Some(datei)) => Some(quelle_aus(&system, None, Some(datei))?),
+            (None, None) => None,
+        };
+
         let objekt_param = ObjektParam {
             system: p.system.clone(),
             name: p.name.clone(),
@@ -1017,8 +1045,7 @@ impl AbapServer {
         let object = self.aufloesen(&system, &objekt_param).await?;
         let client = Self::client(&system)?;
 
-        // Ohne `source` wird der gespeicherte Quelltext geprüft.
-        let quelle = match p.source.clone() {
+        let quelle = match inhalt {
             Some(quelle) => quelle,
             None => client
                 .holen(
@@ -1574,12 +1601,15 @@ impl AbapServer {
 
         let objekt_param = p.objekt_param();
         self.namensraum_pruefen(&objekt_param)?;
-        if p.source.len() > schreiben::MAX_QUELLE {
+        // Der Quelltext kommt aus `source` **oder** aus einer Datei im
+        // Arbeitsordner (`sourceFile`) – genau eins von beiden.
+        let quelle = quelle_aus(&system, p.source.as_deref(), p.source_file.as_deref())?;
+        if quelle.len() > schreiben::MAX_QUELLE {
             return Err(McpError::invalid_params(
                 format!(
-                    "`source` ist zu groß ({} Bytes); höchstens {} Bytes (2 MB) gehen in einem \
+                    "Die Quelle ist zu groß ({} Bytes); höchstens {} Bytes (2 MB) gehen in einem \
                      Aufruf.",
-                    p.source.len(),
+                    quelle.len(),
                     schreiben::MAX_QUELLE
                 ),
                 None,
@@ -1610,14 +1640,14 @@ impl AbapServer {
         let leseadresse = art.lese_url(&objekt.objekt_url, &objekt.quelltext_url);
         if !p.allow_shrink.unwrap_or(false) {
             if let Some(gespeichert) = self.gespeicherte_quelle(&system, &leseadresse).await {
-                if teile::zu_kurz(&p.source, &gespeichert) {
+                if teile::zu_kurz(&quelle, &gespeichert) {
                     return Err(McpError::invalid_params(
                         format!(
                             "Die neue Quelle ist deutlich kürzer als die gespeicherte ({} statt \
                              {} Zeichen ohne Leerraum) – wer eine gekürzte Antwort zurückschreibt, \
                              verliert Code. Bitte die vollständige Quelle schreiben oder \
                              `allow_shrink: true` setzen, wenn die Kürzung gewollt ist.",
-                            teile::ohne_leerraum(&p.source),
+                            teile::ohne_leerraum(&quelle),
                             teile::ohne_leerraum(&gespeichert)
                         ),
                         None,
@@ -1638,7 +1668,7 @@ impl AbapServer {
                     objekt: &objekt,
                     art,
                     ziel: &ziel,
-                    quelle: &p.source,
+                    quelle: &quelle,
                 },
                 p.transport.as_deref(),
                 &sperrung,
@@ -1656,11 +1686,11 @@ impl AbapServer {
             name: &objekt.name,
             include: (!art.ist_haupt()).then(|| art.name()),
             funktionsgruppe: fugr::fund(&objekt).map(|fund| fund.gruppe),
-            zeichen: teile::zeilenenden(&p.source).chars().count(),
+            zeichen: teile::zeilenenden(&quelle).chars().count(),
             freigegeben,
             angelegt: geschrieben.angelegt,
             // Ein leerer Quelltext heißt bei einem Include „bleibt leer stehen“.
-            leer: !art.ist_haupt() && p.source.trim().is_empty(),
+            leer: !art.ist_haupt() && quelle.trim().is_empty(),
             auftrag: geschrieben.auftrag.as_deref(),
         })))
     }
@@ -3738,6 +3768,43 @@ fn benutzer(genannt: &Option<String>, system: &System) -> String {
         .unwrap_or_else(|| system.benutzer.to_uppercase())
 }
 
+/// Der Quelltext aus `source` oder `sourceFile` – genau eins von beiden.
+///
+/// `sourceFile` liest **nur** aus dem Arbeitsordner des Systems (Feld
+/// `source_folder`); ohne eingetragenen Ordner kommt eine Meldung statt einer
+/// Datei (Paket C, Punkt B4).
+fn quelle_aus(
+    system: &System,
+    quelle: Option<&str>,
+    datei: Option<&str>,
+) -> Result<String, McpError> {
+    let datei = datei.map(str::trim).filter(|pfad| !pfad.is_empty());
+    match (quelle, datei) {
+        (Some(_), Some(_)) => Err(McpError::invalid_params(
+            "Bitte genau eins von `source` und `sourceFile` angeben – beide zusammen sind \
+             widersprüchlich."
+                .to_string(),
+            None,
+        )),
+        (None, None) => Err(McpError::invalid_params(
+            "Bitte `source` (der Quelltext selbst) oder `sourceFile` (eine Datei im \
+             Arbeitsordner) angeben."
+                .to_string(),
+            None,
+        )),
+        (Some(quelle), None) => Ok(quelle.to_string()),
+        (None, Some(datei)) => quellordner(system)?
+            .lesen(datei)
+            .map_err(|fehler| McpError::invalid_params(format!("{}: {fehler}", system.name), None)),
+    }
+}
+
+/// Der Arbeitsordner dieses Systems als [`Quellordner`].
+fn quellordner(system: &System) -> Result<Quellordner, McpError> {
+    Quellordner::neu(system.quellordner.as_deref())
+        .map_err(|fehler| McpError::invalid_params(format!("{}: {fehler}", system.name), None))
+}
+
 /// Aus einem ADT-Fehler wird ein MCP-Fehler – mit Systemnamen, nie mit Geheimnis.
 fn fehler_zu_mcp(system: &System, fehler: AdtFehler) -> McpError {
     let text = format!("{}: {fehler}", system.name);
@@ -3897,8 +3964,13 @@ pub struct SyntaxParam {
     #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Zu prüfender Quelltext. Ohne Angabe wird der gespeicherte geprüft.
+    /// Genau eins von `source` und `sourceFile`.
     #[serde(default)]
     pub source: Option<String>,
+    /// Eine Datei im Arbeitsordner statt `source` (höchstens 2 MB, UTF-8).
+    /// Genau eins von `source` und `sourceFile`.
+    #[serde(default, rename = "sourceFile", alias = "source_file")]
+    pub source_file: Option<String>,
 }
 
 /// Parameter von `abap_unit_test`.
@@ -4227,8 +4299,14 @@ pub struct SchreibParam {
     /// Art als Hinweis für die Suche.
     #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
-    /// Der vollständige neue Quelltext (höchstens 2 MB).
-    pub source: String,
+    /// Der vollständige neue Quelltext (höchstens 2 MB). Genau eins von
+    /// `source` und `sourceFile`.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Eine Datei im Arbeitsordner statt `source` (höchstens 2 MB, UTF-8).
+    /// Genau eins von `source` und `sourceFile`.
+    #[serde(default, rename = "sourceFile", alias = "source_file")]
+    pub source_file: Option<String>,
     /// Transportauftrag, z. B. `DEVK900123`.
     #[serde(default)]
     pub transport: Option<String>,
@@ -4714,6 +4792,7 @@ mod tests {
             schreiben: true,
             ausfuehren: true,
             ca_zertifikat: None,
+            quellordner: None,
             hindernis: None,
         }
     }

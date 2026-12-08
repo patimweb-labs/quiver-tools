@@ -106,6 +106,56 @@ fn server_mit_zwei_systemen(adresse: &str) -> AbapServer {
     )
 }
 
+/// Ein Server, dessen System einen Arbeitsordner für Quelltextdateien hat
+/// (Feld `source_folder`, Paket C/B4).
+fn server_mit_ordner(adresse: &str, ordner: &std::path::Path) -> AbapServer {
+    let mut eintrag = eintrag(adresse, "dev-100", PASSWORT);
+    eintrag.werte.insert(
+        "source_folder".to_string(),
+        ordner.to_str().unwrap().to_string(),
+    );
+    AbapServer::mit(
+        Zugang::mit_umgebung(&Abap, |_| None),
+        Ok(Sammlung::aus_zugaengen(vec![eintrag]).unwrap()),
+    )
+}
+
+/// Ein eigener Ordner je Test – ohne zusätzliche Abhängigkeit.
+struct Testordner(std::path::PathBuf);
+
+impl Testordner {
+    fn neu() -> Testordner {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ZAEHLER: AtomicUsize = AtomicUsize::new(0);
+        let pfad = std::env::temp_dir().join(format!(
+            "quiver-abap-werkzeuge-{}-{}",
+            std::process::id(),
+            ZAEHLER.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&pfad).unwrap();
+        Testordner(pfad)
+    }
+
+    fn pfad(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn schreibe(&self, name: &str, inhalt: &[u8]) -> std::path::PathBuf {
+        let ziel = self.0.join(name);
+        if let Some(eltern) = ziel.parent() {
+            std::fs::create_dir_all(eltern).unwrap();
+        }
+        std::fs::write(&ziel, inhalt).unwrap();
+        ziel
+    }
+}
+
+impl Drop for Testordner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 async fn aufruf(
     server: &AbapServer,
     name: &str,
@@ -5000,4 +5050,201 @@ async fn ein_lokales_unterpaket_traegt_jedes_anlegende_werkzeug() {
     )
     .await;
     assert!(text.contains("nach $TMP_DEMO gewechselt"), "{text}");
+}
+
+// ------------------------------------------- Quelltext aus einer Datei (B4)
+
+/// `abap_write` nimmt statt `source` eine Datei aus dem Arbeitsordner.
+#[tokio::test]
+async fn write_liest_den_quelltext_aus_einer_datei_im_arbeitsordner() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    // CRLF und LF gemischt: geschrieben wird mit genau einem `\r\n`.
+    ordner.schreibe("src/zcl_demo.clas.abap", NEUER_QUELLTEXT.as_bytes());
+    let server = server_mit_ordner(&attrappe.adresse, ordner.pfad());
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "sourceFile": "src/zcl_demo.clas.abap" }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben"), "{text}");
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("zcl_demo", "PUT")
+        .pop()
+        .expect("kein PUT");
+    let erwartet = NEUER_QUELLTEXT.replace("\r\n", "\n").replace('\n', "\r\n");
+    assert_eq!(put.rumpf, erwartet);
+    // Gesperrt und wieder freigegeben wie bei `source`.
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+/// Genau eins von `source` und `sourceFile` – sonst keine Anfrage.
+#[tokio::test]
+async fn write_verlangt_genau_eine_quelle() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    ordner.schreibe("a.abap", NEUER_QUELLTEXT.as_bytes());
+    let server = server_mit_ordner(&attrappe.adresse, ordner.pfad());
+
+    for argumente in [
+        json!({ "name": "ZCL_DEMO" }),
+        json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT, "sourceFile": "a.abap" }),
+    ] {
+        let fehler = aufruf(&server, "abap_write", argumente.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("`source`") && fehler.message.contains("sourceFile"),
+            "{argumente}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "ohne Quelle darf keine Anfrage hinausgehen"
+    );
+}
+
+/// Ohne eingetragenen Ordner wird nichts gelesen – mit klarer Meldung.
+#[tokio::test]
+async fn write_ohne_arbeitsordner_liest_keine_datei() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    let datei = ordner.schreibe("a.abap", NEUER_QUELLTEXT.as_bytes());
+    // Der Server kennt keinen `source_folder`.
+    let server = server(&attrappe.adresse);
+
+    for pfad in ["a.abap".to_string(), datei.to_str().unwrap().to_string()] {
+        let fehler = aufruf(
+            &server,
+            "abap_write",
+            json!({ "name": "ZCL_DEMO", "sourceFile": pfad }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            fehler.message.contains("kein Arbeitsordner"),
+            "{}",
+            fehler.message
+        );
+        assert!(
+            fehler.message.contains("quiver-Fenster"),
+            "{}",
+            fehler.message
+        );
+    }
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+/// Ein Symlink nach draußen, `..`, eine zu große Datei und kein UTF-8 werden
+/// abgelehnt, bevor eine Anfrage hinausgeht.
+#[tokio::test]
+async fn write_liest_nichts_ausserhalb_des_arbeitsordners() {
+    let attrappe = Attrappe::starte().await;
+    let innen = Testordner::neu();
+    let aussen = Testordner::neu();
+    aussen.schreibe("geheim.abap", NEUER_QUELLTEXT.as_bytes());
+    innen.schreibe("gut.abap", NEUER_QUELLTEXT.as_bytes());
+    ganz_gross(&innen);
+    innen.schreibe("latin1.abap", b"REPORT z. \"Gr\xfc\xdfe\r\n");
+    let server = server_mit_ordner(&attrappe.adresse, innen.pfad());
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            aussen.pfad().join("geheim.abap"),
+            innen.pfad().join("verweis.abap"),
+        )
+        .unwrap();
+    }
+
+    let mut faelle = vec![
+        ("../raus.abap".to_string(), "außerhalb"),
+        ("gut/../../raus.abap".to_string(), "außerhalb"),
+        ("riesig.abap".to_string(), "größer als"),
+        ("latin1.abap".to_string(), "kein UTF-8"),
+        ("gibtsnicht.abap".to_string(), "lässt sich nicht lesen"),
+    ];
+    #[cfg(unix)]
+    faelle.push(("verweis.abap".to_string(), "außerhalb des Arbeitsordners"));
+    #[cfg(unix)]
+    faelle.push((
+        aussen
+            .pfad()
+            .join("geheim.abap")
+            .to_str()
+            .unwrap()
+            .to_string(),
+        "außerhalb des Arbeitsordners",
+    ));
+
+    for (pfad, erwartet) in faelle {
+        let fehler = aufruf(
+            &server,
+            "abap_write",
+            json!({ "name": "ZCL_DEMO", "sourceFile": pfad }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            fehler.message.contains(erwartet),
+            "{pfad}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "eine abgelehnte Datei darf keine Anfrage auslösen"
+    );
+}
+
+/// Eine Datei über 2 MB entsteht im Testordner.
+fn ganz_gross(ordner: &Testordner) {
+    let mut inhalt = String::with_capacity(2 * 1024 * 1024 + 1);
+    while inhalt.len() <= 2 * 1024 * 1024 {
+        inhalt.push_str("REPORT z.\r\n");
+    }
+    ordner.schreibe("riesig.abap", inhalt.as_bytes());
+}
+
+/// `abap_syntax_check` liest die zu prüfende Quelle ebenfalls aus der Datei.
+#[tokio::test]
+async fn syntaxcheck_liest_den_quelltext_aus_einer_datei() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    ordner.schreibe("pruefen.abap", b"REPORT zdemo.\r\ndata(x) = 1.\r\n");
+    let server = server_mit_ordner(&attrappe.adresse, ordner.pfad());
+
+    let text = antwort(
+        &server,
+        "abap_syntax_check",
+        json!({ "name": "ZCL_DEMO", "sourceFile": "pruefen.abap" }),
+    )
+    .await;
+    assert!(text.contains("Meldung(en)"), "{text}");
+
+    let post = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/checkruns", "POST")
+        .pop()
+        .expect("kein Syntaxcheck");
+    let erwartet = BASE64.encode("REPORT zdemo.\r\ndata(x) = 1.\r\n");
+    assert!(post.rumpf.contains(&erwartet), "{}", post.rumpf);
+
+    // Beide Quellen zusammen sind ein Widerspruch – ohne Anfrage.
+    let vorher = attrappe.aufzeichnung.alle().len();
+    let fehler = aufruf(
+        &server,
+        "abap_syntax_check",
+        json!({ "name": "ZCL_DEMO", "source": "REPORT z.", "sourceFile": "pruefen.abap" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("genau eins"), "{}", fehler.message);
+    assert_eq!(attrappe.aufzeichnung.alle().len(), vorher);
 }

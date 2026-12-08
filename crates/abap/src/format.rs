@@ -1503,6 +1503,7 @@ mod tests {
             schreiben: false,
             ausfuehren: false,
             ca_zertifikat: None,
+            quellordner: None,
             hindernis: None,
         }
     }

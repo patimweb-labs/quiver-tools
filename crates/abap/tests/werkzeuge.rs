@@ -2968,6 +2968,17 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(bsp.contains("%2f"), "{bsp}");
     assert!(bsp.contains("Read only"), "{bsp}");
 
+    // Punkt 6/Funktionsbaustein: die Regeln des FB-Kopfes stehen dort, wo
+    // geschrieben wird – nicht nur in der Anleitung.
+    for name in ["abap_create_object", "abap_write"] {
+        let text = beschreibung(name);
+        assert!(text.contains("CHANGING"), "{name}: {text}");
+        assert!(text.contains("TABLES"), "{name}: {text}");
+        assert!(text.contains("STRUCTURE"), "{name}: {text}");
+        assert!(text.contains("LIKE"), "{name}: {text}");
+        assert!(text.contains("FUGR/FF"), "{name}: {text}");
+    }
+
     // Punkt 18: der allgemeine Aufruf – GET only, kein freier Kopf.
     let adt_get = beschreibung("abap_adt_get");
     assert!(adt_get.contains("GET only"), "{adt_get}");

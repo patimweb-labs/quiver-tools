@@ -239,7 +239,10 @@ instead of a tool of its own.
 
 Two things in the function module header are SAP's own and are passed through
 unchanged: `CHANGING` has to stand **before** `TABLES`, and `STRUCTURE` is
-refused where `LIKE` works.
+refused where `LIKE` works. The tools name both rules where the source is written
+— in the description of `abap_create_object` and `abap_write` — because a
+refused activation with “CHANGING must be before TABLES” is otherwise a puzzle:
+the tool does not rewrite the header, it reports SAP's message unchanged.
 
 ## Deleting
 

@@ -477,7 +477,9 @@ impl AbapServer {
                  `source` a file may be passed with `sourceFile` – exactly one of the two –, read \
                  from the work folder the user configured for the system (`source_folder`): only \
                  files inside it, symlinks out of it are refused, at most 2 MB, UTF-8 only. Line \
-                 endings and the `allow_shrink` check behave exactly as with `source`.",
+                 endings and the `allow_shrink` check behave exactly as with `source`. A function \
+                 module (`FUGR/FF`) keeps SAP's own rules in its header: `CHANGING` has to stand \
+                 **before** `TABLES`, and `STRUCTURE` is refused where `LIKE` works.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
@@ -497,7 +499,10 @@ impl AbapServer {
                  module is created under it and takes its package, so `parentName` is optional and \
                  `language` has no effect. Returns the address of the new object; the module's \
                  source goes to `/sap/bc/adt/functions/groups/<fugr>/fmodules/<fm>` with \
-                 abap_write.",
+                 abap_write. In the module header `CHANGING` has to stand **before** `TABLES`, \
+                 and `STRUCTURE` is refused where `LIKE` works – both are SAP's own rules and the \
+                 tool passes the source through unchanged, so it names them here rather than \
+                 guessing what was meant.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",

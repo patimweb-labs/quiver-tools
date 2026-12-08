@@ -10,8 +10,9 @@ use quiver_tools_kern::kuerzen;
 
 use crate::adt::daten::{
     Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, DumpKopf, DumpSeite,
-    Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung, Testklasse, Textelement,
-    Transport, Transportdetail, Treffer, Verwendung,
+    Erweiterung, Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung,
+    Tabelleneinstellungen, Testklasse, Textelement, Transport, Transportdetail, Treffer,
+    Verwendung,
 };
 use crate::systeme::System;
 use crate::werkzeug::TITEL;
@@ -1239,6 +1240,248 @@ pub fn meldungen_gesetzt(
     text
 }
 
+/// `abap_enhancement_read`: eine BAdI-Implementierung (Punkt 14).
+///
+/// Erkennt der Leser die Antwortform nicht, steht der Rohtext (gekürzt, mit
+/// dem Hinweis **vorn**) darunter – eine Auskunft ist besser als ein Fehler.
+pub fn erweiterung(
+    name: &str,
+    url: &str,
+    daten: &Erweiterung,
+    roh: &str,
+    max_zeichen: usize,
+) -> String {
+    let mut kopf = name.to_string();
+    let mut zusatz: Vec<String> = Vec::new();
+    if !daten.typ.is_empty() {
+        zusatz.push(daten.typ.clone());
+    }
+    if !daten.paket.is_empty() {
+        zusatz.push(daten.paket.clone());
+    }
+    zusatz.push(match daten.aktiv {
+        Some(true) => "aktiv".to_string(),
+        Some(false) => "inaktiv".to_string(),
+        None => "aktiv: keine Angabe".to_string(),
+    });
+    kopf.push_str(&format!(" ({}, {url})", zusatz.join(", ")));
+    if !daten.beschreibung.is_empty() {
+        kopf.push_str(&format!(" – {}", daten.beschreibung));
+    }
+
+    let mut text = format!("BAdI-Implementierung {kopf}");
+    let feld = |wert: &str| {
+        if wert.is_empty() {
+            "(keine Angabe im XML)".to_string()
+        } else {
+            wert.to_string()
+        }
+    };
+    text.push_str(&format!(
+        "\n  BAdI-Definition: {}",
+        feld(&daten.badi_definition)
+    ));
+    let klasse = if daten.klasse_url.is_empty() {
+        feld(&daten.klasse)
+    } else {
+        format!("{} ({})", feld(&daten.klasse), daten.klasse_url)
+    };
+    text.push_str(&format!("\n  Implementierende Klasse: {klasse}"));
+    let filter: Vec<String> = daten
+        .filter
+        .iter()
+        .map(|filter| {
+            if filter.name.is_empty() {
+                filter.wert.clone()
+            } else {
+                format!("{} = {}", filter.name, filter.wert)
+            }
+        })
+        .collect();
+    if filter.is_empty() {
+        text.push_str("\n  Filter: (keine)");
+    } else {
+        text.push_str(&format!("\n  Filter: {}", filter.join(", ")));
+    }
+
+    if daten.unbekannt() {
+        let (gekuerzt, weggelassen) = kuerzen(roh, max_zeichen);
+        text.push_str("\nDie Antwortform ist unbekannt – keines der Felder war zu erkennen.");
+        if let Some(weggelassen) = weggelassen {
+            text.push_str(&format!(
+                "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+                 Zeichen fehlen.",
+                gekuerzt.chars().count(),
+                roh.chars().count()
+            ));
+        }
+        text.push_str("\nRohtext der Antwort:\n");
+        text.push_str(&gekuerzt);
+    }
+
+    text.push_str(
+        "\nNur lesen: ADT kann eine BAdI-Implementierung nicht ändern – ein POST auf \
+         /sap/bc/adt/enhancements/enhoxhb hinterlässt einen leeren TADIR-Eintrag. Anlegen und \
+         Ändern geht in der SE19.",
+    );
+    text
+}
+
+/// `abap_table_settings`: die technischen Einstellungen einer Tabelle
+/// (Punkt 16).
+///
+/// Erkennt der Leser die Antwortform nicht, steht der Rohtext (gekürzt, mit
+/// dem Hinweis **vorn**) darunter: eine Auskunft ist besser als ein Fehler,
+/// und der Agent kann selbst nachsehen, was das System geschickt hat.
+pub fn tabelleneinstellungen(
+    daten: &Tabelleneinstellungen,
+    url: &str,
+    roh: &str,
+    max_zeichen: usize,
+) -> String {
+    let leer = |wert: &str| {
+        if wert.is_empty() {
+            "(keine Angabe im XML)".to_string()
+        } else {
+            wert.to_string()
+        }
+    };
+    let mut text = format!(
+        "Technische Einstellungen von {} ({url}):\n  Datenart: {}\n  Größenkategorie: {}\n  \
+         Pufferung: {}",
+        daten.name,
+        leer(&daten.datenart),
+        leer(&daten.groessenkategorie),
+        leer(&daten.pufferung)
+    );
+
+    if daten.unbekannt() {
+        let (gekuerzt, weggelassen) = kuerzen(roh, max_zeichen);
+        text.push_str("\nDie Antwortform ist unbekannt – keines der Felder war zu erkennen.");
+        if let Some(weggelassen) = weggelassen {
+            text.push_str(&format!(
+                "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+                 Zeichen fehlen.",
+                gekuerzt.chars().count(),
+                roh.chars().count()
+            ));
+        }
+        text.push_str("\nRohtext der Antwort:\n");
+        text.push_str(&gekuerzt);
+    }
+
+    text.push_str(
+        "\nNur lesen: dieselben Werte stehen in der SE11 unter „Technische Einstellungen“ – \
+         ändern lassen sie sich dort (dieses Werkzeug schreibt nicht).",
+    );
+    text
+}
+
+/// `abap_bsp_read`: die Ordnerliste einer UI5-App (Punkt 17).
+///
+/// Ist die Antwort keine erkennbare Liste, steht der Rohtext (gekürzt, Hinweis
+/// **vorn**) darunter.
+pub fn bsp_liste(
+    app: &str,
+    url: &str,
+    eintraege: &[String],
+    roh: &str,
+    max_zeichen: usize,
+) -> String {
+    let mut text = format!(
+        "UI5-BSP-App {app} ({url}, {} Eintrag/Einträge):",
+        eintraege.len()
+    );
+    if eintraege.is_empty() {
+        let (gekuerzt, weggelassen) = kuerzen(roh, max_zeichen);
+        text.push_str(
+            "\nKeine Ordnerliste zu erkennen – die Antwort kam in einer unbekannten Form.",
+        );
+        if let Some(weggelassen) = weggelassen {
+            text.push_str(&format!(
+                "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+                 Zeichen fehlen.",
+                gekuerzt.chars().count(),
+                roh.chars().count()
+            ));
+        }
+        text.push_str("\nRohtext der Antwort:\n");
+        text.push_str(&gekuerzt);
+    } else {
+        for eintrag in eintraege {
+            text.push_str(&format!("\n  {eintrag}"));
+        }
+        text.push_str(
+            "\nEine Datei lesen: dasselbe Werkzeug mit `path` (Ordner mit `/`, z. B. \
+             `webapp/Component.js`).",
+        );
+    }
+    text.push_str("\nNur lesen: der Ablagedienst ist über ADT nur lesbar.");
+    text
+}
+
+/// `abap_bsp_read`: eine Datei aus einer UI5-App (Punkt 17).
+///
+/// Der Inhalt wird **nicht** umgeschrieben (eine `.js`- oder `.xml`-Datei ist
+/// kein HTML); gekürzt wird mit dem Hinweis **vorn**.
+pub fn bsp_datei(app: &str, pfad: &str, url: &str, inhalt: &str, max_zeichen: usize) -> String {
+    let (gekuerzt, weggelassen) = kuerzen(inhalt, max_zeichen);
+    let mut text = format!(
+        "Datei {pfad} aus UI5-BSP-App {app} ({url}, {} Zeichen, {} Zeile(n)):",
+        inhalt.chars().count(),
+        inhalt.lines().count()
+    );
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} Zeichen \
+             fehlen – der Ausschnitt ist unvollständig.",
+            gekuerzt.chars().count(),
+            inhalt.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
+/// `abap_adt_get`: ein allgemeiner lesender ADT-Aufruf (Punkt 18).
+///
+/// Der Kürzungshinweis steht **vorn** und nennt die Gesamtlänge – wer nur den
+/// Anfang sieht, soll nicht glauben, das sei die ganze Antwort.
+pub fn adt_get(
+    pfad: &str,
+    abfrage: &[(String, String)],
+    inhalt: &str,
+    max_zeichen: usize,
+) -> String {
+    let zusatz: Vec<String> = abfrage
+        .iter()
+        .map(|(name, wert)| format!("{name}={wert}"))
+        .collect();
+    let adresse = if zusatz.is_empty() {
+        pfad.to_string()
+    } else {
+        format!("{pfad}?{}", zusatz.join("&"))
+    };
+    let (gekuerzt, weggelassen) = kuerzen(inhalt, max_zeichen);
+    let mut text = format!(
+        "GET {adresse} ({} Zeichen, {} Zeile(n)):",
+        inhalt.chars().count(),
+        inhalt.lines().count()
+    );
+    if let Some(weggelassen) = weggelassen {
+        text.push_str(&format!(
+            "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} Zeichen \
+             fehlen – die Antwort ist unvollständig.",
+            gekuerzt.chars().count(),
+            inhalt.chars().count()
+        ));
+    }
+    text.push('\n');
+    text.push_str(&gekuerzt);
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1260,6 +1503,7 @@ mod tests {
             schreiben: false,
             ausfuehren: false,
             ca_zertifikat: None,
+            quellordner: None,
             hindernis: None,
         }
     }

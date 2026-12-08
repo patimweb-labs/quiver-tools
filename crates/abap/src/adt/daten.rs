@@ -1380,6 +1380,243 @@ pub fn textelemente_url(typ: &str, name: &str) -> String {
     format!("/sap/bc/adt/textelements/{art}/{kodiert}")
 }
 
+// ------------------------------------- BAdI-Implementierung (Paket C, Punkt 14)
+
+/// Ein Filterwert einer BAdI-Implementierung.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Filterwert {
+    pub name: String,
+    pub wert: String,
+}
+
+/// Eine BAdI-Implementierung (`ENHO/XHB`, Paket C, Punkt 14).
+///
+/// ADT liefert das Objekt als XML; die Feldnamen sind bei `abap-adt-api`
+/// abgelesen (`build/api/enhancements.*`), die genaue Form ist aber **nicht**
+/// am echten System geprüft. Darum sucht [`erweiterung`] jedes Feld unter
+/// mehreren möglichen Namen und meldet `None`, was es nicht findet – geraten
+/// wird nichts.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Erweiterung {
+    /// Der Name der Implementierung (`ENHO`-Objekt), z. B. `ZDEMO_ENH`.
+    pub name: String,
+    /// `ENHO/XHB` oder was das System nennt.
+    pub typ: String,
+    pub beschreibung: String,
+    pub paket: String,
+    /// Die BAdI-Definition, zu der die Implementierung gehört.
+    pub badi_definition: String,
+    /// Die implementierende Klasse.
+    pub klasse: String,
+    /// Die Adresse der Klasse, falls das XML eine nennt.
+    pub klasse_url: String,
+    pub filter: Vec<Filterwert>,
+    /// `Some(false)` heißt: die Implementierung ist inaktiv.
+    pub aktiv: Option<bool>,
+}
+
+impl Erweiterung {
+    /// Hat der Leser **nichts** erkannt? Dann ist die Antwortform unbekannt und
+    /// der Rohtext die bessere Auskunft.
+    pub fn unbekannt(&self) -> bool {
+        self.badi_definition.is_empty() && self.klasse.is_empty() && self.filter.is_empty()
+    }
+}
+
+/// Eine BAdI-Implementierung aus dem XML von
+/// `GET /sap/bc/adt/enhancements/enhoxhb/<enho>`.
+pub fn erweiterung(xml: &str) -> Result<Erweiterung, AdtFehler> {
+    let baum = baum(xml)?;
+    let wurzel = baum.kinder.first().ok_or_else(|| AdtFehler::Antwort {
+        text: "Zu dieser BAdI-Implementierung kam eine leere Antwort.".to_string(),
+    })?;
+
+    // Der eigentliche Inhalt steht unter einem `badi`-Element, wenn es eines
+    // gibt; sonst gilt die Wurzel.
+    let inhalt = finde(
+        wurzel,
+        &["badi", "badiImplementation", "enhoxhbEnhancement"],
+    )
+    .unwrap_or(wurzel);
+
+    let definition = finde(
+        inhalt,
+        &["badiDefinition", "badiDef", "badiName", "enhancementSpot"],
+    );
+    let klasse = finde(
+        inhalt,
+        &["implementingClass", "class", "implementingObject"],
+    );
+
+    let mut filter = Vec::new();
+    for knoten in nachfahren(inhalt, &["filter", "filterValue", "badiFilter"]) {
+        let name = wert_aus(knoten, &["name", "filterName", "fieldName"]);
+        let wert = wert_aus(knoten, &["value", "filterValue", "low"]);
+        if !name.is_empty() || !wert.is_empty() {
+            filter.push(Filterwert { name, wert });
+        }
+    }
+
+    Ok(Erweiterung {
+        name: attr(wurzel, "name").to_uppercase(),
+        typ: attr(wurzel, "type"),
+        beschreibung: attr(wurzel, "description"),
+        paket: wurzel
+            .kind("packageRef")
+            .map(|knoten| attr(knoten, "name"))
+            .unwrap_or_default(),
+        badi_definition: definition
+            .map(|knoten| wert_aus(knoten, &["name", "badiDefinition"]))
+            .unwrap_or_default(),
+        klasse: klasse
+            .map(|knoten| wert_aus(knoten, &["name", "class", "globalClass"]))
+            .unwrap_or_default(),
+        klasse_url: klasse
+            .map(|knoten| wert_aus(knoten, &["uri", "classUri"]))
+            .unwrap_or_default(),
+        filter,
+        aktiv: aktiv_aus(inhalt),
+    })
+}
+
+/// Den ersten Nachfahren mit einem dieser Namen finden (Tiefensuche).
+fn finde<'a>(knoten: &'a Knoten, namen: &[&str]) -> Option<&'a Knoten> {
+    for name in namen {
+        if let Some(treffer) = knoten.alle(name).into_iter().next() {
+            return Some(treffer);
+        }
+    }
+    None
+}
+
+/// Alle Nachfahren mit einem dieser Namen, in Dokumentreihenfolge.
+fn nachfahren<'a>(knoten: &'a Knoten, namen: &[&str]) -> Vec<&'a Knoten> {
+    let mut treffer: Vec<&Knoten> = Vec::new();
+    for name in namen {
+        treffer.extend(knoten.alle(name));
+    }
+    treffer
+}
+
+/// Ein Wert aus einem Attribut, einem Kindelement oder dem eigenen Text.
+///
+/// Die Reihenfolge ist die der Bestimmtheit: ein Attribut des Elements meint
+/// genau dieses Feld, ein Kindelement ist schon allgemeiner, und der eigene
+/// Text ist der letzte Ausweg (`<dataClass>APPL0</dataClass>`).
+fn wert_aus(knoten: &Knoten, namen: &[&str]) -> String {
+    for name in namen {
+        if let Some(wert) = knoten.attr_gefuellt(name) {
+            return wert.trim().to_string();
+        }
+    }
+    for name in namen {
+        if let Some(wert) = knoten.kind_text(name) {
+            if !wert.is_empty() {
+                return wert.to_string();
+            }
+        }
+    }
+    knoten.text.trim().to_string()
+}
+
+/// Aktiv? ADT schreibt `true`/`false`, SAP gern auch `X` und leer.
+fn aktiv_aus(knoten: &Knoten) -> Option<bool> {
+    let roh = knoten
+        .attr_gefuellt("active")
+        .map(str::to_string)
+        .or_else(|| {
+            let text = knoten.kind_text("active")?;
+            Some(text.to_string())
+        })?;
+    let wert = roh.trim().to_ascii_lowercase();
+    Some(matches!(wert.as_str(), "true" | "x" | "1" | "ja"))
+}
+
+// ----------------------------- Technische Einstellungen (Paket C, Punkt 16)
+
+/// Die technischen Einstellungen einer Tabelle (Paket C, Punkt 16).
+///
+/// ADT liefert sie unter `GET /sap/bc/adt/ddic/db/settings/<tab>`; den
+/// Medientyp nennt die Vorgabe **nicht** gesichert. Darum wird `*/*` angenommen,
+/// jedes Feld unter mehreren Namen gesucht und eine unbekannte Form roh
+/// ausgegeben – geraten wird nichts.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Tabelleneinstellungen {
+    pub name: String,
+    /// Die Datenart (`APPL0`, `APPL1`, `APPL2`, `CUSTOM` …).
+    pub datenart: String,
+    /// Die Größenkategorie (`0` bis `9`).
+    pub groessenkategorie: String,
+    /// Die Pufferung, wie das System sie nennt (`full`, `generic`, `single`,
+    /// `none`).
+    pub pufferung: String,
+}
+
+impl Tabelleneinstellungen {
+    /// Hat der Leser **nichts** erkannt? Dann ist die Antwortform unbekannt.
+    pub fn unbekannt(&self) -> bool {
+        self.datenart.is_empty() && self.groessenkategorie.is_empty() && self.pufferung.is_empty()
+    }
+}
+
+/// Die technischen Einstellungen aus dem XML von
+/// `GET /sap/bc/adt/ddic/db/settings/<tab>`.
+pub fn tabelleneinstellungen(xml: &str, tabelle: &str) -> Result<Tabelleneinstellungen, AdtFehler> {
+    let baum = baum(xml)?;
+    let wurzel = baum.kinder.first().ok_or_else(|| AdtFehler::Antwort {
+        text: "Zu den technischen Einstellungen kam eine leere Antwort.".to_string(),
+    })?;
+
+    let feld = |namen: &[&str]| -> String {
+        finde(wurzel, namen)
+            .map(|knoten| wert_aus(knoten, namen))
+            .unwrap_or_default()
+    };
+
+    Ok(Tabelleneinstellungen {
+        name: {
+            let name = attr(wurzel, "name");
+            if name.is_empty() {
+                tabelle.to_uppercase()
+            } else {
+                name.to_uppercase()
+            }
+        },
+        datenart: feld(&["dataClass", "tabClass", "datenart", "tableClass"]),
+        groessenkategorie: feld(&["sizeCategory", "sizeCat", "groessenkategorie", "sizeClass"]),
+        pufferung: feld(&[
+            "buffering",
+            "bufferKind",
+            "pufferung",
+            "bufferType",
+            "buffered",
+        ]),
+    })
+}
+
+/// Die Einträge einer Ordnerliste im UI5-BSP-Ablage (Paket C, Punkt 17).
+///
+/// Die Antwort ist XML und am echten System nicht geprüft. Darum werden alle
+/// Elemente gesammelt, die wie ein Eintrag aussehen (`file`, `folder`,
+/// `resource`, `entry`, `object`, `item`); jeder Eintrag nennt seinen Namen in
+/// einem Attribut (`path`, `name`, `uri`, `href`) oder als Kindelement
+/// (`title`). Ergibt das keine Zeile, ist die Liste leer und der Aufrufer gibt
+/// den Rohtext aus.
+pub fn dateiliste(xml: &str) -> Result<Vec<String>, AdtFehler> {
+    let baum = baum(xml)?;
+    let mut eintraege: Vec<String> = Vec::new();
+    for name in ["file", "folder", "resource", "entry", "object", "item"] {
+        for knoten in baum.alle(name) {
+            let wert = wert_aus(knoten, &["path", "name", "uri", "href", "title"]);
+            let wert = wert.trim();
+            if !wert.is_empty() && !eintraege.iter().any(|vorhanden| vorhanden == wert) {
+                eintraege.push(wert.to_string());
+            }
+        }
+    }
+    Ok(eintraege)
+}
+
 // --------------------------------------------------------- Sperren (Teil 2)
 
 /// Ein Sperrvermerk aus der Antwort von `?_action=LOCK`.
@@ -2356,6 +2593,100 @@ mod tests {
         let ergebnis = aktivierung(inaktiv).unwrap();
         assert!(!ergebnis.erfolg);
         assert_eq!(ergebnis.inaktiv, 1);
+    }
+
+    /// Jedes Feld wird unter mehreren Namen gesucht; was fehlt, bleibt leer
+    /// statt geraten.
+    #[test]
+    fn eine_badi_implementierung_liest_definition_klasse_und_filter() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+        <enh:enhoxhb xmlns:enh="http://www.sap.com/adt/enhancements"
+          xmlns:adtcore="http://www.sap.com/adt/core"
+          adtcore:name="zdemo_enh" adtcore:type="ENHO/XHB" adtcore:description="Demo">
+          <adtcore:packageRef adtcore:name="$TMP"/>
+          <enh:badis><enh:badi>
+            <enh:badiDefinition name="ZDEMO_BADI_DEF"/>
+            <enh:implementingClass name="ZCL_DEMO_BADI_IMPL"
+              uri="/sap/bc/adt/oo/classes/zcl_demo_badi_impl"/>
+            <enh:filter name="COUNTRY" value="DE"/>
+            <enh:active>false</enh:active>
+          </enh:badi></enh:badis>
+        </enh:enhoxhb>"#;
+        let daten = erweiterung(xml).unwrap();
+        assert_eq!(daten.name, "ZDEMO_ENH");
+        assert_eq!(daten.typ, "ENHO/XHB");
+        assert_eq!(daten.paket, "$TMP");
+        assert_eq!(daten.badi_definition, "ZDEMO_BADI_DEF");
+        assert_eq!(daten.klasse, "ZCL_DEMO_BADI_IMPL");
+        assert_eq!(
+            daten.klasse_url,
+            "/sap/bc/adt/oo/classes/zcl_demo_badi_impl"
+        );
+        assert_eq!(daten.filter.len(), 1);
+        assert_eq!(daten.filter[0].name, "COUNTRY");
+        assert_eq!(daten.filter[0].wert, "DE");
+        assert_eq!(daten.aktiv, Some(false));
+        assert!(!daten.unbekannt());
+
+        // Eine Form, die nichts hergibt: leere Felder, kein Fehler.
+        let fremd = erweiterung(r#"<foo:bar xmlns:foo="f"><foo:x>1</foo:x></foo:bar>"#).unwrap();
+        assert!(fremd.unbekannt());
+        assert_eq!(fremd.aktiv, None);
+        // Eine leere Antwort ist ein Fehler – da ist nichts zu lesen.
+        assert!(erweiterung("").is_err());
+    }
+
+    /// Die Einstellungen werden als Attribut, als Kindelement oder als eigener
+    /// Text gelesen; was fehlt, bleibt leer.
+    #[test]
+    fn technische_einstellungen_lesen_drei_werte_und_melden_unbekanntes() {
+        let xml = r#"<dbtab:tableSettings xmlns:dbtab="d" xmlns:adtcore="a"
+          adtcore:name="ztable">
+          <dbtab:content>
+            <dbtab:dataClass>APPL0</dbtab:dataClass>
+            <dbtab:sizeCategory>0</dbtab:sizeCategory>
+            <dbtab:buffering>full</dbtab:buffering>
+          </dbtab:content>
+        </dbtab:tableSettings>"#;
+        let daten = tabelleneinstellungen(xml, "ZTABLE").unwrap();
+        assert_eq!(daten.name, "ZTABLE");
+        assert_eq!(daten.datenart, "APPL0");
+        assert_eq!(daten.groessenkategorie, "0");
+        assert_eq!(daten.pufferung, "full");
+        assert!(!daten.unbekannt());
+
+        // Eine fremde Form: leere Felder, kein Fehler – der Aufrufer gibt den
+        // Rohtext aus.
+        let fremd = tabelleneinstellungen(
+            r#"<foo:bar xmlns:foo="f"><foo:x>1</foo:x></foo:bar>"#,
+            "ZFOO",
+        )
+        .unwrap();
+        assert!(fremd.unbekannt());
+        assert_eq!(fremd.name, "ZFOO");
+        assert!(tabelleneinstellungen("", "ZFOO").is_err());
+    }
+
+    /// Die Ordnerliste wird aus Attributen oder `<title>` gelesen; Doppeltes
+    /// (ein Eintrag ist zugleich `entry` und `item`) steht nur einmal da.
+    #[test]
+    fn eine_dateiliste_liest_namen_und_titel() {
+        let xml = r#"<f:files xmlns:f="f">
+          <f:file name="webapp/" type="folder"/>
+          <f:file path="webapp/Component.js" type="file"/>
+          <f:file path="webapp/Component.js" type="file"/>
+        </f:files>"#;
+        assert_eq!(
+            dateiliste(xml).unwrap(),
+            vec!["webapp/".to_string(), "webapp/Component.js".to_string()]
+        );
+
+        // Ein Atom-Feed nennt den Namen im Titel.
+        let feed = r#"<a:feed xmlns:a="a"><a:entry><a:title>ZAPP</a:title></a:entry></a:feed>"#;
+        assert_eq!(dateiliste(feed).unwrap(), vec!["ZAPP".to_string()]);
+
+        // Kein Eintrag, aber gültiges XML: leere Liste.
+        assert!(dateiliste(r#"<x:leer xmlns:x="x"/>"#).unwrap().is_empty());
     }
 
     #[test]

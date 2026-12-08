@@ -106,6 +106,56 @@ fn server_mit_zwei_systemen(adresse: &str) -> AbapServer {
     )
 }
 
+/// Ein Server, dessen System einen Arbeitsordner für Quelltextdateien hat
+/// (Feld `source_folder`, Paket C/B4).
+fn server_mit_ordner(adresse: &str, ordner: &std::path::Path) -> AbapServer {
+    let mut eintrag = eintrag(adresse, "dev-100", PASSWORT);
+    eintrag.werte.insert(
+        "source_folder".to_string(),
+        ordner.to_str().unwrap().to_string(),
+    );
+    AbapServer::mit(
+        Zugang::mit_umgebung(&Abap, |_| None),
+        Ok(Sammlung::aus_zugaengen(vec![eintrag]).unwrap()),
+    )
+}
+
+/// Ein eigener Ordner je Test – ohne zusätzliche Abhängigkeit.
+struct Testordner(std::path::PathBuf);
+
+impl Testordner {
+    fn neu() -> Testordner {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ZAEHLER: AtomicUsize = AtomicUsize::new(0);
+        let pfad = std::env::temp_dir().join(format!(
+            "quiver-abap-werkzeuge-{}-{}",
+            std::process::id(),
+            ZAEHLER.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&pfad).unwrap();
+        Testordner(pfad)
+    }
+
+    fn pfad(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn schreibe(&self, name: &str, inhalt: &[u8]) -> std::path::PathBuf {
+        let ziel = self.0.join(name);
+        if let Some(eltern) = ziel.parent() {
+            std::fs::create_dir_all(eltern).unwrap();
+        }
+        std::fs::write(&ziel, inhalt).unwrap();
+        ziel
+    }
+}
+
+impl Drop for Testordner {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 async fn aufruf(
     server: &AbapServer,
     name: &str,
@@ -2898,6 +2948,43 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     let anlegen = beschreibung("abap_messageclass_create");
     assert!(anlegen.contains("MSAG/N"), "{anlegen}");
     assert!(anlegen.contains("customer namespace"), "{anlegen}");
+
+    // Punkt 14: eine BAdI-Implementierung wird nur gelesen – mit Grund.
+    let erweiterung = beschreibung("abap_enhancement_read");
+    assert!(erweiterung.contains("ENHO/XHB"), "{erweiterung}");
+    assert!(erweiterung.contains("Read only"), "{erweiterung}");
+    assert!(erweiterung.contains("TADIR"), "{erweiterung}");
+
+    // Punkt 16: die Einstellungen einer Tabelle – und warum ein eigenes Werkzeug.
+    let einstellungen = beschreibung("abap_table_settings");
+    assert!(einstellungen.contains("data class"), "{einstellungen}");
+    assert!(einstellungen.contains("buffering"), "{einstellungen}");
+    assert!(einstellungen.contains("abap_ddic_get"), "{einstellungen}");
+    assert!(einstellungen.contains("verified"), "{einstellungen}");
+
+    // Punkt 17: BSP-/UI5-Dateien – mit der Kodierregel in der Beschreibung.
+    let bsp = beschreibung("abap_bsp_read");
+    assert!(bsp.contains("folder listing"), "{bsp}");
+    assert!(bsp.contains("%2f"), "{bsp}");
+    assert!(bsp.contains("Read only"), "{bsp}");
+
+    // Punkt 6/Funktionsbaustein: die Regeln des FB-Kopfes stehen dort, wo
+    // geschrieben wird – nicht nur in der Anleitung.
+    for name in ["abap_create_object", "abap_write"] {
+        let text = beschreibung(name);
+        assert!(text.contains("CHANGING"), "{name}: {text}");
+        assert!(text.contains("TABLES"), "{name}: {text}");
+        assert!(text.contains("STRUCTURE"), "{name}: {text}");
+        assert!(text.contains("LIKE"), "{name}: {text}");
+        assert!(text.contains("FUGR/FF"), "{name}: {text}");
+    }
+
+    // Punkt 18: der allgemeine Aufruf – GET only, kein freier Kopf.
+    let adt_get = beschreibung("abap_adt_get");
+    assert!(adt_get.contains("GET only"), "{adt_get}");
+    assert!(adt_get.contains("/sap/bc/adt/"), "{adt_get}");
+    assert!(adt_get.contains("TTYP/DA"), "{adt_get}");
+    assert!(adt_get.contains("Content-Type"), "{adt_get}");
     let setzen = beschreibung("abap_messages_set");
     assert!(setzen.contains("73"), "{setzen}");
     assert!(setzen.contains("fresh"), "{setzen}");
@@ -3276,6 +3363,349 @@ async fn messageclass_read_zeigt_kopf_und_nachrichten() {
     assert_eq!(
         gelesen.accept.as_deref(),
         Some("application/vnd.sap.adt.mc.messageclass+xml")
+    );
+}
+
+/// Punkt 14: eine BAdI-Implementierung lesen – mit dem Medientyp, den ADT
+/// verlangt, und ohne jedes schreibende Gegenstück.
+#[tokio::test]
+async fn enhancement_read_zeigt_definition_klasse_filter_und_aktiv() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_enhancement_read",
+        json!({ "name": "zdemo_enh" }),
+    )
+    .await;
+    assert!(
+        ausgabe.contains(
+            "BAdI-Implementierung ZDEMO_ENH (ENHO/XHB, $TMP, aktiv, \
+             /sap/bc/adt/enhancements/enhoxhb/zdemo_enh)"
+        ),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("BAdI-Definition: ZDEMO_BADI_DEF"),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("Implementierende Klasse: ZCL_DEMO_BADI_IMPL"),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("/sap/bc/adt/oo/classes/zcl_demo_badi_impl"),
+        "{ausgabe}"
+    );
+    assert!(
+        ausgabe.contains("Filter: COUNTRY = DE, CARRID = LH"),
+        "{ausgabe}"
+    );
+    // Nur lesen: der Grund steht in der Antwort.
+    assert!(ausgabe.contains("SE19"), "{ausgabe}");
+    assert!(ausgabe.contains("TADIR"), "{ausgabe}");
+
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/enhancements/enhoxhb/zdemo_enh")
+        .expect("kein GET auf die BAdI-Implementierung");
+    assert_eq!(gelesen.methode, "GET");
+    assert_eq!(
+        gelesen.accept.as_deref(),
+        Some("application/vnd.sap.adt.enh.enhoxhb.v4+xml")
+    );
+    // Kein POST, kein PUT – es geht kein schreibender Aufruf hinaus.
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .anzahl_mit("/sap/bc/adt/enhancements", "POST"),
+        0
+    );
+}
+
+/// Punkt 16: Datenart, Größenkategorie und Pufferung einer Tabelle – mit `*/*`,
+/// weil der Medientyp nicht gesichert ist.
+#[tokio::test]
+async fn table_settings_zeigt_datenart_groesse_und_pufferung() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(&server, "abap_table_settings", json!({ "name": "ztable" })).await;
+    assert!(
+        ausgabe.contains("Technische Einstellungen von ZTABLE"),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("Datenart: APPL0"), "{ausgabe}");
+    assert!(ausgabe.contains("Größenkategorie: 0"), "{ausgabe}");
+    assert!(ausgabe.contains("Pufferung: full"), "{ausgabe}");
+    assert!(!ausgabe.contains("Rohtext"), "{ausgabe}");
+
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/ddic/db/settings/ztable")
+        .expect("kein GET auf die Einstellungen");
+    assert_eq!(gelesen.methode, "GET");
+    assert_eq!(gelesen.accept.as_deref(), Some("*/*"));
+}
+
+/// Punkt 18: der allgemeine lesende Aufruf – Pfad, Abfrage, Accept.
+#[tokio::test]
+async fn adt_get_holt_einen_pfad_mit_abfrage_und_accept() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_adt_get",
+        json!({
+            "path": "/sap/bc/adt/discovery",
+            "query": { "type": "tabletype", "name": "z ttyp" },
+        }),
+    )
+    .await;
+    assert!(
+        ausgabe.starts_with("GET /sap/bc/adt/discovery?name=z ttyp&type=tabletype ("),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("<app:service"), "{ausgabe}");
+    assert!(ausgabe.contains("Klassenlauf"), "{ausgabe}");
+
+    let geholt = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/discovery")
+        .expect("kein GET auf den Pfad");
+    assert_eq!(geholt.methode, "GET");
+    // Ohne Angabe: `*/*`, und die beiden SAP-Parameter kommen vom Client.
+    assert_eq!(geholt.accept.as_deref(), Some("*/*"));
+    assert_eq!(geholt.feld("type"), Some("tabletype"));
+    assert_eq!(geholt.feld("name"), Some("z ttyp"));
+    assert_eq!(geholt.feld("sap-client"), Some("100"));
+
+    // Ein eigener Accept-Kopf gilt.
+    let _ = antwort(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/discovery", "accept": "application/xml" }),
+    )
+    .await;
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .zu("/sap/bc/adt/discovery")
+            .last()
+            .and_then(|aufruf| aufruf.accept.clone())
+            .as_deref(),
+        Some("application/xml")
+    );
+}
+
+/// Eine HTML-Antwort wird zu Text; gekürzt wird mit dem Hinweis **vorn**.
+#[tokio::test]
+async fn adt_get_wandelt_html_in_text_und_kuerzt_vorn() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/core/htmlseite" }),
+    )
+    .await;
+    assert!(ausgabe.contains("Runtime Error"), "{ausgabe}");
+    assert!(!ausgabe.contains("<html"), "{ausgabe}");
+    assert!(!ausgabe.contains("<h1>"), "{ausgabe}");
+
+    let ausgabe = antwort(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/discovery", "max_chars": 40 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("<?xml").unwrap(),
+        "{ausgabe}"
+    );
+}
+
+/// Kein Schema, kein Host, kein `..`, kein `?`: abgelehnt ohne Anfrage.
+#[tokio::test]
+async fn adt_get_lehnt_alles_ausser_einem_adt_pfad_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    for pfad in [
+        "https://sap.example.test/sap/bc/adt/discovery",
+        "//sap.example.test/sap/bc/adt/discovery",
+        "/sap/bc/gui/x",
+        "/sap/bc/adt/../public/ping",
+        "/sap/bc/adt/%2e%2e/%2e%2e/x",
+        "/sap/bc/adt/discovery?x=1",
+        "/sap/bc/adt/discovery#start=1",
+        "/sap/bc/adt/",
+        "/sap/bc/adt",
+        "  ",
+    ] {
+        let fehler = aufruf(&server, "abap_adt_get", json!({ "path": pfad }))
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("`path`") || fehler.message.contains("darf nicht leer"),
+            "{pfad}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "ein abgelehnter Pfad darf keine Anfrage auslösen"
+    );
+
+    // Ein leerer Name in `query` ist auch ein Parameterfehler.
+    let fehler = aufruf(
+        &server,
+        "abap_adt_get",
+        json!({ "path": "/sap/bc/adt/discovery", "query": { " ": "x" } }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("`query`"), "{}", fehler.message);
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+/// Punkt 17: die Ordnerliste einer UI5-App und eine Datei daraus.
+#[tokio::test]
+async fn bsp_read_listet_die_app_und_liest_eine_datei() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(&server, "abap_bsp_read", json!({ "app": "ZAPP" })).await;
+    assert!(ausgabe.contains("UI5-BSP-App ZAPP"), "{ausgabe}");
+    assert!(ausgabe.contains("3 Eintrag/Einträge"), "{ausgabe}");
+    assert!(ausgabe.contains("webapp/Component.js"), "{ausgabe}");
+    assert!(ausgabe.contains("webapp/"), "{ausgabe}");
+    // Nur lesen.
+    assert!(ausgabe.contains("nur lesbar"), "{ausgabe}");
+
+    let liste = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/filestore/ui5-bsp/objects/ZAPP/content")
+        .expect("kein GET auf die Ordnerliste");
+    assert_eq!(liste.methode, "GET");
+
+    // Eine Datei: der Pfad hängt mit `%2f` am App-Pfad, die Schrägstriche im
+    // Dateipfad bleiben Trennzeichen.
+    let ausgabe = antwort(
+        &server,
+        "abap_bsp_read",
+        json!({ "app": "zapp", "path": "webapp/Component.js" }),
+    )
+    .await;
+    assert!(
+        ausgabe.contains("Datei webapp/Component.js aus UI5-BSP-App zapp"),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("sap.ui.define"), "{ausgabe}");
+    assert!(
+        attrappe
+            .aufzeichnung
+            .erster("/sap/bc/adt/filestore/ui5-bsp/objects/zapp%2fwebapp/Component.js/content")
+            .is_some(),
+        "die Datei wurde nicht über den kodierten Pfad geholt"
+    );
+
+    // Eine leere Datei ist eine Auskunft, kein Fehler.
+    let ausgabe = antwort(
+        &server,
+        "abap_bsp_read",
+        json!({ "app": "zapp", "path": "webapp/xml/leer.xml" }),
+    )
+    .await;
+    assert!(ausgabe.contains("0 Zeichen"), "{ausgabe}");
+}
+
+/// Ein Pfad nach außen geht gar nicht erst hinaus.
+#[tokio::test]
+async fn bsp_read_lehnt_einen_pfad_nach_aussen_ohne_anfrage_ab() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    for argumente in [
+        json!({ "app": "zapp", "path": "../../etc/passwd" }),
+        json!({ "app": "../zapp" }),
+        json!({ "app": "  " }),
+        json!({ "app": "zapp", "path": "webapp/../raus.js" }),
+    ] {
+        let fehler = aufruf(&server, "abap_bsp_read", argumente.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("verlässt") || fehler.message.contains("darf nicht leer"),
+            "{argumente}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.zu("/sap/bc/adt/filestore").is_empty(),
+        "ein abgelehnter Pfad darf keine Anfrage auslösen"
+    );
+}
+
+/// Eine unbekannte Antwortform wird roh ausgegeben – gekürzt, Hinweis vorn.
+#[tokio::test]
+async fn table_settings_gibt_unbekannte_formen_roh_aus() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(&server, "abap_table_settings", json!({ "name": "ZFREMD" })).await;
+    assert!(ausgabe.contains("Antwortform ist unbekannt"), "{ausgabe}");
+    assert!(ausgabe.contains("<bar:daten"), "{ausgabe}");
+    assert!(ausgabe.contains("Ein Text ohne Feldnamen."), "{ausgabe}");
+
+    let ausgabe = antwort(
+        &server,
+        "abap_table_settings",
+        json!({ "name": "ZFREMD", "max_chars": 15 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("Rohtext").unwrap(),
+        "{ausgabe}"
+    );
+}
+
+/// Eine Antwortform, die das Werkzeug nicht kennt: es gibt den Rohtext aus,
+/// statt zu scheitern – und sagt die Kürzung **vorn** an.
+#[tokio::test]
+async fn enhancement_read_gibt_unbekannte_formen_roh_aus() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(
+        &server,
+        "abap_enhancement_read",
+        json!({ "name": "ZDEMO_FREMD" }),
+    )
+    .await;
+    assert!(ausgabe.contains("Antwortform ist unbekannt"), "{ausgabe}");
+    assert!(ausgabe.contains("<foo:irgendwas"), "{ausgabe}");
+    assert!(
+        ausgabe.contains("Ein Text, den niemand zuordnen kann."),
+        "{ausgabe}"
+    );
+    assert!(!ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+
+    let ausgabe = antwort(
+        &server,
+        "abap_enhancement_read",
+        json!({ "name": "ZDEMO_FREMD", "max_chars": 20 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("Rohtext").unwrap(),
+        "{ausgabe}"
     );
 }
 
@@ -4631,4 +5061,202 @@ async fn ein_lokales_unterpaket_traegt_jedes_anlegende_werkzeug() {
     )
     .await;
     assert!(text.contains("nach $TMP_DEMO gewechselt"), "{text}");
+}
+
+// ------------------------------------------- Quelltext aus einer Datei (B4)
+
+/// `abap_write` nimmt statt `source` eine Datei aus dem Arbeitsordner.
+#[tokio::test]
+async fn write_liest_den_quelltext_aus_einer_datei_im_arbeitsordner() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    // CRLF und LF gemischt: geschrieben wird mit genau einem `\r\n`.
+    ordner.schreibe("src/zcl_demo.clas.abap", NEUER_QUELLTEXT.as_bytes());
+    let server = server_mit_ordner(&attrappe.adresse, ordner.pfad());
+
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "sourceFile": "src/zcl_demo.clas.abap" }),
+    )
+    .await;
+    assert!(text.contains("Quelltext geschrieben"), "{text}");
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("zcl_demo", "PUT")
+        .pop()
+        .expect("kein PUT");
+    let erwartet = NEUER_QUELLTEXT.replace("\r\n", "\n").replace('\n', "\r\n");
+    assert_eq!(put.rumpf, erwartet);
+    // Gesperrt und wieder freigegeben wie bei `source`.
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+/// Genau eins von `source` und `sourceFile` – sonst keine Anfrage.
+#[tokio::test]
+async fn write_verlangt_genau_eine_quelle() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    ordner.schreibe("a.abap", NEUER_QUELLTEXT.as_bytes());
+    let server = server_mit_ordner(&attrappe.adresse, ordner.pfad());
+
+    for argumente in [
+        json!({ "name": "ZCL_DEMO" }),
+        json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT, "sourceFile": "a.abap" }),
+    ] {
+        let fehler = aufruf(&server, "abap_write", argumente.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("`source`") && fehler.message.contains("sourceFile"),
+            "{argumente}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "ohne Quelle darf keine Anfrage hinausgehen"
+    );
+}
+
+/// Ohne eingetragenen Ordner wird nichts gelesen – mit klarer Meldung.
+#[tokio::test]
+async fn write_ohne_arbeitsordner_liest_keine_datei() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    let datei = ordner.schreibe("a.abap", NEUER_QUELLTEXT.as_bytes());
+    // Der Server kennt keinen `source_folder`.
+    let server = server(&attrappe.adresse);
+
+    for pfad in ["a.abap".to_string(), datei.to_str().unwrap().to_string()] {
+        let fehler = aufruf(
+            &server,
+            "abap_write",
+            json!({ "name": "ZCL_DEMO", "sourceFile": pfad }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            fehler.message.contains("kein Arbeitsordner"),
+            "{}",
+            fehler.message
+        );
+        assert!(
+            fehler.message.contains("quiver-Fenster"),
+            "{}",
+            fehler.message
+        );
+    }
+    assert!(attrappe.aufzeichnung.alle().is_empty());
+}
+
+/// Ein Symlink nach draußen, `..`, eine zu große Datei und kein UTF-8 werden
+/// abgelehnt, bevor eine Anfrage hinausgeht.
+#[tokio::test]
+async fn write_liest_nichts_ausserhalb_des_arbeitsordners() {
+    let attrappe = Attrappe::starte().await;
+    let innen = Testordner::neu();
+    let aussen = Testordner::neu();
+    aussen.schreibe("geheim.abap", NEUER_QUELLTEXT.as_bytes());
+    innen.schreibe("gut.abap", NEUER_QUELLTEXT.as_bytes());
+    ganz_gross(&innen);
+    innen.schreibe("latin1.abap", b"REPORT z. \"Gr\xfc\xdfe\r\n");
+    let server = server_mit_ordner(&attrappe.adresse, innen.pfad());
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            aussen.pfad().join("geheim.abap"),
+            innen.pfad().join("verweis.abap"),
+        )
+        .unwrap();
+    }
+
+    let mut faelle = vec![
+        ("../raus.abap".to_string(), "außerhalb"),
+        ("gut/../../raus.abap".to_string(), "außerhalb"),
+        ("riesig.abap".to_string(), "größer als"),
+        ("latin1.abap".to_string(), "kein UTF-8"),
+        ("gibtsnicht.abap".to_string(), "lässt sich nicht lesen"),
+    ];
+    #[cfg(unix)]
+    faelle.push(("verweis.abap".to_string(), "außerhalb des Arbeitsordners"));
+    // Ein absoluter Pfad außerhalb gilt auf jedem System (unter Windows wäre
+    // `faelle` sonst nie verändert und clippy meldet `unused_mut`).
+    faelle.push((
+        aussen
+            .pfad()
+            .join("geheim.abap")
+            .to_str()
+            .unwrap()
+            .to_string(),
+        "außerhalb des Arbeitsordners",
+    ));
+
+    for (pfad, erwartet) in faelle {
+        let fehler = aufruf(
+            &server,
+            "abap_write",
+            json!({ "name": "ZCL_DEMO", "sourceFile": pfad }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            fehler.message.contains(erwartet),
+            "{pfad}: {}",
+            fehler.message
+        );
+    }
+    assert!(
+        attrappe.aufzeichnung.alle().is_empty(),
+        "eine abgelehnte Datei darf keine Anfrage auslösen"
+    );
+}
+
+/// Eine Datei über 2 MB entsteht im Testordner.
+fn ganz_gross(ordner: &Testordner) {
+    let mut inhalt = String::with_capacity(2 * 1024 * 1024 + 1);
+    while inhalt.len() <= 2 * 1024 * 1024 {
+        inhalt.push_str("REPORT z.\r\n");
+    }
+    ordner.schreibe("riesig.abap", inhalt.as_bytes());
+}
+
+/// `abap_syntax_check` liest die zu prüfende Quelle ebenfalls aus der Datei.
+#[tokio::test]
+async fn syntaxcheck_liest_den_quelltext_aus_einer_datei() {
+    let attrappe = Attrappe::starte().await;
+    let ordner = Testordner::neu();
+    ordner.schreibe("pruefen.abap", b"REPORT zdemo.\r\ndata(x) = 1.\r\n");
+    let server = server_mit_ordner(&attrappe.adresse, ordner.pfad());
+
+    let text = antwort(
+        &server,
+        "abap_syntax_check",
+        json!({ "name": "ZCL_DEMO", "sourceFile": "pruefen.abap" }),
+    )
+    .await;
+    assert!(text.contains("Meldung(en)"), "{text}");
+
+    let post = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/checkruns", "POST")
+        .pop()
+        .expect("kein Syntaxcheck");
+    let erwartet = BASE64.encode("REPORT zdemo.\r\ndata(x) = 1.\r\n");
+    assert!(post.rumpf.contains(&erwartet), "{}", post.rumpf);
+
+    // Beide Quellen zusammen sind ein Widerspruch – ohne Anfrage.
+    let vorher = attrappe.aufzeichnung.alle().len();
+    let fehler = aufruf(
+        &server,
+        "abap_syntax_check",
+        json!({ "name": "ZCL_DEMO", "source": "REPORT z.", "sourceFile": "pruefen.abap" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("genau eins"), "{}", fehler.message);
+    assert_eq!(attrappe.aufzeichnung.alle().len(), vorher);
 }

@@ -1136,9 +1136,81 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         "/sap/bc/adt/textelements/classes/zcl_demo/source/selections" => {
             antwort(StatusCode::NOT_FOUND, "Keine Selectionstexte.")
         }
+        // Eine BAdI-Implementierung (`ENHO/XHB`, Paket C, Punkt 14).
+        "/sap/bc/adt/enhancements/enhoxhb/zdemo_enh" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![(
+                "content-type",
+                "application/vnd.sap.adt.enh.enhoxhb.v4+xml".to_string(),
+            )],
+            ERWEITERUNG,
+        ),
+        // Eine HTML-Seite, wie das Portal sie auf einen Fehler schickt – für
+        // den allgemeinen Leseaufruf (`abap_adt_get`, Paket C, Punkt 18).
+        "/sap/bc/adt/core/htmlseite" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/html; charset=utf-8".to_string())],
+            DUMP_SEITE,
+        ),
+        // BSP-/UI5-Dateien (Paket C, Punkt 17): Ordnerliste und Datei.
+        _ if pfad.starts_with(BSP_WURZEL) => bsp(&pfad),
+        // Technische Einstellungen einer Tabelle (Paket C, Punkt 16).
+        "/sap/bc/adt/ddic/db/settings/ztable" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            TABELLENEINSTELLUNGEN,
+        ),
+        "/sap/bc/adt/ddic/db/settings/zfremd" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            TABELLENEINSTELLUNGEN_UNBEKANNT,
+        ),
+        // Eine Antwort in einer Form, die das Werkzeug nicht kennt: es gibt
+        // dann den Rohtext aus, statt zu scheitern.
+        "/sap/bc/adt/enhancements/enhoxhb/zdemo_fremd" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            ERWEITERUNG_UNBEKANNT,
+        ),
         sonst => antwort(
             StatusCode::NOT_FOUND,
             &format!("Kein ADT-Endpunkt für {sonst}."),
+        ),
+    }
+}
+
+/// Die Wurzel des BSP-Ablagedienstes in der Attrappe.
+const BSP_WURZEL: &str = "/sap/bc/adt/filestore/ui5-bsp/objects/";
+
+/// BSP-/UI5-Dateien: Ordnerliste und Datei (Paket C, Punkt 17).
+///
+/// Wie ein echtes System vergleicht die Attrappe den Objektpfad **ohne**
+/// Rücksicht auf Groß- und Kleinschreibung: SAP führt die App-Namen groß
+/// (`ZAPP`), die Werkzeuge geben sie unverändert weiter.
+fn bsp(pfad: &str) -> Response {
+    let rest = pfad
+        .strip_prefix(BSP_WURZEL)
+        .unwrap_or_default()
+        .to_lowercase();
+    match rest.as_str() {
+        "zapp/content" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            BSP_LISTE,
+        ),
+        "zapp%2fwebapp/component.js/content" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/javascript".to_string())],
+            BSP_DATEI,
+        ),
+        "zapp%2fwebapp/xml/leer.xml/content" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            "",
+        ),
+        sonst => antwort(
+            StatusCode::NOT_FOUND,
+            &format!("Keine Datei {sonst} im Ablagedienst."),
         ),
     }
 }
@@ -2254,6 +2326,77 @@ const TRANSPORTDETAIL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     </tm:task>
   </tm:request>
 </tm:root>"#;
+
+/// Eine BAdI-Implementierung als XML (`GET /enhancements/enhoxhb/<enho>`).
+///
+/// Die Form ist am echten System **nicht** geprüft; sie hält sich an die Namen,
+/// die `abap-adt-api` führt (`badiDefinition`, `implementingClass`, `filter`,
+/// `active`). Das Werkzeug sucht jedes Feld unter mehreren Namen und gibt bei
+/// einer unbekannten Form den Rohtext aus – dieser Datensatz prüft beides.
+const ERWEITERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<enh:enhoxhb xmlns:enh="http://www.sap.com/adt/enhancements"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDEMO_ENH" adtcore:type="ENHO/XHB" adtcore:description="Demo-BAdI"
+  adtcore:language="EN" adtcore:masterLanguage="EN" adtcore:responsible="DEVELOPER">
+  <adtcore:packageRef adtcore:name="$TMP" adtcore:type="DEVC/K"
+    adtcore:uri="/sap/bc/adt/packages/%24tmp"/>
+  <enh:badis>
+    <enh:badi>
+      <enh:badiDefinition name="ZDEMO_BADI_DEF" type="ENHS"
+        uri="/sap/bc/adt/enhancements/enhsxs/zdemo_badi_def"/>
+      <enh:implementingClass name="ZCL_DEMO_BADI_IMPL" type="CLAS/OC"
+        uri="/sap/bc/adt/oo/classes/zcl_demo_badi_impl"/>
+      <enh:filters>
+        <enh:filter name="COUNTRY" value="DE"/>
+        <enh:filter name="CARRID" value="LH"/>
+      </enh:filters>
+      <enh:active>true</enh:active>
+    </enh:badi>
+  </enh:badis>
+</enh:enhoxhb>"#;
+
+/// Die technischen Einstellungen einer Tabelle als XML (`/ddic/db/settings/<tab>`).
+///
+/// Den Medientyp nennt die Vorgabe nicht gesichert, die Form ebenso wenig;
+/// das Werkzeug sucht die Felder unter mehreren Namen und gibt bei einer
+/// unbekannten Form den Rohtext aus.
+const TABELLENEINSTELLUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dbtab:tableSettings xmlns:dbtab="http://www.sap.com/adt/dictionary/tables"
+  xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZTABLE">
+  <dbtab:content>
+    <dbtab:dataClass>APPL0</dbtab:dataClass>
+    <dbtab:sizeCategory>0</dbtab:sizeCategory>
+    <dbtab:buffering>full</dbtab:buffering>
+  </dbtab:content>
+</dbtab:tableSettings>"#;
+
+/// Die Ordnerliste einer UI5-App (`/filestore/ui5-bsp/objects/<app>/content`).
+///
+/// Die Form ist am echten System nicht geprüft; das Werkzeug liest die Namen aus
+/// `file`/`folder`-Elementen (Attribut oder `<title>`) und gibt bei einer
+/// unbekannten Form den Rohtext aus.
+const BSP_LISTE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<filestore:fileList xmlns:filestore="http://www.sap.com/adt/filestore">
+  <filestore:file name="webapp/" type="folder"/>
+  <filestore:file name="webapp/Component.js" type="file"/>
+  <filestore:file name="webapp/manifest.json" type="file"/>
+</filestore:fileList>"#;
+
+/// Eine Datei aus der UI5-App.
+const BSP_DATEI: &str = "sap.ui.define([\n  \"sap/ui/core/UIComponent\"\n], function (UIComponent) {\n  return UIComponent.extend(\"zapp.Component\");\n});\n";
+
+/// Eine Antwort auf die Einstellungen in einer Form, die das Werkzeug nicht
+/// kennt.
+const TABELLENEINSTELLUNGEN_UNBEKANNT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<bar:daten xmlns:bar="http://example.test/bar">
+  <bar:irgendwas>Ein Text ohne Feldnamen.</bar:irgendwas>
+</bar:daten>"#;
+
+/// Eine Antwort in einer Form, die das Werkzeug nicht kennt.
+const ERWEITERUNG_UNBEKANNT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<foo:irgendwas xmlns:foo="http://example.test/foo">
+  <foo:teil>Ein Text, den niemand zuordnen kann.</foo:teil>
+</foo:irgendwas>"#;
 
 /// Die Nachrichtenklasse, die die Attrappe kennt: zwei Nachrichten, eine mit
 /// Entity und Platzhalter – so, wie ADT sie liefert.

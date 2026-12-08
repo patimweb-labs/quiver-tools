@@ -195,7 +195,7 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
         let mut kind = Kind::starte(&umgebung);
         let werkzeuge = kind.begruessen();
         let namen = namen(&werkzeuge);
-        assert_eq!(namen.len(), 36, "unerwartete Werkzeuge: {namen:?}");
+        assert_eq!(namen.len(), 40, "unerwartete Werkzeuge: {namen:?}");
         for erwartet in [
             "abap_status",
             "abap_test_connection",
@@ -219,6 +219,10 @@ fn kindprozess_listet_werkzeuge_und_liest_ein_objekt() {
             "abap_text_elements",
             "abap_ddic_get",
             "abap_messageclass_read",
+            "abap_enhancement_read",
+            "abap_table_settings",
+            "abap_bsp_read",
+            "abap_adt_get",
             "abap_lock",
             "abap_unlock",
             "abap_write",
@@ -477,7 +481,7 @@ fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
     let mut kind = Kind::starte(&[]);
 
     let werkzeuge = kind.begruessen();
-    assert_eq!(namen(&werkzeuge).len(), 36);
+    assert_eq!(namen(&werkzeuge).len(), 40);
     let (text, fehler) = kind.aufrufen(3, "abap_read", json!({ "name": "ZCL_DEMO" }));
     assert!(!fehler, "{text}");
     assert!(text.contains("Zugang fehlt"), "{text}");
@@ -491,7 +495,7 @@ fn ohne_zugaenge_kommt_der_hinweis_und_kein_fehler() {
 }
 
 #[test]
-fn eintrag_enthaelt_mehrfach_mit_zehn_feldern() {
+fn eintrag_enthaelt_mehrfach_mit_elf_feldern() {
     let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
         .args(["eintrag", "--befehl", "/pfad/quiver-abap"])
         .output()
@@ -518,12 +522,12 @@ fn eintrag_enthaelt_mehrfach_mit_zehn_feldern() {
         "{eintrag}"
     );
 
-    // … sondern eine Liste von Systemen mit zehn Feldern.
+    // … sondern eine Liste von Systemen mit elf Feldern.
     let mehrfach = &eintrag["mehrfach"];
     assert_eq!(mehrfach["titel"], json!("Systeme"));
     assert_eq!(mehrfach["einzahl"], json!("System"));
     let felder = mehrfach["felder"].as_array().unwrap();
-    assert_eq!(felder.len(), 10, "{mehrfach}");
+    assert_eq!(felder.len(), 11, "{mehrfach}");
     let namen: Vec<&str> = felder
         .iter()
         .map(|feld| feld["name"].as_str().unwrap())
@@ -542,7 +546,8 @@ fn eintrag_enthaelt_mehrfach_mit_zehn_feldern() {
             "ca_zertifikat",
             "unverschluesselt_erlauben",
             "schreiben",
-            "execute"
+            "execute",
+            "source_folder"
         ]
     );
     assert_eq!(felder[0]["quelle"], json!("client"));
@@ -601,6 +606,20 @@ fn eintrag_enthaelt_mehrfach_mit_zehn_feldern() {
     assert!(ausfuehren.contains("abap_classrun"), "{ausfuehren}");
     assert!(ausfuehren.contains("Rechten des Benutzers"), "{ausfuehren}");
     assert!(ausfuehren.contains("Unabhängig"), "{ausfuehren}");
+
+    // Der Arbeitsordner für Quelltextdateien (Paket C, B4): Art „Ordner“,
+    // optional, Quelle Client – und die Hilfe nennt `sourceFile`.
+    assert_eq!(felder[10]["name"], json!("source_folder"));
+    assert_eq!(felder[10]["art"], json!("ordner"));
+    assert_eq!(felder[10]["quelle"], json!("client"));
+    assert_eq!(felder[10]["pflicht"], json!(false));
+    assert_eq!(
+        felder[10]["titel"],
+        json!("Arbeitsordner für Quelltextdateien")
+    );
+    let quellordner = felder[10]["beschreibung"].as_str().unwrap();
+    assert!(quellordner.contains("sourceFile"), "{quellordner}");
+    assert!(quellordner.contains("Symlinks"), "{quellordner}");
 }
 
 #[test]

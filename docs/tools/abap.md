@@ -15,7 +15,7 @@ quiver window under **Tools → ABAP → Systeme**, and quiver passes the whole 
 as JSON in `QUIVER_ACCESS` (old name `QUIVER_ZUGAENGE`). The keys of that JSON are
 the field names below; the tool reads the English key first (`user`, `client`,
 `language`, `password`, `verify_certificate`, `ca_certificate`, `allow_insecure`,
-`write`) and falls back to the German one.
+`write`, `execute`, `source_folder`) and falls back to the German one.
 
 | Field of one system | Kind | Meaning |
 | --- | --- | --- |
@@ -29,6 +29,7 @@ the field names below; the tool reads the English key first (`user`, `client`,
 | `unverschluesselt_erlauben` | switch, default off | Allow plain `http` |
 | `schreiben` | switch, default off | Allows locking, writing, activating, deleting and creating |
 | `execute` | switch, default off | Allows `abap_classrun`: runs your own ABAP code with the rights of the user. Independent of `schreiben`; off is the safe answer |
+| `source_folder` | folder, optional | Work folder for `sourceFile`: `abap_write` and `abap_syntax_check` read a source file only from inside it. Empty means `sourceFile` is not available — the source goes through `source`. Changed in package C; new field, so no entered value is displaced |
 
 Every tool takes `system`; with exactly one system the name may be left out.
 `abap_status` lists the systems without a password, `abap_test_connection` logs on
@@ -44,7 +45,7 @@ with the reason instead.
 
 ## Tools
 
-Twenty-three tools are read-only (`readOnlyHint`), including syntax check, unit tests
+Twenty-seven tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
 read-only nor destructive; the other eleven writing tools carry
 `destructiveHint`.
@@ -61,7 +62,7 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects). Descriptions are matched by object type, not by position, and empty placeholder nodes are dropped | `parentType`, `parentName`, `system` |
 | `abap_table` | read | First rows of a DDIC table or view; `filter` is an SQL condition without WHERE. Output is cut to `max_rows` even when SAP sends one row more | `table`, `filter`, `max_rows` (default 100, max 1000), `system` |
 | `abap_query` | read | Free ABAP SQL `SELECT` (free data preview) — the same path the internal TADIR/TDEVC/E070 checks use | `sql`, `max_rows` (default 100, max 1000), `system` |
-| `abap_syntax_check` | read | Syntax check of the saved source or of a passed `source` — nothing is saved | `name`, `type`, `objectUrl`, `source`, `system` |
+| `abap_syntax_check` | read | Syntax check of the saved source or of a passed `source`/`sourceFile` — exactly one of the two, nothing is saved | `name`, `type`, `objectUrl`, `source`, `sourceFile`, `system` |
 | `abap_unit_test` | read | ABAP Unit run; by default only short, harmless tests | `name`, `type`, `objectUrl`, `dangerous`, `critical`, `medium`, `long`, `system` |
 | `abap_atc` | read | ATC run for an object with findings, priority, check and line | `name`, `type`, `objectUrl`, `variant` (default `DEFAULT`), `maxResults`, `system` |
 | `abap_dumps` | read | Short dumps (ST22) as header data only: id, date and time (ISO), runtime error, exception, program, user, category and the first 300 characters of the text — never the 750 KB HTML of the feed | `user`, `runtimeError`, `exception`, `package`, `component`, `responsible`, `objectName`, `limit` (default 20, max 100), `from`, `system` |
@@ -73,10 +74,14 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_text_elements` | read | Text symbols, selection texts or headings | `category` (`symbols`/`selections`/`headings`), `name`, `type`, `objectUrl`, `system` |
 | `abap_ddic_get` | read | A domain (`DOMA/DD`) or a data element (`DTEL/DE`) as **XML** — the template for `abap_ddic_put`. Table types are not offered (media type unverified) | `name`, `objectType`, `max_chars` (default 20000), `system` |
 | `abap_messageclass_read` | read | A message class (`MSAG/N`) with description, package and messages: number, text, self-explanatory. A class that does not exist says so | `name`, `system` |
+| `abap_table_settings` | read | Technical settings of a DDIC table: data class, size category, buffering. A tool of its own — `abap_ddic_get` is the template for `abap_ddic_put` and its XML has to stay complete. The media type is **not** verified (the tool asks with `*/*`); unknown shapes come back as raw text | `name`, `max_chars` (default 20000), `system` |
+| `abap_adt_get` | read | The fallback for everything without a tool of its own: **one GET** on a path below `/sap/bc/adt/`, `query` as query parameters, `accept` (default `*/*`). No scheme, no host, no `..`, no `?`/`#` in `path`; GET only — there is no parameter that turns it into POST/PUT/DELETE, and no free headers. HTML is turned into text, and the cut is announced at the **start**. Use it to find out a media type on the real system (e.g. a table type `TTYP/DA`) | `path`, `query`, `accept` (default `*/*`), `max_chars` (default 20000), `system` |
+| `abap_bsp_read` | read | Files of a UI5 app from the ADT file store: without `path` the folder listing, with `path` one file (`webapp/Component.js`). Slashes inside the app name (a namespace `/abc/zapp`) and between app and file become `%2f`; slashes inside `path` stay separators. Unknown listings come back as raw text | `app`, `path`, `max_chars` (default 20000), `system` |
+| `abap_enhancement_read` | read | A BAdI implementation (`ENHO/XHB`): BAdI definition, implementation name, implementing class with its address, filter values, active yes/no. **Read only** — ADT cannot change an ENHO object (a POST leaves an empty TADIR entry behind), so there is no writing tool. Unknown answer shapes are passed on as raw XML | `name`, `max_chars` (default 20000), `system` |
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
-| `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
+| `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n`. The source comes from `source` **or** from a file in the work folder (`sourceFile`) — exactly one of the two | `source`, `sourceFile`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
 | `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `TABL/DT`, `TABL/DS`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
@@ -185,6 +190,34 @@ views and object catalogue entries (`TOBJ`) have no such path — there the entr
 in the object catalogue (SE03) is the way, and the tool refuses them before any
 request.
 
+## Sources from a file
+
+A long source through a tool argument is easy to get wrong: one character too
+many and it is a different source. `abap_write` and `abap_syntax_check` therefore
+take `sourceFile` **instead of** `source` — exactly one of the two, and the answer
+says so when both or neither are passed (before any request).
+
+Read is only from the work folder the user entered for the system
+(**Tools → ABAP → Systeme → Arbeitsordner für Quelltextdateien**, field
+`source_folder`, kind “folder”, optional):
+
+- **No folder entered** → the tool says so and reads nothing. There is no
+  fallback to the current directory or to `$HOME`.
+- **Paths stay inside.** `..` and `.` in any segment are refused; a relative path
+  starts in the folder, an absolute path is allowed only if it lies inside.
+- **Symlinks are resolved** (`canonicalize`) and the resolved file has to lie
+  under the resolved folder — a symlink pointing outside leads nowhere, and that
+  includes a symlinked folder.
+- **At most 2 MB** (the same limit as `source`), **UTF-8 only**; a byte-order mark
+  at the start is dropped.
+- **Line endings** are normalised to exactly one `\r\n` per line, exactly as with
+  `source`, and the protection against a source that is too short
+  (`allow_shrink`) applies unchanged — a shortened `abap_read` answer must not
+  overwrite code, no matter how it arrived.
+
+The reading happens **before** the first request, so a refused file costs no
+connection and leaves no lock behind.
+
 ## Function modules
 
 A function module is created with `abap_create_object`, `objectType: "FUGR/FF"`
@@ -206,7 +239,10 @@ instead of a tool of its own.
 
 Two things in the function module header are SAP's own and are passed through
 unchanged: `CHANGING` has to stand **before** `TABLES`, and `STRUCTURE` is
-refused where `LIKE` works.
+refused where `LIKE` works. The tools name both rules where the source is written
+— in the description of `abap_create_object` and `abap_write` — because a
+refused activation with “CHANGING must be before TABLES” is otherwise a puzzle:
+the tool does not rewrite the header, it reports SAP's message unchanged.
 
 ## Deleting
 

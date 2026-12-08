@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 36 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–B).
+//! Der MCP-Server: 40 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–C).
 //!
-//! Zweiundzwanzig lesende Werkzeuge (Teil 1) und dreizehn schreibende (Teil 2, Pakete A2–B) –
+//! Sechsundzwanzig lesende Werkzeuge (Teil 1, Paket C) und dreizehn schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -22,6 +22,7 @@
 //! führt fremden Code mit den Rechten des Benutzers aus.
 
 use std::any::Any;
+use std::collections::BTreeMap;
 // Nur der SIGTERM-Wächter (unix) braucht ein Merk-Flag.
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,6 +57,7 @@ use crate::format;
 use crate::fugr;
 use crate::meldungen;
 use crate::paket;
+use crate::quellordner::Quellordner;
 use crate::refactoring;
 use crate::schreiben::{self, Kategorie};
 use crate::systeme::{AuswahlFehler, SammelFehler, Sammlung, System};
@@ -83,6 +85,14 @@ const DISCOVERY: &str = "/sap/bc/adt/core/discovery";
 const AKTIVIERUNG: &str = "/sap/bc/adt/activation";
 /// Eigene ABAP-Klasse mit `IF_OO_ADT_CLASSRUN` ausführen (Punkt 1 der Vorgabe).
 const KLASSENLAUF: &str = "/sap/bc/adt/oo/classrun";
+/// BAdI-Implementierungen (`ENHO/XHB`, Paket C, Punkt 14).
+const ERWEITERUNGEN: &str = "/sap/bc/adt/enhancements/enhoxhb";
+/// Der Medientyp, den ADT für eine BAdI-Implementierung nennt.
+const ERWEITERUNG_MEDIENTYP: &str = "application/vnd.sap.adt.enh.enhoxhb.v4+xml";
+/// Die technischen Einstellungen einer Tabelle (Paket C, Punkt 16).
+const TABELLENEINSTELLUNGEN: &str = "/sap/bc/adt/ddic/db/settings";
+/// Der Pfad, unter dem jeder ADT-Aufruf liegt (Paket C, Punkt 18).
+const ADT_PFAD: &str = "/sap/bc/adt/";
 /// Das Discovery-Dokument des Systems – es nennt die vorhandenen Dienste.
 const ADT_DISCOVERY: &str = "/sap/bc/adt/discovery";
 
@@ -291,8 +301,10 @@ impl AbapServer {
             lesend::<SyntaxParam>(
                 "abap_syntax_check",
                 "Syntax check",
-                "Checks a source for syntax errors. Without `source` the stored main source is \
-                 checked; with `source` the one passed in – nothing is saved.",
+                "Checks a source for syntax errors. Without `source`/`sourceFile` the stored \
+                 main source is checked; with `source` or `sourceFile` the one passed in – exactly \
+                 one of the two, nothing is saved. `sourceFile` is read from the system's work \
+                 folder (`source_folder`), like in abap_write.",
             ),
             lesend::<TestParam>(
                 "abap_unit_test",
@@ -373,6 +385,51 @@ impl AbapServer {
                  number, text and whether the message is self-explanatory. A class that does not \
                  exist says so instead of failing.",
             ),
+            lesend::<AdtGetParam>(
+                "abap_adt_get",
+                "Raw ADT GET",
+                "The fallback for everything without a tool of its own: one **GET** on a path \
+                 below `/sap/bc/adt/`, with `query` as query parameters and `accept` (default \
+                 `*/*`). The path has to be a path – no scheme, no host and no `..`; `?` and `#` \
+                 belong in `query`/nowhere. **GET only**: there is no parameter that turns this \
+                 into POST, PUT or DELETE, and headers are not free either (no cookies, no \
+                 tokens). HTML answers are turned into text, and the answer is shortened with \
+                 `max_chars` (default 20000) with the cut announced at the **start**, naming the \
+                 total length. Use it to find out what a media type really is (e.g. on a table \
+                 type `TTYP/DA`): pass the object path and read SAP's `Content-Type`; the tool \
+                 still answers with the body.",
+            ),
+            lesend::<BspParam>(
+                "abap_bsp_read",
+                "Read UI5/BSP files",
+                "Reads the files of a UI5 app from the ADT file store: without `path` the folder \
+                 listing of the app, with `path` one file (`webapp/Component.js`). Slashes inside \
+                 the app name (a namespace such as `/abc/zapp`) and between app and file become \
+                 `%2f`; slashes inside `path` stay separators. **Read only** – ADT offers the file \
+                 store for reading. A listing in an unknown shape comes back as raw text \
+                 (shortened with `max_chars`, the cut announced at the start).",
+            ),
+            lesend::<TabelleneinstellungenParam>(
+                "abap_table_settings",
+                "Table settings",
+                "Reads the technical settings of a DDIC table: data class, size category and \
+                 buffering. A tool of its own, not a parameter of abap_ddic_get: the settings are \
+                 a different endpoint with a different answer, and abap_ddic_get is the template \
+                 for abap_ddic_put (its XML must stay complete). The media type is **not** \
+                 verified – the tool asks with `*/*`; an unknown answer shape is passed on as raw \
+                 text (shortened with `max_chars`, the cut announced at the start) instead of \
+                 failing.",
+            ),
+            lesend::<ErweiterungParam>(
+                "abap_enhancement_read",
+                "Read BAdI implementation",
+                "Reads a BAdI implementation (`ENHO/XHB`): the BAdI definition, the implementation \
+                 name, the implementing class with its address, the filter values and whether it \
+                 is active. **Read only**: ADT cannot change an ENHO object – a POST on \
+                 /sap/bc/adt/enhancements/enhoxhb leaves an empty TADIR entry behind, so there is \
+                 no writing tool. If the shape of the answer is unknown, the raw XML follows \
+                 (shortened with `max_chars`, the cut announced at the start).",
+            ),
         ]
     }
 
@@ -416,7 +473,13 @@ impl AbapServer {
                  `/sap/bc/adt/functions/groups/<fugr>/includes/<inc>/source/main`: `/programs/includes` \
                  answers \"syntax cannot be used for an object name\". Reading stays there. \
                  At most 2 MB, customer namespace only, only \
-                 with `write` switched on. Activate afterwards with abap_activate.",
+                 with `write` switched on. Activate afterwards with abap_activate. Instead of \
+                 `source` a file may be passed with `sourceFile` – exactly one of the two –, read \
+                 from the work folder the user configured for the system (`source_folder`): only \
+                 files inside it, symlinks out of it are refused, at most 2 MB, UTF-8 only. Line \
+                 endings and the `allow_shrink` check behave exactly as with `source`. A function \
+                 module (`FUGR/FF`) keeps SAP's own rules in its header: `CHANGING` has to stand \
+                 **before** `TABLES`, and `STRUCTURE` is refused where `LIKE` works.",
             ),
             schreibend::<AktivierParam>(
                 "abap_activate",
@@ -436,7 +499,10 @@ impl AbapServer {
                  module is created under it and takes its package, so `parentName` is optional and \
                  `language` has no effect. Returns the address of the new object; the module's \
                  source goes to `/sap/bc/adt/functions/groups/<fugr>/fmodules/<fm>` with \
-                 abap_write.",
+                 abap_write. In the module header `CHANGING` has to stand **before** `TABLES`, \
+                 and `STRUCTURE` is refused where `LIKE` works – both are SAP's own rules and the \
+                 tool passes the source through unchanged, so it names them here rather than \
+                 guessing what was meant.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",
@@ -570,6 +636,10 @@ impl AbapServer {
             "abap_ddic_get" => self.ddic_lesen(argumente).await,
             "abap_ddic_put" => self.ddic_schreiben(argumente).await,
             "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
+            "abap_enhancement_read" => self.erweiterung_lesen(argumente).await,
+            "abap_table_settings" => self.tabelleneinstellungen_lesen(argumente).await,
+            "abap_bsp_read" => self.bsp_lesen(argumente).await,
+            "abap_adt_get" => self.adt_holen(argumente).await,
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
             "abap_package_create" => self.paket_anlegen(argumente).await,
@@ -950,6 +1020,27 @@ impl AbapServer {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
+        // Ohne `source`/`sourceFile` wird der gespeicherte Quelltext geprüft;
+        // beide zusammen sind ein Widerspruch – geprüft **vor** jeder Anfrage.
+        let aus_datei = p
+            .source_file
+            .as_deref()
+            .map(str::trim)
+            .filter(|pfad| !pfad.is_empty());
+        if p.source.is_some() && aus_datei.is_some() {
+            return Err(McpError::invalid_params(
+                "Bitte genau eins von `source` und `sourceFile` angeben – beide zusammen sind \
+                 widersprüchlich."
+                    .to_string(),
+                None,
+            ));
+        }
+        let inhalt = match (p.source.as_deref(), aus_datei) {
+            (Some(quelle), _) => Some(quelle.to_string()),
+            (None, Some(datei)) => Some(quelle_aus(&system, None, Some(datei))?),
+            (None, None) => None,
+        };
+
         let objekt_param = ObjektParam {
             system: p.system.clone(),
             name: p.name.clone(),
@@ -959,8 +1050,7 @@ impl AbapServer {
         let object = self.aufloesen(&system, &objekt_param).await?;
         let client = Self::client(&system)?;
 
-        // Ohne `source` wird der gespeicherte Quelltext geprüft.
-        let quelle = match p.source.clone() {
+        let quelle = match inhalt {
             Some(quelle) => quelle,
             None => client
                 .holen(
@@ -1516,12 +1606,15 @@ impl AbapServer {
 
         let objekt_param = p.objekt_param();
         self.namensraum_pruefen(&objekt_param)?;
-        if p.source.len() > schreiben::MAX_QUELLE {
+        // Der Quelltext kommt aus `source` **oder** aus einer Datei im
+        // Arbeitsordner (`sourceFile`) – genau eins von beiden.
+        let quelle = quelle_aus(&system, p.source.as_deref(), p.source_file.as_deref())?;
+        if quelle.len() > schreiben::MAX_QUELLE {
             return Err(McpError::invalid_params(
                 format!(
-                    "`source` ist zu groß ({} Bytes); höchstens {} Bytes (2 MB) gehen in einem \
+                    "Die Quelle ist zu groß ({} Bytes); höchstens {} Bytes (2 MB) gehen in einem \
                      Aufruf.",
-                    p.source.len(),
+                    quelle.len(),
                     schreiben::MAX_QUELLE
                 ),
                 None,
@@ -1552,14 +1645,14 @@ impl AbapServer {
         let leseadresse = art.lese_url(&objekt.objekt_url, &objekt.quelltext_url);
         if !p.allow_shrink.unwrap_or(false) {
             if let Some(gespeichert) = self.gespeicherte_quelle(&system, &leseadresse).await {
-                if teile::zu_kurz(&p.source, &gespeichert) {
+                if teile::zu_kurz(&quelle, &gespeichert) {
                     return Err(McpError::invalid_params(
                         format!(
                             "Die neue Quelle ist deutlich kürzer als die gespeicherte ({} statt \
                              {} Zeichen ohne Leerraum) – wer eine gekürzte Antwort zurückschreibt, \
                              verliert Code. Bitte die vollständige Quelle schreiben oder \
                              `allow_shrink: true` setzen, wenn die Kürzung gewollt ist.",
-                            teile::ohne_leerraum(&p.source),
+                            teile::ohne_leerraum(&quelle),
                             teile::ohne_leerraum(&gespeichert)
                         ),
                         None,
@@ -1580,7 +1673,7 @@ impl AbapServer {
                     objekt: &objekt,
                     art,
                     ziel: &ziel,
-                    quelle: &p.source,
+                    quelle: &quelle,
                 },
                 p.transport.as_deref(),
                 &sperrung,
@@ -1598,11 +1691,11 @@ impl AbapServer {
             name: &objekt.name,
             include: (!art.ist_haupt()).then(|| art.name()),
             funktionsgruppe: fugr::fund(&objekt).map(|fund| fund.gruppe),
-            zeichen: teile::zeilenenden(&p.source).chars().count(),
+            zeichen: teile::zeilenenden(&quelle).chars().count(),
             freigegeben,
             angelegt: geschrieben.angelegt,
             // Ein leerer Quelltext heißt bei einem Include „bleibt leer stehen“.
-            leer: !art.ist_haupt() && p.source.trim().is_empty(),
+            leer: !art.ist_haupt() && quelle.trim().is_empty(),
             auftrag: geschrieben.auftrag.as_deref(),
         })))
     }
@@ -2061,6 +2154,143 @@ impl AbapServer {
             art.typ(),
             &url,
             &geantwortet.text,
+            max,
+        )))
+    }
+
+    /// `abap_enhancement_read`: eine BAdI-Implementierung lesen (Punkt 14).
+    ///
+    /// Nur lesen: ADT kann ein `ENHO`-Objekt weder ändern noch anlegen – ein
+    /// `POST` auf `/enhancements/enhoxhb` hinterlässt einen leeren
+    /// TADIR-Eintrag. Darum gibt es kein schreibendes Gegenstück.
+    async fn erweiterung_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: ErweiterungParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let name = pflicht(&p.name, "name")?.to_uppercase();
+        let url = format!("{ERWEITERUNGEN}/{}", name.to_lowercase());
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme(ERWEITERUNG_MEDIENTYP))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let daten = daten::erweiterung(&geantwortet.text)
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::erweiterung(
+            &name,
+            &url,
+            &daten,
+            &geantwortet.text,
+            max,
+        )))
+    }
+
+    /// `abap_table_settings`: Datenart, Größenkategorie und Pufferung einer
+    /// Tabelle (Punkt 16).
+    ///
+    /// Der Medientyp dieser Antwort ist **nicht** gesichert; das Werkzeug
+    /// fragt darum mit `*/*` und gibt eine unbekannte Form roh aus, statt zu
+    /// scheitern.
+    async fn tabelleneinstellungen_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: TabelleneinstellungenParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let tabelle = pflicht(&p.name, "name")?.to_uppercase();
+        let url = format!("{TABELLENEINSTELLUNGEN}/{}", tabelle.to_lowercase());
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme("*/*"))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let daten = daten::tabelleneinstellungen(&geantwortet.text, &tabelle)
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::tabelleneinstellungen(
+            &daten,
+            &url,
+            &geantwortet.text,
+            max,
+        )))
+    }
+
+    /// `abap_bsp_read`: BSP-/UI5-Dateien lesen (Punkt 17).
+    ///
+    /// Ohne `path` die Ordnerliste der App, mit `path` eine Datei. Nur lesen.
+    async fn bsp_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: BspParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let app = pflicht(&p.app, "app")?;
+        let datei = p
+            .path
+            .as_deref()
+            .map(str::trim)
+            .filter(|pfad| !pfad.is_empty());
+        let url =
+            crate::bsp::adresse(app, datei).map_err(|text| McpError::invalid_params(text, None))?;
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme("*/*"))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        let text = match datei {
+            Some(pfad) => format::bsp_datei(app, pfad, &url, &geantwortet.text, max),
+            None => {
+                let eintraege = daten::dateiliste(&geantwortet.text).unwrap_or_default();
+                format::bsp_liste(app, &url, &eintraege, &geantwortet.text, max)
+            }
+        };
+        Ok(antwort(text))
+    }
+
+    /// `abap_adt_get`: ein allgemeiner lesender ADT-Aufruf (Punkt 18).
+    ///
+    /// Die Rückfallebene für alles, was kein eigenes Werkzeug hat. **Nur GET** –
+    /// es gibt keinen Parameter, der daraus ein POST/PUT/DELETE macht –, und
+    /// nur unterhalb von `/sap/bc/adt/`. Die Adressprüfung des Clients bleibt
+    /// unangetastet: sie prüft dieselbe Adresse noch einmal.
+    async fn adt_holen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: AdtGetParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let pfad = adt_pfad(pflicht(&p.path, "path")?)?;
+        let mut anfrage = Anfrage::holen(&pfad).mit_annahme(annahme(p.accept.as_deref())?);
+        for (name, wert) in &p.query {
+            let name = adt_query_teil(name, "query")?;
+            let wert = adt_query_teil(wert, "query")?;
+            anfrage = anfrage.mit_abfrage(name, wert);
+        }
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&anfrage)
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eine HTML-Seite sagt einem Agenten nichts; XML und Quelltext bleiben
+        // unangetastet, dort ist `<` Struktur und kein Markup.
+        let inhalt = if crate::adt::html::ist_html(&geantwortet.text) {
+            crate::adt::html::text(&geantwortet.text)
+        } else {
+            geantwortet.text.clone()
+        };
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::adt_get(
+            &anfrage.pfad,
+            &anfrage.abfrage,
+            &inhalt,
             max,
         )))
     }
@@ -3368,6 +3598,89 @@ fn sprache(wert: Option<&str>) -> Result<String, McpError> {
     Ok(wert.to_uppercase())
 }
 
+/// Der Pfad von `abap_adt_get`, geprüft (Punkt 18).
+///
+/// Erlaubt ist **nur** ein Pfad unterhalb von `/sap/bc/adt/`: kein Schema, kein
+/// Host, kein Benutzerteil, kein `..` (auch nicht kodiert), kein Fragment und
+/// keine eigene Abfrage. Die Adressprüfung des Clients gilt zusätzlich und
+/// bleibt unverändert – hier wird nur vorher gesagt, was gemeint ist.
+fn adt_pfad(wert: &str) -> Result<String, McpError> {
+    let wert = wert.trim();
+    let falsch = |grund: &str| {
+        McpError::invalid_params(
+            format!(
+                "`path` ist keine gültige ADT-Adresse: {grund}. Erlaubt ist ein Pfad unterhalb \
+                 von {ADT_PFAD}, z. B. /sap/bc/adt/ddic/tabletypes/zttyp; Abfrageparameter \
+                 gehören in `query`."
+            ),
+            None,
+        )
+    };
+    if wert.chars().any(|zeichen| zeichen.is_control()) {
+        return Err(falsch("er enthält ein Steuerzeichen"));
+    }
+    if wert.contains("://") || wert.starts_with("//") {
+        return Err(falsch("Schema und Host sind nicht erlaubt, nur der Pfad"));
+    }
+    if wert.contains(['?', '#']) {
+        return Err(falsch(
+            "`?` und `#` sind nicht erlaubt – Parameter in `query`",
+        ));
+    }
+    if wert.contains('@') {
+        return Err(falsch("ein Benutzerteil gehört nicht in eine Adresse"));
+    }
+    let klein = wert.to_ascii_lowercase();
+    if klein.contains("%2e") || wert.split('/').any(|teil| teil == "..") {
+        return Err(falsch("`..` verlässt den ADT-Bereich"));
+    }
+    if !wert.starts_with(ADT_PFAD) {
+        return Err(falsch(&format!("er beginnt nicht mit {ADT_PFAD}")));
+    }
+    let rest = &wert[ADT_PFAD.len()..];
+    if rest.trim_matches('/').is_empty() {
+        return Err(falsch("er nennt keinen Bereich unterhalb der Wurzel"));
+    }
+    Ok(wert.to_string())
+}
+
+/// Der `Accept`-Kopf von `abap_adt_get`: Standard `*/*`, sonst ein Kopf ohne
+/// Steuerzeichen.
+fn annahme(wert: Option<&str>) -> Result<String, McpError> {
+    let wert = wert.map(str::trim).filter(|wert| !wert.is_empty());
+    match wert {
+        None => Ok("*/*".to_string()),
+        Some(wert) => {
+            if wert.chars().any(|zeichen| zeichen.is_control()) {
+                return Err(McpError::invalid_params(
+                    "`accept` enthält ein Steuerzeichen.".to_string(),
+                    None,
+                ));
+            }
+            Ok(wert.to_string())
+        }
+    }
+}
+
+/// Ein Name oder Wert eines Abfrageparameters: kein Leerraum am Rand, keine
+/// Steuerzeichen, nicht leer.
+fn adt_query_teil(wert: &str, feld: &str) -> Result<String, McpError> {
+    let wert = wert.trim();
+    if wert.is_empty() {
+        return Err(McpError::invalid_params(
+            format!("`{feld}` enthält einen leeren Namen oder Wert."),
+            None,
+        ));
+    }
+    if wert.chars().any(|zeichen| zeichen.is_control()) {
+        return Err(McpError::invalid_params(
+            format!("`{feld}` enthält ein Steuerzeichen."),
+            None,
+        ));
+    }
+    Ok(wert.to_string())
+}
+
 /// Die DDIC-Art aus `objectType` – „offen“ und „unbekannt“ klingen verschieden.
 fn ddic_art(wert: &str) -> Result<ddic::Art, McpError> {
     ddic::Art::aus_text(wert)
@@ -3458,6 +3771,43 @@ fn benutzer(genannt: &Option<String>, system: &System) -> String {
         .filter(|name| !name.is_empty())
         .map(|name| name.to_uppercase())
         .unwrap_or_else(|| system.benutzer.to_uppercase())
+}
+
+/// Der Quelltext aus `source` oder `sourceFile` – genau eins von beiden.
+///
+/// `sourceFile` liest **nur** aus dem Arbeitsordner des Systems (Feld
+/// `source_folder`); ohne eingetragenen Ordner kommt eine Meldung statt einer
+/// Datei (Paket C, Punkt B4).
+fn quelle_aus(
+    system: &System,
+    quelle: Option<&str>,
+    datei: Option<&str>,
+) -> Result<String, McpError> {
+    let datei = datei.map(str::trim).filter(|pfad| !pfad.is_empty());
+    match (quelle, datei) {
+        (Some(_), Some(_)) => Err(McpError::invalid_params(
+            "Bitte genau eins von `source` und `sourceFile` angeben – beide zusammen sind \
+             widersprüchlich."
+                .to_string(),
+            None,
+        )),
+        (None, None) => Err(McpError::invalid_params(
+            "Bitte `source` (der Quelltext selbst) oder `sourceFile` (eine Datei im \
+             Arbeitsordner) angeben."
+                .to_string(),
+            None,
+        )),
+        (Some(quelle), None) => Ok(quelle.to_string()),
+        (None, Some(datei)) => quellordner(system)?
+            .lesen(datei)
+            .map_err(|fehler| McpError::invalid_params(format!("{}: {fehler}", system.name), None)),
+    }
+}
+
+/// Der Arbeitsordner dieses Systems als [`Quellordner`].
+fn quellordner(system: &System) -> Result<Quellordner, McpError> {
+    Quellordner::neu(system.quellordner.as_deref())
+        .map_err(|fehler| McpError::invalid_params(format!("{}: {fehler}", system.name), None))
 }
 
 /// Aus einem ADT-Fehler wird ein MCP-Fehler – mit Systemnamen, nie mit Geheimnis.
@@ -3619,8 +3969,13 @@ pub struct SyntaxParam {
     #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
     /// Zu prüfender Quelltext. Ohne Angabe wird der gespeicherte geprüft.
+    /// Genau eins von `source` und `sourceFile`.
     #[serde(default)]
     pub source: Option<String>,
+    /// Eine Datei im Arbeitsordner statt `source` (höchstens 2 MB, UTF-8).
+    /// Genau eins von `source` und `sourceFile`.
+    #[serde(default, rename = "sourceFile", alias = "source_file")]
+    pub source_file: Option<String>,
 }
 
 /// Parameter von `abap_unit_test`.
@@ -3949,8 +4304,14 @@ pub struct SchreibParam {
     /// Art als Hinweis für die Suche.
     #[serde(rename = "type", alias = "typ", default)]
     pub typ: Option<String>,
-    /// Der vollständige neue Quelltext (höchstens 2 MB).
-    pub source: String,
+    /// Der vollständige neue Quelltext (höchstens 2 MB). Genau eins von
+    /// `source` und `sourceFile`.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Eine Datei im Arbeitsordner statt `source` (höchstens 2 MB, UTF-8).
+    /// Genau eins von `source` und `sourceFile`.
+    #[serde(default, rename = "sourceFile", alias = "source_file")]
+    pub source_file: Option<String>,
     /// Transportauftrag, z. B. `DEVK900123`.
     #[serde(default)]
     pub transport: Option<String>,
@@ -4134,6 +4495,71 @@ impl TextelementeSchreibenParam {
             typ: self.typ.clone(),
         }
     }
+}
+
+/// Parameter von `abap_enhancement_read`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct ErweiterungParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der BAdI-Implementierung, z. B. `ZDEMO_ENH`.
+    pub name: String,
+    /// So viele Zeichen des Rohtexts kommen höchstens zurück, wenn die
+    /// Antwortform unbekannt ist. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
+/// Parameter von `abap_table_settings`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct TabelleneinstellungenParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der Tabelle, z. B. `ZTABLE`.
+    pub name: String,
+    /// So viele Zeichen des Rohtexts kommen höchstens zurück, wenn die
+    /// Antwortform unbekannt ist. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
+/// Parameter von `abap_bsp_read`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct BspParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Die App im Ablagedienst, z. B. `ZAPP` oder `/abc/zapp`.
+    pub app: String,
+    /// Eine Datei innerhalb der App, z. B. `webapp/Component.js`. Ohne Angabe
+    /// kommt die Ordnerliste der App.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// So viele Zeichen kommen höchstens zurück. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
+/// Parameter von `abap_adt_get`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct AdtGetParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Ein Pfad unterhalb von `/sap/bc/adt/`, z. B.
+    /// `/sap/bc/adt/ddic/tabletypes/zttyp`. Kein Schema, kein Host, kein `..`.
+    pub path: String,
+    /// Abfrageparameter; Name und Wert werden kodiert.
+    #[serde(default)]
+    pub query: BTreeMap<String, String>,
+    /// Der `Accept`-Kopf. Standard `*/*`.
+    #[serde(default)]
+    pub accept: Option<String>,
+    /// So viele Zeichen kommen höchstens zurück. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
 }
 
 /// Parameter von `abap_ddic_put`.
@@ -4371,6 +4797,7 @@ mod tests {
             schreiben: true,
             ausfuehren: true,
             ca_zertifikat: None,
+            quellordner: None,
             hindernis: None,
         }
     }
@@ -4379,7 +4806,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 36, "35 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 40, "39 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",
@@ -4428,21 +4855,32 @@ mod tests {
         }
 
         // Die Namen stehen in einer festen Reihenfolge: erst lesend, dann
-        // schreibend, zuletzt das Profil.
+        // schreibend, zuletzt das Profil. Neue lesende Werkzeuge hängen hinten
+        // an die lesenden – darum wird ab `abap_lock` gezählt und nicht ab 0.
         let namen: Vec<&str> = werkzeuge.iter().map(|w| w.name.as_ref()).collect();
-        assert_eq!(namen[21], "abap_messageclass_read");
-        assert_eq!(namen[22], "abap_lock");
-        assert_eq!(namen[27], "abap_set_text_elements");
-        assert_eq!(namen[28], "abap_classrun");
-        assert_eq!(namen[29], "abap_delete");
-        assert_eq!(namen[30], "abap_ddic_put");
-        assert_eq!(namen[31], "abap_messageclass_create");
-        assert_eq!(namen[32], "abap_messages_set");
-        // Die neuen Werkzeuge hängen hinten an, damit die Nummern der alten
-        // gleich bleiben.
-        assert_eq!(namen[33], "abap_package_create");
-        assert_eq!(namen[34], "abap_change_package");
-        assert_eq!(namen[35], "abap_profile");
+        let ab_lock = namen
+            .iter()
+            .position(|name| *name == "abap_lock")
+            .expect("abap_lock fehlt");
+        // Das letzte lesende Werkzeug – die lesenden stehen davor.
+        assert!(namen[..ab_lock].contains(&"abap_messageclass_read"));
+        assert!(namen[..ab_lock].contains(&"abap_enhancement_read"));
+        let erwartet = [
+            "abap_unlock",
+            "abap_write",
+            "abap_activate",
+            "abap_create_object",
+            "abap_set_text_elements",
+            "abap_classrun",
+            "abap_delete",
+            "abap_ddic_put",
+            "abap_messageclass_create",
+            "abap_messages_set",
+            "abap_package_create",
+            "abap_change_package",
+            "abap_profile",
+        ];
+        assert_eq!(&namen[ab_lock + 1..], &erwartet[..]);
     }
 
     #[test]
@@ -4611,6 +5049,50 @@ mod tests {
         )
         .unwrap_err();
         assert!(fehler.message.contains("gibtsnicht"), "{}", fehler.message);
+    }
+
+    /// Der Pfad von `abap_adt_get`: nur ein Pfad unterhalb von `/sap/bc/adt/`.
+    #[test]
+    fn der_allgemeine_pfad_bleibt_im_adt_bereich() {
+        for gut in [
+            "/sap/bc/adt/discovery",
+            "/sap/bc/adt/ddic/tabletypes/zttyp",
+            "/sap/bc/adt/oo/classes/%2fabc%2fcl_x/source/main",
+        ] {
+            assert_eq!(adt_pfad(gut).unwrap(), gut);
+        }
+        for boese in [
+            "",
+            "   ",
+            "/sap/bc/adt",
+            "/sap/bc/adt/",
+            "/sap/bc/gui/x",
+            "sap/bc/adt/x",
+            "https://sap.example.test/sap/bc/adt/x",
+            "//sap.example.test/sap/bc/adt/x",
+            "/sap/bc/adt/../public/ping",
+            "/sap/bc/adt/%2E%2E/%2E%2E/x",
+            "/sap/bc/adt/.%2e/public/ping",
+            "/sap/bc/adt/%2e./public/ping",
+            "/sap/bc/adt/x?y=1",
+            "/sap/bc/adt/x#start=1",
+            "https://x:y@/sap/bc/adt/x",
+            "/sap/bc/adt/x
+Host: andere",
+        ] {
+            assert!(adt_pfad(boese).is_err(), "{boese:?}");
+        }
+
+        // `accept` ist ohne Angabe `*/*`, sonst der übergebene Kopf.
+        assert_eq!(annahme(None).unwrap(), "*/*");
+        assert_eq!(annahme(Some("  ")).unwrap(), "*/*");
+        assert_eq!(annahme(Some("application/xml")).unwrap(), "application/xml");
+        assert!(annahme(Some("text/plain\r\nX: y")).is_err());
+
+        // Ein leerer Abfrageparameter ist ein Fehler, Leerraum am Rand nicht.
+        assert_eq!(adt_query_teil(" 10 ", "query").unwrap(), "10");
+        assert!(adt_query_teil("  ", "query").is_err());
+        assert!(adt_query_teil("a\nb", "query").is_err());
     }
 
     #[test]

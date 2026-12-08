@@ -37,6 +37,11 @@ pub const AUSFUEHREN: &str = "execute";
 pub const UNVERSCHLUESSELT: &str = quiver_tools_kern::net::FELD_UNVERSCHLUESSELT;
 /// Feldname des eigenen CA-Zertifikats (Pfad einer Datei).
 pub const CA_ZERTIFIKAT: &str = quiver_tools_kern::net::FELD_CA_ZERTIFIKAT;
+/// Feldname des Arbeitsordners für Quelltextdateien (Art „Ordner“, optional).
+///
+/// Nur Dateien darin liest `sourceFile`; ohne eingetragenen Ordner wird nichts
+/// gelesen (Paket C, Punkt B4).
+pub const QUELLORDNER: &str = "source_folder";
 
 /// Anmeldesprache, wenn keine eingetragen ist.
 pub const STANDARD_SPRACHE: &str = "DE";
@@ -63,6 +68,8 @@ pub struct System {
     pub ausfuehren: bool,
     /// Eigenes CA-Zertifikat (Pfad einer PEM-Datei), falls eingetragen.
     pub ca_zertifikat: Option<String>,
+    /// Arbeitsordner für Quelltextdateien (`sourceFile`), falls eingetragen.
+    pub quellordner: Option<String>,
     /// Warum dieses System **nicht** benutzt werden kann (Grund und Abhilfe),
     /// sonst `None`.
     ///
@@ -86,6 +93,7 @@ impl std::fmt::Debug for System {
             .field("schreiben", &self.schreiben)
             .field("ausfuehren", &self.ausfuehren)
             .field("ca_zertifikat", &self.ca_zertifikat.is_some())
+            .field("quellordner", &self.quellordner.is_some())
             .field("hindernis", &self.hindernis.is_some())
             .finish()
     }
@@ -159,6 +167,7 @@ impl System {
             schreiben: schalter_aus(zugang.wert(SCHREIBEN)),
             ausfuehren: schalter_aus(zugang.wert(AUSFUEHREN)),
             ca_zertifikat: zugang.wert(CA_ZERTIFIKAT).map(str::to_string),
+            quellordner: zugang.wert(QUELLORDNER).map(str::to_string),
             hindernis,
         })
     }

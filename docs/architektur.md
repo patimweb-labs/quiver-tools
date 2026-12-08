@@ -470,7 +470,7 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 
 | Modul | Aufgabe | Zustand |
 |---|---|---|
-| `werkzeug` | `Abap` (zehn Felder, `mehrfach` = „Systeme“, `testen`) | keiner |
+| `werkzeug` | `Abap` (elf Felder, `mehrfach` = „Systeme“, `testen`) | keiner |
 | `systeme` | `QUIVER_ACCESS` → geprüfte `System`e, Auswahl (`waehlen`), Schalter `write` und `execute` | Umgebungsvariable |
 | `adt::client` | der **einzige** Ort mit Netzverkehr: Basic-Auth, `sap-client`/`sap-language`, Cookies je System, CSRF, 401, `stateful` | Token + Cookies je Client |
 | `adt::sitzung` | die stateful Sitzung je System: Lock-Tabelle, Sitzungsablauf, Freigabe beim Ende | Cookies, Token, Locks |
@@ -480,8 +480,10 @@ gebaut ([adr/0005-adt-client-in-rust.md](adr/0005-adt-client-in-rust.md)); Teil 
 | `schreiben` | Schutzregeln und Rümpfe der schreibenden Werkzeuge | keiner |
 | `ddic` | Domänen und Datenelemente als XML: Adressen, Medientypen, Grenzen vor dem `PUT` | keiner |
 | `meldungen` | Nachrichtenklassen: Nummer und Text prüfen, Anlage-Rumpf, Nachrichten ins XML setzen | keiner |
+| `bsp` | BSP-/UI5-Dateien: Adresse der Ablage, `%2f` im Objektpfad | keiner |
+| `quellordner` | Quelltext aus einer Datei im Arbeitsordner (`sourceFile`): Pfad, Symlink, Größe, UTF-8 | Dateisystem |
 | `format` | reine Funktionen: Daten → knapper Text, gekürzt über `mcp::kuerzen` | keiner |
-| `server` | die 34 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
+| `server` | die 40 MCP-Werkzeuge (plus `abap_profile` aus dem Kern) | Systeme aus der Umgebung, Sitzungen |
 
 Datenfluss eines **lesenden** Aufrufs (zustandslos):
 

@@ -105,7 +105,7 @@ pub struct Anlegbar {
 }
 
 /// Die anlegbaren Objektarten – genau die der Aufgabe samt Funktionsbaustein.
-pub const ANLEGBAR: [Anlegbar; 10] = [
+pub const ANLEGBAR: [Anlegbar; 11] = [
     Anlegbar {
         typ: "CLAS/OC",
         pfad: "oo/classes",
@@ -151,6 +151,13 @@ pub const ANLEGBAR: [Anlegbar; 10] = [
     Anlegbar {
         typ: "TABL/DT",
         pfad: "ddic/tables",
+        wurzel: "blue:blueSource",
+        namensraum: "xmlns:blue=\"http://www.sap.com/wbobj/blue\"",
+        braucht_gruppe: false,
+    },
+    Anlegbar {
+        typ: "TABL/DS",
+        pfad: "ddic/structures",
         wurzel: "blue:blueSource",
         namensraum: "xmlns:blue=\"http://www.sap.com/wbobj/blue\"",
         braucht_gruppe: false,
@@ -509,8 +516,8 @@ mod tests {
     #[test]
     fn nur_die_arten_der_aufgabe_lassen_sich_anlegen() {
         for typ in [
-            "CLAS/OC", "INTF/OI", "PROG/P", "PROG/I", "FUGR/F", "FUGR/FF", "TABL/DT", "DTEL/DE",
-            "DOMA/DD", "DDLS/DF",
+            "CLAS/OC", "INTF/OI", "PROG/P", "PROG/I", "FUGR/F", "FUGR/FF", "TABL/DT", "TABL/DS",
+            "DTEL/DE", "DOMA/DD", "DDLS/DF",
         ] {
             assert!(anlegbar(typ).is_some(), "{typ} fehlt");
         }

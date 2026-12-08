@@ -3771,3 +3771,92 @@ async fn ein_funktionsbaustein_ohne_gruppe_geht_nicht_hinaus() {
     );
     assert_eq!(attrappe.aufzeichnung.anzahl_mit("/fmodules", "POST"), 0);
 }
+
+// ---------------------------- Strukturen (Paket B, Vorgabe 8)
+
+#[tokio::test]
+async fn eine_struktur_wird_angelegt_und_wie_eine_tabelle_geschrieben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Anlegen: `TABL/DS` geht an `/ddic/structures`, Wurzel `blue:blueSource`.
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "TABL/DS",
+            "name": "ZDEMO_STRUKTUR",
+            "parentName": "$TMP",
+            "description": "Demo-Struktur"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("TABL/DS ZDEMO_STRUKTUR in $TMP angelegt"),
+        "{text}"
+    );
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/structures", "POST")
+        .into_iter()
+        .next()
+        .expect("kein POST auf die Strukturen");
+    assert_eq!(angelegt.pfad, "/sap/bc/adt/ddic/structures");
+    assert!(
+        angelegt.rumpf.contains("<blue:blueSource"),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt
+            .rumpf
+            .contains("xmlns:blue=\"http://www.sap.com/wbobj/blue\""),
+        "{}",
+        angelegt.rumpf
+    );
+    assert!(
+        angelegt.rumpf.contains("adtcore:type=\"TABL/DS\""),
+        "{}",
+        angelegt.rumpf
+    );
+
+    // Schreiben: Sperre am Objekt, Quelle über `/source/main`.
+    let neu = "@EndUserText.label : 'Demo-Struktur'\ndefine structure zdemo_struktur {\n  key id   : abap.int4;\n      text : abap.char( 20 );\n      mehr : abap.char( 40 );\n}";
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({ "objectUrl": "/sap/bc/adt/ddic/structures/zdemo_struktur", "source": neu }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: ZDEMO_STRUKTUR"),
+        "{text}"
+    );
+    assert!(text.contains("Lock freigegeben"), "{text}");
+
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/structures/zdemo_struktur", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre auf der Struktur");
+    assert_eq!(sperre.pfad, "/sap/bc/adt/ddic/structures/zdemo_struktur");
+    assert!(!sperre.pfad.ends_with("/source/main"), "{}", sperre.pfad);
+
+    let put = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/ddic/structures/zdemo_struktur", "PUT")
+        .pop()
+        .expect("kein PUT auf die Struktur");
+    assert_eq!(
+        put.pfad,
+        "/sap/bc/adt/ddic/structures/zdemo_struktur/source/main"
+    );
+    assert_eq!(put.feld("lockHandle"), Some("LH1"));
+    assert_eq!(
+        put.content_type.as_deref(),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(attrappe.unlocks(), 1);
+    assert_eq!(attrappe.offene_locks(), 0);
+}

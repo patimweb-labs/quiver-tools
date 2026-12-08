@@ -763,6 +763,22 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             vec![("content-type", "text/plain; charset=utf-8".to_string())],
             TABELLEN_QUELLE,
         ),
+        // Eine Struktur ist ein Quelltext-Objekt wie eine Tabelle: gesperrt wird
+        // das Objekt, geschrieben `/source/main` (Vorgabe 8).
+        "/sap/bc/adt/ddic/structures/zdemo_struktur" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            STRUKTUR_OBJEKT,
+        ),
+        "/sap/bc/adt/ddic/structures/zdemo_struktur/source/main" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            &griff(&zustand.lage)
+                .geschrieben
+                .get("/sap/bc/adt/ddic/structures/zdemo_struktur/source/main")
+                .cloned()
+                .unwrap_or_else(|| STRUKTUR_QUELLE.to_string()),
+        ),
         // Eine Funktionsgruppe, die es gibt (für den Funktionsbaustein).
         "/sap/bc/adt/functions/groups/zdemo_fg" => mit_kopfzeilen(
             StatusCode::OK,
@@ -966,13 +982,14 @@ fn sitzungs_id(cookie: &str) -> String {
 }
 
 /// Die Anlegepfade, die die Attrappe kennt (`api/objectcreator.js`).
-const ANLEGEPFADE: [&str; 9] = [
+const ANLEGEPFADE: [&str; 10] = [
     "/sap/bc/adt/oo/classes",
     "/sap/bc/adt/oo/interfaces",
     "/sap/bc/adt/programs/programs",
     "/sap/bc/adt/programs/includes",
     "/sap/bc/adt/functions/groups",
     "/sap/bc/adt/ddic/tables",
+    "/sap/bc/adt/ddic/structures",
     "/sap/bc/adt/ddic/dataelements",
     "/sap/bc/adt/ddic/domains",
     "/sap/bc/adt/ddic/ddl/sources",
@@ -1563,6 +1580,19 @@ const TABELLE_OBJEKT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   adtcore:responsible="DEVELOPER" adtcore:language="DE">
   <adtcore:packageRef adtcore:name="Z_PAKET"/>
 </blue:blueSource>"#;
+
+/// Eine Struktur als Objekt (`GET /ddic/structures/zdemo_struktur`).
+const STRUKTUR_OBJEKT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<blue:blueSource xmlns:blue="http://www.sap.com/wbobj/blue"
+  xmlns:adtcore="http://www.sap.com/adt/core"
+  adtcore:name="ZDEMO_STRUKTUR" adtcore:type="TABL/DS" adtcore:description="Demo-Struktur"
+  adtcore:responsible="DEVELOPER" adtcore:language="DE">
+  <adtcore:packageRef adtcore:name="$TMP"/>
+</blue:blueSource>"#;
+
+/// Die Quelle einer Struktur – derselbe Quelltext wie bei einer Tabelle,
+/// nur mit `define structure`.
+const STRUKTUR_QUELLE: &str = "@EndUserText.label : 'Demo-Struktur'\ndefine structure zdemo_struktur {\n  key id   : abap.int4;\n      text : abap.char( 20 );\n}";
 
 /// Die Quelle einer Tabelle – der Quelltext von `TABL/DT`.
 const TABELLEN_QUELLE: &str = "@EndUserText.label : 'Demo-Tabelle'\n@AbapCatalog.enhancement.category : #NOT_EXTENSIBLE\ndefine table ztable {\n  key client : abap.clnt not null;\n  key id     : abap.int4 not null;\n}";

@@ -75,9 +75,9 @@ read-only nor destructive; the other nine writing tools carry
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
-| `abap_write` | write | Save the full source: a class include, a program, a table source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
+| `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n` | `source`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
-| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `TABL/DT`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `TABL/DT`, `TABL/DS`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
@@ -254,6 +254,27 @@ on `/sap/bc/adt/ddic/tables/<n>` — not on `/source/main` — and the source go
 are SAP's own and are passed through unchanged: a table with data may demand a
 conversion (SE14) when activated, which ADT cannot do, and a maintenance view on
 the table blocks removing or renaming fields (“VIEW … inconsistent”).
+
+## Structures as source
+
+A structure (`TABL/DS`) is a source object like a table, just with
+`define structure` instead of `define table`:
+
+| Step | Address |
+| --- | --- |
+| create | `POST /sap/bc/adt/ddic/structures` (`blue:blueSource`, `adtcore:type="TABL/DS"`) |
+| lock | `POST /sap/bc/adt/ddic/structures/<n>?_action=LOCK` |
+| write | `PUT /sap/bc/adt/ddic/structures/<n>/source/main` |
+| activate | `abap_activate` on the object address |
+
+`abap_write` reaches the right lock and the right source by itself: it takes
+the lock on the **object** address, never on `/source/main` — the same rule as
+for a table. The limits are SAP's: a structure with data behind it and a
+maintenance view on it behave like they do for a table (SE14, „VIEW …
+inconsistent“), and the messages come through unchanged.
+
+Table types (`TTYP/DA`) are still **not** offered for creating or writing: their
+media type could not be determined safely (see *DDIC as XML*).
 
 ## DDIC as XML
 

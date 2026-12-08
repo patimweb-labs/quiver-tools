@@ -399,7 +399,8 @@ impl AbapServer {
                 "Write source",
                 "Writes (saves) the complete source of an object: a class include (`include` = \
                  `main`, `testclasses`, `definitions`, `implementations`, `macros`), a program, a \
-                 table source (`TABL/DT`, written to `/ddic/tables/<n>/source/main`) and others. \
+                 table source (`TABL/DT`, `/ddic/tables/<n>/source/main`) and a structure source \
+                 (`TABL/DS`, `/ddic/structures/<n>/source/main`) and others. \
                  Without `lockHandle` the class or object is locked, \
                  written and unlocked again; with `lockHandle` the lock stays, so several includes \
                  of one class go under one lock and are activated once. Line endings are normalised \
@@ -425,7 +426,7 @@ impl AbapServer {
                 "abap_create_object",
                 "Create object",
                 "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, TABL/DT, \
-                 DTEL/DE, DOMA/DD or DDLS/DF. The package is `$TMP` or a customer package; the name \
+                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is `$TMP` or a customer \
                  has to be in the customer namespace. `language` is the original language (default \
                  `EN`) for `adtcore:language` and `adtcore:masterLanguage`. A function module \
                  (`FUGR/FF`) needs `functionGroup`: the group has to exist (checked first), the \
@@ -3590,7 +3591,7 @@ pub struct AnlegenParam {
     #[serde(default)]
     pub system: Option<String>,
     /// Objektart: `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`,
-    /// `TABL/DT`, `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
+    /// `TABL/DT`, `TABL/DS` (Struktur), `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
     #[serde(rename = "objectType")]
     pub object_type: String,
     /// Name des neuen Objekts, z. B. `ZCL_NEU`.

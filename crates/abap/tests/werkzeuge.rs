@@ -5183,7 +5183,8 @@ async fn write_liest_nichts_ausserhalb_des_arbeitsordners() {
     ];
     #[cfg(unix)]
     faelle.push(("verweis.abap".to_string(), "außerhalb des Arbeitsordners"));
-    #[cfg(unix)]
+    // Ein absoluter Pfad außerhalb gilt auf jedem System (unter Windows wäre
+    // `faelle` sonst nie verändert und clippy meldet `unused_mut`).
     faelle.push((
         aussen
             .pfad()

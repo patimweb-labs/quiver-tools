@@ -154,6 +154,7 @@ where
         abbrueche: Mutex::new(HashMap::new()),
         orte: orte.clone(),
         laeuft: Arc::new(AtomicBool::new(true)),
+        ghidra_faeden: Mutex::new(Vec::new()),
     });
 
     // 1. Was hereinkommt, geht an rea — bis auf die drei Ghidra-Werkzeuge.
@@ -187,6 +188,15 @@ where
     // verschlucken.
     let _ = hinein.join();
     let _ = hinaus.join();
+    // Erst wenn kein Eingang mehr kommt, ist die Liste vollständig.
+    let faeden = teiler
+        .ghidra_faeden
+        .lock()
+        .map(|mut faeden| std::mem::take(&mut *faeden))
+        .unwrap_or_default();
+    for faden in faeden {
+        let _ = faden.join();
+    }
 
     Ok(status.code().unwrap_or(1))
 }
@@ -203,6 +213,10 @@ struct Teiler<W: Write> {
     orte: Orte,
     laeuft: Arc<AtomicBool>,
     ausgang: Arc<Ausgang<W>>,
+    /// Die Fäden der Ghidra-Aufrufe. Am Ende wird auf sie gewartet: sonst
+    /// ginge eine Antwort verloren, wenn der Eingang schließt, bevor sie
+    /// geschrieben ist.
+    ghidra_faeden: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 /// Der eine Ausgang: MCP-Antworten und Fortschrittsmeldungen aus mehreren
@@ -333,7 +347,7 @@ impl<W: Write + Send + 'static> Teiler<W> {
 
         let orte = self.orte.clone();
         let ausgang = Arc::clone(&self.ausgang);
-        std::thread::spawn(move || {
+        let faden = std::thread::spawn(move || {
             let melden = |wert: f64, gesamt: f64, text: &str| {
                 if let Some(token) = token.as_ref() {
                     ausgang.schreiben(&mcp::fortschritt(token, wert, gesamt, text));
@@ -345,6 +359,11 @@ impl<W: Write + Send + 'static> Teiler<W> {
                 Err(fehler) => ausgang.schreiben(&mcp::inhalt(&id, &fehler, true)),
             }
         });
+        if let Ok(mut faeden) = self.ghidra_faeden.lock() {
+            // Fertige Fäden räumen, damit die Liste nicht wächst.
+            faeden.retain(|faden| !faden.is_finished());
+            faeden.push(faden);
+        }
     }
 
     /// Zeilen von rea lesen; `tools/list`-Antworten ergänzen.

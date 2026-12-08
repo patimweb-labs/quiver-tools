@@ -83,10 +83,10 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
 | `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
-| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in a local package (`$…`) or a customer package and returns its address | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in a local package (`$…`) or a customer package and returns its address. Runs in its own session, which is ended afterwards (else SAP keeps it “currently editing”) | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
 | `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
-| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise); with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
+| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise) and ends it afterwards; with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
 ## Running a class
 
@@ -382,12 +382,25 @@ mc:documented="false" adtcore:name=""/>` — SAP spells the attribute
 
 Two rules come from the order SAP expects:
 
-- **A fresh session for `abap_messages_set`.** In the session that created the class,
-  SAP answers “currently editing”. The tool therefore keeps the message class in a
-  session of its own, next to the write session of the system, and replaces it on
-  every call. The old one is dropped; its locks are released first. With a
+- **Every creating call opens and closes its own session.** Creating an object, a
+  package or a message class sets an *editing lock* in SAP that is bound to the
+  **stateful session** it was created in — not to a lock handle. While that session
+  is open, every other session gets “User … is currently editing …”; that is what
+  broke `abap_messageclass_create` → `abap_messages_set` in the acceptance run.
+  `abap_messageclass_create`, `abap_create_object` and `abap_package_create`
+  therefore run in a session of their own (`<system>#<role>` next to the write
+  session) and **end it on the server** before answering: one request on
+  `/sap/bc/adt/compatibility/graph` with `X-sap-adt-sessiontype: stateless` and the
+  cookies of that session, which is how `AdtHTTP.dropSession` of the reference
+  implementation (`abap-adt-api`) closes a session. `/sap/public/bc/icf/logoff`
+  would do the same job but lies outside `/sap/bc/adt/`; for it the address check in
+  `adt/client.rs` — the guard that keeps every call on the configured system — would
+  have to be loosened, so it is not used. If ending the session fails, the creation
+  still counts as done: the reason goes to the log, and the session stays in the
+  table so that its locks are released when the process ends.
+- **`abap_messages_set` runs in its own session too**, and ends it as well (with a
   `lockHandle` from `abap_lock` it works in the write session instead — that is where
-  the lock lives — and leaves the lock in place until `abap_unlock`.
+  the lock lives — and leaves the lock in place until `abap_unlock`).
 - **`PUT` never deletes.** It changes the messages it is given and adds the missing
   ones; a message left out stays in the system. Deleting a single message
   (`DELETE …/messages/<nr>`) is rejected by ADT (“invalid lock handle”), so the tool

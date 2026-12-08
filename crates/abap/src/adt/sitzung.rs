@@ -226,6 +226,35 @@ impl Sitzung {
         freigegeben
     }
 
+    /// Die Sitzung **serverseitig** beenden (Abnahme F3).
+    ///
+    /// Ein Anlegen (Objekt, Paket, Nachrichtenklasse) setzt in SAP eine
+    /// Bearbeitungssperre, die an die stateful Sitzung gebunden ist, in der
+    /// angelegt wurde – nicht an ein Lock-Handle. Solange diese Sitzung offen
+    /// bleibt, antwortet SAP jeder anderen Sitzung mit „User … is currently
+    /// editing …“. Darum legt jedes anlegende Werkzeug in einer eigenen Sitzung
+    /// an und schließt sie danach.
+    ///
+    /// Der Weg ist der der Vorlage (`AdtHTTP.dropSession` in `abap-adt-api`):
+    /// ein Aufruf auf einem ADT-Pfad trägt `X-sap-adt-sessiontype: stateless`
+    /// und dieselben Kekse, danach ist der stateful Kontext weg. Der alternative
+    /// `/sap/public/bc/icf/logoff` läge außerhalb von `/sap/bc/adt/`; für ihn
+    /// müsste die Adressprüfung in [`Client`] aufgeweicht werden – der ist die
+    /// Grenze, die jeden Aufruf auf dem eingetragenen System hält.
+    ///
+    /// Kein Fehler, wenn das Beenden scheitert: der Vorgang, dessentwegen die
+    /// Sitzung offen war, ist bereits fertig. Der Grund geht ins Log, und die
+    /// Sitzung bleibt in der Tabelle, damit ihre Locks beim Ende des Prozesses
+    /// freigegeben werden.
+    pub async fn beenden(&self) -> Result<(), AdtFehler> {
+        let anfrage = Anfrage::holen("/sap/bc/adt/compatibility/graph").mit_annahme("*/*");
+        self.client.zustandslos(&anfrage).await?;
+        // Der Kontext ist weg – Lock-Tabelle und Sitzung sind es auch.
+        griff(&self.locks).clear();
+        *griff(&self.abgelaufen) = true;
+        Ok(())
+    }
+
     // --------------------------------------------------------------- innen
 
     fn abgelaufen_fehler(&self) -> AdtFehler {
@@ -289,6 +318,11 @@ impl Sitzungen {
             .filter(|sitzung| !sitzung.offene_locks().is_empty())
             .cloned()
             .collect()
+    }
+
+    /// Eine Sitzung aus der Tabelle nehmen (nach [`Sitzung::beenden`]).
+    pub fn entlassen(&self, schluessel: &str) {
+        griff(&self.sitzungen).remove(schluessel);
     }
 
     /// Eine **frische** Sitzung unter einem eigenen Schlüssel (Paket A3).

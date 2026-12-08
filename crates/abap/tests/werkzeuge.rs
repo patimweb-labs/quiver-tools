@@ -3283,6 +3283,102 @@ async fn messageclass_create_schickt_den_rumpf_und_nennt_die_adresse() {
 }
 
 #[tokio::test]
+async fn ein_anlegen_beendet_seine_eigene_sitzung() {
+    // Die Abnahme am echten System hat es gezeigt: ein Anlegen setzt in SAP
+    // eine Bearbeitungssperre, die an die **Sitzung** gebunden ist, in der
+    // angelegt wurde. Sie bleibt, bis die Sitzung serverseitig beendet wird –
+    // und jeder andere Aufruf bekommt „User … is currently editing …“ (F3).
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // 1) Objekt anlegen.
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "CLAS/OC",
+            "name": "ZCL_DEMO_NEU",
+            "parentName": "$TMP",
+            "description": "Demo"
+        }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/oo/classes", "POST")
+        .pop()
+        .expect("kein POST zum Anlegen");
+    assert!(
+        beendet_nach(attrappe.aufzeichnung.alle(), &angelegt),
+        "die Sitzung des Anlegens wurde nicht beendet"
+    );
+
+    // 2) Paket anlegen.
+    antwort(
+        &server,
+        "abap_package_create",
+        json!({ "name": "$DEMO_LOKAL", "superPackage": "$TMP", "description": "Demo" }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/packages", "POST")
+        .pop()
+        .expect("kein POST für das Paket");
+    assert!(
+        beendet_nach(attrappe.aufzeichnung.alle(), &angelegt),
+        "die Sitzung des Paket-Anlegens wurde nicht beendet"
+    );
+
+    // 3) Nachrichtenklasse anlegen: danach hält keine Sitzung sie mehr in
+    //    Bearbeitung, und ein `abap_messages_set` geht durch.
+    antwort(
+        &server,
+        "abap_messageclass_create",
+        json!({ "name": "ZDEMO_QV_MSG", "package": "$TMP", "description": "Demo" }),
+    )
+    .await;
+    let angelegt = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/messageclass", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.pfad == "/sap/bc/adt/messageclass")
+        .expect("kein POST der Nachrichtenklasse");
+    assert!(
+        beendet_nach(attrappe.aufzeichnung.alle(), &angelegt),
+        "die Sitzung des Nachrichtenklasse-Anlegens wurde nicht beendet"
+    );
+    assert_eq!(
+        attrappe.in_bearbeitung(MSG_PFAD),
+        None,
+        "die Bearbeitungssperre blieb stehen"
+    );
+
+    let text = antwort(
+        &server,
+        "abap_messages_set",
+        json!({ "name": "ZDEMO_QV_MSG", "messages": [{ "number": "1", "text": "Erste" }] }),
+    )
+    .await;
+    assert!(text.contains("1 Nachricht(en)"), "{text}");
+}
+
+/// Wurde die Sitzung dieses Aufrufs danach mit `stateless` beendet?
+fn beendet_nach(aufrufe: Vec<attrappe::Aufruf>, ausloeser: &attrappe::Aufruf) -> bool {
+    let stelle = aufrufe
+        .iter()
+        .position(|aufruf| {
+            aufruf.pfad == ausloeser.pfad
+                && aufruf.rumpf == ausloeser.rumpf
+                && aufruf.cookie == ausloeser.cookie
+        })
+        .unwrap_or(0);
+    aufrufe[stelle..].iter().any(|aufruf| {
+        aufruf.cookie == ausloeser.cookie && aufruf.sessiontype.as_deref() == Some("stateless")
+    })
+}
+
+#[tokio::test]
 async fn messages_set_arbeitet_in_einer_frischen_sitzung() {
     let attrappe = Attrappe::starte().await;
     let server = server(&attrappe.adresse);

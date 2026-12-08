@@ -238,10 +238,31 @@ impl Client {
 
     /// Ein Aufruf: Token holen, schicken, bei `403 Required` einmal wiederholen.
     pub async fn anfrage(&self, anfrage: &Anfrage) -> Result<Antwort, AdtFehler> {
+        self.anfrage_als(anfrage, None).await
+    }
+
+    /// Ein Aufruf **außerhalb** der Sitzung dieses Clients.
+    ///
+    /// Der Aufruf trägt `X-sap-adt-sessiontype: stateless` statt `stateful`,
+    /// behält aber Kekse und Token dieser Sitzung. Für SAP beendet genau das
+    /// die stateful Sitzung: der Kontext samt Bearbeitungssperren ist danach
+    /// weg (so macht es `AdtHTTP.dropSession` der Vorlage `abap-adt-api`).
+    /// Nur so lässt sich eine Sitzung serverseitig schließen, ohne den
+    /// Adressbereich von `/sap/bc/adt/` zu verlassen.
+    pub async fn zustandslos(&self, anfrage: &Anfrage) -> Result<Antwort, AdtFehler> {
+        self.anfrage_als(anfrage, Some("stateless")).await
+    }
+
+    /// Der gemeinsame Weg beider Aufrufe; `art` überschreibt die Sitzungsart.
+    async fn anfrage_als(
+        &self,
+        anfrage: &Anfrage,
+        art: Option<&'static str>,
+    ) -> Result<Antwort, AdtFehler> {
         let mut wiederholt = false;
         loop {
             let token = self.token().await?;
-            let antwort = self.schicken(anfrage, &token).await?;
+            let antwort = self.schicken(anfrage, &token, art).await?;
             self.kekse_merken(antwort.headers());
 
             let status = antwort.status().as_u16();
@@ -319,7 +340,7 @@ impl Client {
         let anfrage = Anfrage::holen("/sap/bc/adt/compatibility/graph")
             .mit_annahme("*/*")
             .mit_kopf(CSRF, "fetch");
-        let antwort = self.schicken(&anfrage, "fetch").await?;
+        let antwort = self.schicken(&anfrage, "fetch", None).await?;
         self.kekse_merken(antwort.headers());
 
         let status = antwort.status().as_u16();
@@ -357,6 +378,7 @@ impl Client {
         &self,
         anfrage: &Anfrage,
         token: &str,
+        art: Option<&'static str>,
     ) -> Result<reqwest::Response, AdtFehler> {
         let mut ziel = self
             .http
@@ -372,7 +394,11 @@ impl Client {
             .header(CSRF, token)
             .header(COOKIE, self.kekse_string())
             .basic_auth(&self.system.benutzer, Some(&self.system.passwort));
-        if self.stateful {
+        if let Some(art) = art {
+            // Ein Aufruf, der die Sitzung **beendet** (`stateless`), oder ein
+            // ausdrücklich gesetzter Wert.
+            ziel = ziel.header(SITZUNGSART, art);
+        } else if self.stateful {
             // Nur so gilt ein Lock-Handle in dieser Sitzung.
             ziel = ziel.header(SITZUNGSART, "stateful");
         }

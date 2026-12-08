@@ -488,17 +488,21 @@ impl AbapServer {
                 "abap_messageclass_create",
                 "Create message class",
                 "Creates a message class (`MSAG/N`) in a local package (`$…`, e.g. `$TMP`) or a \
-                 customer package and returns its address. `language` is the original language (default `EN`). Only with `write` \
-                 switched on and only in the customer namespace (Z*, Y*, /…/). Messages are set \
-                 afterwards with abap_messages_set.",
+                 customer package and returns its address. The class is created in a session of its \
+                 own, which is ended on the server afterwards – otherwise SAP keeps it “currently \
+                 editing” for every other session, and abap_messages_set would fail. `language` is \
+                 the original language (default `EN`). Only with `write` switched on and only in the \
+                 customer namespace (Z*, Y*, /…/). Messages are set afterwards with \
+                 abap_messages_set.",
             ),
             schreibend::<MeldungenSetzenParam>(
                 "abap_messages_set",
                 "Set messages",
                 "Adds or changes messages of a message class: `number` (three digits, padded), \
                  `text` (at most 73 characters, XML-escaped), `selfExplanatory`. Without a \
-                 `lockHandle` it runs in a **fresh session**, because SAP answers “currently \
-                 editing” in the session that created the class; with a `lockHandle` from \
+                 `lockHandle` it runs in a **fresh session** and ends it afterwards: SAP \
+                 answers “currently editing” while any other session still holds the class, and \
+                 a session that is not ended would keep that state. With a `lockHandle` from \
                  abap_lock it works in the session that holds the lock and leaves the lock in \
                  place. **No deleting**: a `PUT` changes and adds, but a message left out stays; \
                  ADT rejects deleting a single message (“invalid lock handle”), so delete in \
@@ -1875,11 +1879,13 @@ impl AbapServer {
             p.transport.as_deref(),
         );
 
-        let sitzung = self.sitzung(&system)?;
-        let geantwortet = sitzung
-            .anfrage(&anfrage)
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Sitzung, die danach beendet wird: das Anlegen setzt in SAP eine
+        // Bearbeitungssperre, die an sie gebunden ist – in der Schreibsitzung
+        // bliebe sie für jedes andere Werkzeug stehen (Abnahme F3).
+        let sitzung = self.eigene_sitzung(&system, "anlegen").await?;
+        let geantwortet = sitzung.anfrage(&anfrage).await;
+        self.sitzung_beenden(&system, "anlegen", &sitzung).await;
+        let geantwortet = geantwortet.map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
@@ -2167,13 +2173,14 @@ impl AbapServer {
             p.transport.as_deref(),
         );
 
-        // Eigene Sitzung: sie wird gleich für `abap_messages_set` durch eine
-        // frische ersetzt, damit SAP nicht „currently editing“ meldet.
-        let sitzung = self.meldungssitzung(&system).await?;
-        let geantwortet = sitzung
-            .anfrage(&anfrage)
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Sitzung: das Anlegen setzt in SAP eine Bearbeitungssperre, die
+        // an diese Sitzung gebunden ist. Sie wird darum **beendet**, bevor die
+        // Antwort hinausgeht – sonst antwortet SAP einem späteren
+        // `abap_messages_set` mit „User … is currently editing …“ (Abnahme F3).
+        let sitzung = self.eigene_sitzung(&system, "meldungen").await?;
+        let geantwortet = sitzung.anfrage(&anfrage).await;
+        self.sitzung_beenden(&system, "meldungen", &sitzung).await;
+        let geantwortet = geantwortet.map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
@@ -2226,6 +2233,9 @@ impl AbapServer {
         // Sitzung: in der Sitzung, die die Klasse angelegt hat, antwortet SAP mit
         // „currently editing“.
         let uebergeben = uebergebener_handle(p.lock_handle.as_deref());
+        // Ohne Handle arbeitet dieser Aufruf in einer **eigenen** Sitzung, die
+        // danach wieder beendet wird (Abnahme F3).
+        let eigene = uebergeben.is_none();
         let sitzung = match &uebergeben {
             Some(handle) => {
                 let sitzung = self.sitzung(&system)?;
@@ -2235,7 +2245,7 @@ impl AbapServer {
                 }
                 sitzung
             }
-            None => self.meldungssitzung(&system).await?,
+            None => self.eigene_sitzung(&system, "meldungen").await?,
         };
 
         let gelesen = sitzung
@@ -2274,6 +2284,12 @@ impl AbapServer {
         } else {
             false
         };
+        // Ohne übergebenen Handle war das eine **eigene** Sitzung; sie wird
+        // beendet wie beim Anlegen (Abnahme F3). Mit `lockHandle` bleibt die
+        // Schreibsitzung offen – dort liegen die Locks des Agenten.
+        if eigene {
+            self.sitzung_beenden(&system, "meldungen", &sitzung).await;
+        }
         ergebnis?;
         Ok(antwort(format::meldungen_gesetzt(
             &name,
@@ -2383,11 +2399,13 @@ impl AbapServer {
             mit_transport(anfrage, p.transport.as_deref())
         };
 
-        let sitzung = self.sitzung(&system)?;
-        let geantwortet = sitzung
-            .anfrage(&anfrage)
-            .await
-            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        // Eigene Sitzung wie beim Anlegen von Objekten: sie wird gleich wieder
+        // geschlossen, damit keine Bearbeitungssperre an ihr hängen bleibt
+        // (Abnahme F3).
+        let sitzung = self.eigene_sitzung(&system, "pakete").await?;
+        let geantwortet = sitzung.anfrage(&anfrage).await;
+        self.sitzung_beenden(&system, "pakete", &sitzung).await;
+        let geantwortet = geantwortet.map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         let url = geantwortet
             .ort
             .filter(|ort| !ort.trim().is_empty())
@@ -2558,18 +2576,39 @@ impl AbapServer {
         }
     }
 
-    /// Eine **frische** Sitzung für die Nachrichtenklasse (Vorgabe 9).
+    /// Eine **eigene** Sitzung für einen Vorgang neben der Schreibsitzung.
     ///
-    /// In derselben Sitzung, in der die Klasse angelegt wurde, antwortet SAP
-    /// mit „currently editing“. Darum liegt dieser Ablauf unter einem eigenen
-    /// Schlüssel neben der Schreibsitzung des Systems, und jede Anfrage holt
-    /// sich eine neue; die vorige wird entsorgt (ihre Locks gibt sie frei).
-    async fn meldungssitzung(&self, system: &System) -> Result<Arc<Sitzung>, McpError> {
-        let schluessel = format!("{}#meldungen", system.name);
+    /// Sie liegt unter `<system>#<rolle>` in der Tabelle, und eine frühere
+    /// Sitzung unter diesem Schlüssel wird entsorgt (ihre Locks gibt sie frei).
+    /// Anlegende Werkzeuge beenden sie danach wieder
+    /// ([`AbapServer::sitzung_beenden`]) – siehe [`Sitzung::beenden`].
+    async fn eigene_sitzung(&self, system: &System, rolle: &str) -> Result<Arc<Sitzung>, McpError> {
+        let schluessel = format!("{}#{rolle}", system.name);
         self.sitzungen
             .frische(&schluessel, system)
             .await
             .map_err(|fehler| fehler_zu_mcp(system, fehler))
+    }
+
+    /// Eine eigene Sitzung wieder schließen (Abnahme F3).
+    ///
+    /// **Serverseitig**, nicht nur die Kekse vergessen: ein Anlegen setzt eine
+    /// Bearbeitungssperre, die an die Sitzung gebunden ist, in der angelegt
+    /// wurde. Bleibt die Sitzung offen, antwortet SAP jeder anderen Sitzung mit
+    /// „User … is currently editing …“ – genau das ist in der Abnahme passiert.
+    ///
+    /// Ein Fehler beim Beenden ist **kein** Fehler des Werkzeugs: der Vorgang
+    /// ist fertig, das Beenden ist Aufräumen. Der Grund geht ins Log, die
+    /// Sitzung bleibt in der Tabelle und gibt ihre Locks beim Prozessende frei.
+    async fn sitzung_beenden(&self, system: &System, rolle: &str, sitzung: &Arc<Sitzung>) {
+        let schluessel = format!("{}#{rolle}", system.name);
+        match sitzung.beenden().await {
+            Ok(()) => self.sitzungen.entlassen(&schluessel),
+            Err(fehler) => tracing::warn!(
+                system = %system.name,
+                "Sitzung nach dem Anlegen nicht beendet: {fehler}"
+            ),
+        }
     }
 
     /// `abap_classrun`: eigenen ABAP-Code ausführen (Punkt 1 der Vorgabe).

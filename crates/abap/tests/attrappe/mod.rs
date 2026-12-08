@@ -157,9 +157,15 @@ pub struct Lage {
     pub ddic: BTreeMap<String, String>,
     /// Nachrichtenklasse (Adresse) → XML, wie es zuletzt geschrieben wurde.
     pub meldungsklassen: BTreeMap<String, String>,
-    /// Die Sitzung, in der eine Nachrichtenklasse angelegt wurde. Ein `PUT` in
-    /// **derselben** Sitzung scheitert wie bei SAP mit „currently editing“.
-    pub in_bearbeitung: Option<(String, String)>,
+    /// Sitzung → Objektadresse, die sie **in Bearbeitung** hält.
+    ///
+    /// Ein Anlegen setzt in SAP eine Bearbeitungssperre, die an die stateful
+    /// Sitzung gebunden ist, in der angelegt wurde – nicht an ein Lock-Handle.
+    /// Solange diese Sitzung offen ist, antwortet SAP **jeder** Sitzung mit
+    /// „User … is currently editing …“ (Abnahme F3).
+    pub in_bearbeitung: BTreeMap<String, String>,
+    /// Sitzungen, die mit `X-sap-adt-sessiontype: stateless` beendet wurden.
+    pub beendet: Vec<String>,
     /// Objektname → wie TADIR das Objekt nach dem Löschen führt.
     pub geloescht: BTreeMap<String, Tadir>,
     /// Angelegte Pakete: Name → der `corrNr`, mit dem sie angelegt wurden.
@@ -369,6 +375,23 @@ impl Attrappe {
             .cloned()
     }
 
+    /// Wurde diese Sitzung serverseitig beendet (Aufruf mit `stateless`)?
+    pub fn ist_beendet(&self, sitzung: &str) -> bool {
+        griff(&self.zustand.lage)
+            .beendet
+            .iter()
+            .any(|beendete| beendete == sitzung)
+    }
+
+    /// Hält noch eine Sitzung dieses Objekt „in Bearbeitung“?
+    pub fn in_bearbeitung(&self, pfad: &str) -> Option<String> {
+        griff(&self.zustand.lage)
+            .in_bearbeitung
+            .iter()
+            .find(|(_, objekt)| objekt.as_str() == pfad)
+            .map(|(sitzung, _)| sitzung.clone())
+    }
+
     /// Ist dieses Klassen-Include (`…/includes/<art>`) angelegt?
     pub fn include_da(&self, pfad: &str) -> bool {
         griff(&self.zustand.lage).includes.contains_key(pfad)
@@ -404,21 +427,24 @@ fn meldungsklasse(
             neu.clone(),
             meldungsklasse_geruest(&name, &beschreibung, &sprache),
         );
-        lage.in_bearbeitung = Some((neu.clone(), sitzung.to_string()));
+        lage.in_bearbeitung.insert(sitzung.to_string(), neu.clone());
         return mit_kopfzeilen(StatusCode::CREATED, vec![("location", neu)], "");
     }
 
     if methode == "PUT" {
-        // Dieselbe Sitzung, die angelegt hat, darf nicht schreiben.
-        let in_bearbeitung = griff(&zustand.lage).in_bearbeitung.clone();
-        if let Some((klasse, angelegt_von)) = in_bearbeitung {
-            if klasse == pfad && angelegt_von == sitzung {
-                return antwort(
-                    StatusCode::BAD_REQUEST,
-                    "Die Nachrichtenklasse ist in dieser Sitzung noch in Bearbeitung \
-                 (currently editing).",
-                );
-            }
+        // Solange **irgendeine** Sitzung die Klasse in Bearbeitung hält, weist
+        // SAP den `PUT` ab – auch aus einer anderen Sitzung. Erst ein beendeter
+        // Anlege-Aufruf gibt sie frei.
+        let in_bearbeitung = griff(&zustand.lage)
+            .in_bearbeitung
+            .iter()
+            .find(|(_, objekt)| objekt.as_str() == pfad)
+            .map(|(wer, _)| wer.clone());
+        if let Some(wer) = in_bearbeitung {
+            return antwort(
+                StatusCode::BAD_REQUEST,
+                &format!("User DEVELOPER is currently editing {pfad} (session {wer}, still open)."),
+            );
         }
         if let Some(abweisung) = schreib_sperre(zustand, pfad, abfrage, sitzung) {
             return abweisung;
@@ -572,6 +598,24 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             StatusCode::FORBIDDEN,
             vec![("x-csrf-token", "Required".to_string())],
             "CSRF-Token ungültig.",
+        );
+    }
+
+    // 6b) Eine stateful Sitzung beenden: SAP schließt sie, wenn ein Aufruf mit
+    //     `X-sap-adt-sessiontype: stateless` in ihr ankommt (so macht es
+    //     `AdtHTTP.dropSession` der Vorlage). Damit fällt auch die
+    //     Bearbeitungssperre, die ein Anlegen gesetzt hat.
+    if sessiontype.as_deref() == Some("stateless") {
+        let mut lage = griff(&zustand.lage);
+        lage.in_bearbeitung.retain(|wer, _| wer != &sitzung);
+        lage.token_je_sitzung.remove(&sitzung);
+        if !lage.beendet.contains(&sitzung) {
+            lage.beendet.push(sitzung.clone());
+        }
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            GRAPH,
         );
     }
 

@@ -8,6 +8,26 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.10.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.9.0...v0.10.0) (2026-12-08)
+
+
+### Neu
+
+* **abap:** Funktionsbausteine mit abap_create_object anlegen (FUGR/FF) ([774e5b6](https://github.com/patimweb-labs/quiver-tools/commit/774e5b6b504d2ac8ef9f282191a2df53316ab822))
+* **abap:** Includes von Funktionsgruppen über die Gruppe sperren und schreiben ([37e441b](https://github.com/patimweb-labs/quiver-tools/commit/37e441bba01d787aaba166d7ad2ef641117b1dce))
+* **abap:** Objekte mit abap_change_package in ein anderes Paket verschieben ([62b0a0c](https://github.com/patimweb-labs/quiver-tools/commit/62b0a0c06d66aabd5287477d353374cad94309a6))
+* **abap:** Paket B – Funktionsgruppen, Strukturen, Pakete ([eb8c3af](https://github.com/patimweb-labs/quiver-tools/commit/eb8c3af077c8bfa6a760b600345b2686d93acf30))
+* **abap:** Pakete mit abap_package_create anlegen ([65851b4](https://github.com/patimweb-labs/quiver-tools/commit/65851b44642de57cceb0c2e855956cfd275819de))
+* **abap:** Strukturen (TABL/DS) anlegen und ihren Quelltext schreiben ([78f34be](https://github.com/patimweb-labs/quiver-tools/commit/78f34be00a43d5fd751714c16fec7da40ca541e1))
+* **release:** Bibliothekseinträge als ENTRIES.json ([01ca085](https://github.com/patimweb-labs/quiver-tools/commit/01ca085efc746fbe33e6d5ecc1f48251d16450cf))
+* **release:** Bibliothekseinträge als ENTRIES.json ([fd9a7b6](https://github.com/patimweb-labs/quiver-tools/commit/fd9a7b6faafb8d86e98433b0d63facf7919cb5bc))
+
+
+### Dokumentation
+
+* **abap:** Werkzeugliste, Schalter-Hilfe und Einleitung nachziehen ([16b3fe9](https://github.com/patimweb-labs/quiver-tools/commit/16b3fe9e4b69a738df0238eb69dcb9d9b5f78dc4))
+* **release:** ENTRIES.json erklären ([a019949](https://github.com/patimweb-labs/quiver-tools/commit/a019949795ef2ccf5d25fb493c1354480ee289aa))
+
 ## [0.9.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.8.0...v0.9.0) (2026-12-07)
 
 

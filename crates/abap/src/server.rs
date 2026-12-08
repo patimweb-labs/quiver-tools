@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! Der MCP-Server: 37 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–C).
+//! Der MCP-Server: 38 Werkzeuge über stdio (Aufgaben 07 und 08, Pakete A1–C).
 //!
-//! Dreiundzwanzig lesende Werkzeuge (Teil 1, Paket C) und dreizehn schreibende (Teil 2, Pakete A2–B) –
+//! Vierundzwanzig lesende Werkzeuge (Teil 1, Paket C) und dreizehn schreibende (Teil 2, Pakete A2–B) –
 //! dazu aus dem Kern `abap_profile`. Die Systeme kommen aus `QUIVER_ACCESS`
 //! (mehrere je Werkzeug). Fehlt die Liste, antwortet jedes Werkzeug mit dem
 //! Hinweis auf das quiver-Fenster – **kein** MCP-Fehler. Jedes Werkzeug nimmt
@@ -87,6 +87,8 @@ const KLASSENLAUF: &str = "/sap/bc/adt/oo/classrun";
 const ERWEITERUNGEN: &str = "/sap/bc/adt/enhancements/enhoxhb";
 /// Der Medientyp, den ADT für eine BAdI-Implementierung nennt.
 const ERWEITERUNG_MEDIENTYP: &str = "application/vnd.sap.adt.enh.enhoxhb.v4+xml";
+/// Die technischen Einstellungen einer Tabelle (Paket C, Punkt 16).
+const TABELLENEINSTELLUNGEN: &str = "/sap/bc/adt/ddic/db/settings";
 /// Das Discovery-Dokument des Systems – es nennt die vorhandenen Dienste.
 const ADT_DISCOVERY: &str = "/sap/bc/adt/discovery";
 
@@ -377,6 +379,17 @@ impl AbapServer {
                  number, text and whether the message is self-explanatory. A class that does not \
                  exist says so instead of failing.",
             ),
+            lesend::<TabelleneinstellungenParam>(
+                "abap_table_settings",
+                "Table settings",
+                "Reads the technical settings of a DDIC table: data class, size category and \
+                 buffering. A tool of its own, not a parameter of abap_ddic_get: the settings are \
+                 a different endpoint with a different answer, and abap_ddic_get is the template \
+                 for abap_ddic_put (its XML must stay complete). The media type is **not** \
+                 verified – the tool asks with `*/*`; an unknown answer shape is passed on as raw \
+                 text (shortened with `max_chars`, the cut announced at the start) instead of \
+                 failing.",
+            ),
             lesend::<ErweiterungParam>(
                 "abap_enhancement_read",
                 "Read BAdI implementation",
@@ -585,6 +598,7 @@ impl AbapServer {
             "abap_ddic_put" => self.ddic_schreiben(argumente).await,
             "abap_messageclass_read" => self.meldungsklasse_lesen(argumente).await,
             "abap_enhancement_read" => self.erweiterung_lesen(argumente).await,
+            "abap_table_settings" => self.tabelleneinstellungen_lesen(argumente).await,
             "abap_messageclass_create" => self.meldungsklasse_anlegen(argumente).await,
             "abap_messages_set" => self.nachrichten_setzen(argumente).await,
             "abap_package_create" => self.paket_anlegen(argumente).await,
@@ -2106,6 +2120,37 @@ impl AbapServer {
             &name,
             &url,
             &daten,
+            &geantwortet.text,
+            max,
+        )))
+    }
+
+    /// `abap_table_settings`: Datenart, Größenkategorie und Pufferung einer
+    /// Tabelle (Punkt 16).
+    ///
+    /// Der Medientyp dieser Antwort ist **nicht** gesichert; das Werkzeug
+    /// fragt darum mit `*/*` und gibt eine unbekannte Form roh aus, statt zu
+    /// scheitern.
+    async fn tabelleneinstellungen_lesen(&self, roh: Option<JsonObject>) -> Ergebnis {
+        let p: TabelleneinstellungenParam = argumente(roh)?;
+        let system = match self.waehlen(p.system.as_deref()) {
+            Ok(system) => system,
+            Err(ohne) => return ohne.in_ergebnis(),
+        };
+        let tabelle = pflicht(&p.name, "name")?.to_uppercase();
+        let url = format!("{TABELLENEINSTELLUNGEN}/{}", tabelle.to_lowercase());
+
+        let client = Self::client(&system)?;
+        let geantwortet = client
+            .anfrage(&Anfrage::holen(&url).mit_annahme("*/*"))
+            .await
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let daten = daten::tabelleneinstellungen(&geantwortet.text, &tabelle)
+            .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
+        let max = p.max_zeichen.unwrap_or(MAX_ZEICHEN_STANDARD).max(1) as usize;
+        Ok(antwort(format::tabelleneinstellungen(
+            &daten,
+            &url,
             &geantwortet.text,
             max,
         )))
@@ -4196,6 +4241,20 @@ pub struct ErweiterungParam {
     pub max_zeichen: Option<u32>,
 }
 
+/// Parameter von `abap_table_settings`.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct TabelleneinstellungenParam {
+    /// System; bei genau einem darf der Name fehlen.
+    #[serde(default)]
+    pub system: Option<String>,
+    /// Name der Tabelle, z. B. `ZTABLE`.
+    pub name: String,
+    /// So viele Zeichen des Rohtexts kommen höchstens zurück, wenn die
+    /// Antwortform unbekannt ist. Standard 20000.
+    #[serde(rename = "max_chars", alias = "max_zeichen", default)]
+    pub max_zeichen: Option<u32>,
+}
+
 /// Parameter von `abap_ddic_put`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct DdicPutParam {
@@ -4439,7 +4498,7 @@ mod tests {
     fn alle_werkzeuge_nehmen_ein_system_und_tragen_den_richtigen_hinweis() {
         let server = ohne_systeme();
         let werkzeuge = server.werkzeuge();
-        assert_eq!(werkzeuge.len(), 37, "36 Werkzeuge plus abap_profile");
+        assert_eq!(werkzeuge.len(), 38, "37 Werkzeuge plus abap_profile");
 
         let schreibend = [
             "abap_write",

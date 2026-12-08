@@ -1145,6 +1145,17 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             )],
             ERWEITERUNG,
         ),
+        // Technische Einstellungen einer Tabelle (Paket C, Punkt 16).
+        "/sap/bc/adt/ddic/db/settings/ztable" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            TABELLENEINSTELLUNGEN,
+        ),
+        "/sap/bc/adt/ddic/db/settings/zfremd" => mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            TABELLENEINSTELLUNGEN_UNBEKANNT,
+        ),
         // Eine Antwort in einer Form, die das Werkzeug nicht kennt: es gibt
         // dann den Rohtext aus, statt zu scheitern.
         "/sap/bc/adt/enhancements/enhoxhb/zdemo_fremd" => mit_kopfzeilen(
@@ -2298,6 +2309,28 @@ const ERWEITERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     </enh:badi>
   </enh:badis>
 </enh:enhoxhb>"#;
+
+/// Die technischen Einstellungen einer Tabelle als XML (`/ddic/db/settings/<tab>`).
+///
+/// Den Medientyp nennt die Vorgabe nicht gesichert, die Form ebenso wenig;
+/// das Werkzeug sucht die Felder unter mehreren Namen und gibt bei einer
+/// unbekannten Form den Rohtext aus.
+const TABELLENEINSTELLUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<dbtab:tableSettings xmlns:dbtab="http://www.sap.com/adt/dictionary/tables"
+  xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZTABLE">
+  <dbtab:content>
+    <dbtab:dataClass>APPL0</dbtab:dataClass>
+    <dbtab:sizeCategory>0</dbtab:sizeCategory>
+    <dbtab:buffering>full</dbtab:buffering>
+  </dbtab:content>
+</dbtab:tableSettings>"#;
+
+/// Eine Antwort auf die Einstellungen in einer Form, die das Werkzeug nicht
+/// kennt.
+const TABELLENEINSTELLUNGEN_UNBEKANNT: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<bar:daten xmlns:bar="http://example.test/bar">
+  <bar:irgendwas>Ein Text ohne Feldnamen.</bar:irgendwas>
+</bar:daten>"#;
 
 /// Eine Antwort in einer Form, die das Werkzeug nicht kennt.
 const ERWEITERUNG_UNBEKANNT: &str = r#"<?xml version="1.0" encoding="utf-8"?>

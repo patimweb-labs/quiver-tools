@@ -2904,6 +2904,13 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(erweiterung.contains("ENHO/XHB"), "{erweiterung}");
     assert!(erweiterung.contains("Read only"), "{erweiterung}");
     assert!(erweiterung.contains("TADIR"), "{erweiterung}");
+
+    // Punkt 16: die Einstellungen einer Tabelle – und warum ein eigenes Werkzeug.
+    let einstellungen = beschreibung("abap_table_settings");
+    assert!(einstellungen.contains("data class"), "{einstellungen}");
+    assert!(einstellungen.contains("buffering"), "{einstellungen}");
+    assert!(einstellungen.contains("abap_ddic_get"), "{einstellungen}");
+    assert!(einstellungen.contains("verified"), "{einstellungen}");
     let setzen = beschreibung("abap_messages_set");
     assert!(setzen.contains("73"), "{setzen}");
     assert!(setzen.contains("fresh"), "{setzen}");
@@ -3340,6 +3347,55 @@ async fn enhancement_read_zeigt_definition_klasse_filter_und_aktiv() {
             .aufzeichnung
             .anzahl_mit("/sap/bc/adt/enhancements", "POST"),
         0
+    );
+}
+
+/// Punkt 16: Datenart, Größenkategorie und Pufferung einer Tabelle – mit `*/*`,
+/// weil der Medientyp nicht gesichert ist.
+#[tokio::test]
+async fn table_settings_zeigt_datenart_groesse_und_pufferung() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(&server, "abap_table_settings", json!({ "name": "ztable" })).await;
+    assert!(
+        ausgabe.contains("Technische Einstellungen von ZTABLE"),
+        "{ausgabe}"
+    );
+    assert!(ausgabe.contains("Datenart: APPL0"), "{ausgabe}");
+    assert!(ausgabe.contains("Größenkategorie: 0"), "{ausgabe}");
+    assert!(ausgabe.contains("Pufferung: full"), "{ausgabe}");
+    assert!(!ausgabe.contains("Rohtext"), "{ausgabe}");
+
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/ddic/db/settings/ztable")
+        .expect("kein GET auf die Einstellungen");
+    assert_eq!(gelesen.methode, "GET");
+    assert_eq!(gelesen.accept.as_deref(), Some("*/*"));
+}
+
+/// Eine unbekannte Antwortform wird roh ausgegeben – gekürzt, Hinweis vorn.
+#[tokio::test]
+async fn table_settings_gibt_unbekannte_formen_roh_aus() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ausgabe = antwort(&server, "abap_table_settings", json!({ "name": "ZFREMD" })).await;
+    assert!(ausgabe.contains("Antwortform ist unbekannt"), "{ausgabe}");
+    assert!(ausgabe.contains("<bar:daten"), "{ausgabe}");
+    assert!(ausgabe.contains("Ein Text ohne Feldnamen."), "{ausgabe}");
+
+    let ausgabe = antwort(
+        &server,
+        "abap_table_settings",
+        json!({ "name": "ZFREMD", "max_chars": 15 }),
+    )
+    .await;
+    assert!(ausgabe.contains("GEKÜRZT"), "{ausgabe}");
+    assert!(
+        ausgabe.find("GEKÜRZT").unwrap() < ausgabe.find("Rohtext").unwrap(),
+        "{ausgabe}"
     );
 }
 

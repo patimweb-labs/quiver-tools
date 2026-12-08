@@ -44,7 +44,7 @@ with the reason instead.
 
 ## Tools
 
-Twenty-four tools are read-only (`readOnlyHint`), including syntax check, unit tests
+Twenty-five tools are read-only (`readOnlyHint`), including syntax check, unit tests
 and ATC: they compute, they change nothing. `abap_lock` and `abap_unlock` are neither
 read-only nor destructive; the other eleven writing tools carry
 `destructiveHint`.
@@ -73,6 +73,7 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_text_elements` | read | Text symbols, selection texts or headings | `category` (`symbols`/`selections`/`headings`), `name`, `type`, `objectUrl`, `system` |
 | `abap_ddic_get` | read | A domain (`DOMA/DD`) or a data element (`DTEL/DE`) as **XML** — the template for `abap_ddic_put`. Table types are not offered (media type unverified) | `name`, `objectType`, `max_chars` (default 20000), `system` |
 | `abap_messageclass_read` | read | A message class (`MSAG/N`) with description, package and messages: number, text, self-explanatory. A class that does not exist says so | `name`, `system` |
+| `abap_table_settings` | read | Technical settings of a DDIC table: data class, size category, buffering. A tool of its own — `abap_ddic_get` is the template for `abap_ddic_put` and its XML has to stay complete. The media type is **not** verified (the tool asks with `*/*`); unknown shapes come back as raw text | `name`, `max_chars` (default 20000), `system` |
 | `abap_enhancement_read` | read | A BAdI implementation (`ENHO/XHB`): BAdI definition, implementation name, implementing class with its address, filter values, active yes/no. **Read only** — ADT cannot change an ENHO object (a POST leaves an empty TADIR entry behind), so there is no writing tool. Unknown answer shapes are passed on as raw XML | `name`, `max_chars` (default 20000), `system` |
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |

@@ -10,8 +10,9 @@ use quiver_tools_kern::kuerzen;
 
 use crate::adt::daten::{
     Abfrage, Aktivierung, Auftragsobjekt, Aufzeichnung, Aussage, Baumknoten, DumpKopf, DumpSeite,
-    Erweiterung, Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung, Testklasse,
-    Textelement, Transport, Transportdetail, Treffer, Verwendung,
+    Erweiterung, Hotspot, Meldungsklasse, Nachricht, Objektart, Sperre, Syntaxmeldung,
+    Tabelleneinstellungen, Testklasse, Textelement, Transport, Transportdetail, Treffer,
+    Verwendung,
 };
 use crate::systeme::System;
 use crate::werkzeug::TITEL;
@@ -1322,6 +1323,56 @@ pub fn erweiterung(
         "\nNur lesen: ADT kann eine BAdI-Implementierung nicht ändern – ein POST auf \
          /sap/bc/adt/enhancements/enhoxhb hinterlässt einen leeren TADIR-Eintrag. Anlegen und \
          Ändern geht in der SE19.",
+    );
+    text
+}
+
+/// `abap_table_settings`: die technischen Einstellungen einer Tabelle
+/// (Punkt 16).
+///
+/// Erkennt der Leser die Antwortform nicht, steht der Rohtext (gekürzt, mit
+/// dem Hinweis **vorn**) darunter: eine Auskunft ist besser als ein Fehler,
+/// und der Agent kann selbst nachsehen, was das System geschickt hat.
+pub fn tabelleneinstellungen(
+    daten: &Tabelleneinstellungen,
+    url: &str,
+    roh: &str,
+    max_zeichen: usize,
+) -> String {
+    let leer = |wert: &str| {
+        if wert.is_empty() {
+            "(keine Angabe im XML)".to_string()
+        } else {
+            wert.to_string()
+        }
+    };
+    let mut text = format!(
+        "Technische Einstellungen von {} ({url}):\n  Datenart: {}\n  Größenkategorie: {}\n  \
+         Pufferung: {}",
+        daten.name,
+        leer(&daten.datenart),
+        leer(&daten.groessenkategorie),
+        leer(&daten.pufferung)
+    );
+
+    if daten.unbekannt() {
+        let (gekuerzt, weggelassen) = kuerzen(roh, max_zeichen);
+        text.push_str("\nDie Antwortform ist unbekannt – keines der Felder war zu erkennen.");
+        if let Some(weggelassen) = weggelassen {
+            text.push_str(&format!(
+                "\nGEKÜRZT: nur {} von {} Zeichen (max_chars={max_zeichen}), {weggelassen} \
+                 Zeichen fehlen.",
+                gekuerzt.chars().count(),
+                roh.chars().count()
+            ));
+        }
+        text.push_str("\nRohtext der Antwort:\n");
+        text.push_str(&gekuerzt);
+    }
+
+    text.push_str(
+        "\nNur lesen: dieselben Werte stehen in der SE11 unter „Technische Einstellungen“ – \
+         ändern lassen sie sich dort (dieses Werkzeug schreibt nicht).",
     );
     text
 }

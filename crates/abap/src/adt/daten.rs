@@ -1498,7 +1498,11 @@ fn nachfahren<'a>(knoten: &'a Knoten, namen: &[&str]) -> Vec<&'a Knoten> {
     treffer
 }
 
-/// Ein Wert aus einem Attribut oder dem Text eines Elements.
+/// Ein Wert aus einem Attribut, einem Kindelement oder dem eigenen Text.
+///
+/// Die Reihenfolge ist die der Bestimmtheit: ein Attribut des Elements meint
+/// genau dieses Feld, ein Kindelement ist schon allgemeiner, und der eigene
+/// Text ist der letzte Ausweg (`<dataClass>APPL0</dataClass>`).
 fn wert_aus(knoten: &Knoten, namen: &[&str]) -> String {
     for name in namen {
         if let Some(wert) = knoten.attr_gefuellt(name) {
@@ -1512,7 +1516,7 @@ fn wert_aus(knoten: &Knoten, namen: &[&str]) -> String {
             }
         }
     }
-    String::new()
+    knoten.text.trim().to_string()
 }
 
 /// Aktiv? ADT schreibt `true`/`false`, SAP gern auch `X` und leer.
@@ -1526,6 +1530,68 @@ fn aktiv_aus(knoten: &Knoten) -> Option<bool> {
         })?;
     let wert = roh.trim().to_ascii_lowercase();
     Some(matches!(wert.as_str(), "true" | "x" | "1" | "ja"))
+}
+
+// ----------------------------- Technische Einstellungen (Paket C, Punkt 16)
+
+/// Die technischen Einstellungen einer Tabelle (Paket C, Punkt 16).
+///
+/// ADT liefert sie unter `GET /sap/bc/adt/ddic/db/settings/<tab>`; den
+/// Medientyp nennt die Vorgabe **nicht** gesichert. Darum wird `*/*` angenommen,
+/// jedes Feld unter mehreren Namen gesucht und eine unbekannte Form roh
+/// ausgegeben – geraten wird nichts.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Tabelleneinstellungen {
+    pub name: String,
+    /// Die Datenart (`APPL0`, `APPL1`, `APPL2`, `CUSTOM` …).
+    pub datenart: String,
+    /// Die Größenkategorie (`0` bis `9`).
+    pub groessenkategorie: String,
+    /// Die Pufferung, wie das System sie nennt (`full`, `generic`, `single`,
+    /// `none`).
+    pub pufferung: String,
+}
+
+impl Tabelleneinstellungen {
+    /// Hat der Leser **nichts** erkannt? Dann ist die Antwortform unbekannt.
+    pub fn unbekannt(&self) -> bool {
+        self.datenart.is_empty() && self.groessenkategorie.is_empty() && self.pufferung.is_empty()
+    }
+}
+
+/// Die technischen Einstellungen aus dem XML von
+/// `GET /sap/bc/adt/ddic/db/settings/<tab>`.
+pub fn tabelleneinstellungen(xml: &str, tabelle: &str) -> Result<Tabelleneinstellungen, AdtFehler> {
+    let baum = baum(xml)?;
+    let wurzel = baum.kinder.first().ok_or_else(|| AdtFehler::Antwort {
+        text: "Zu den technischen Einstellungen kam eine leere Antwort.".to_string(),
+    })?;
+
+    let feld = |namen: &[&str]| -> String {
+        finde(wurzel, namen)
+            .map(|knoten| wert_aus(knoten, namen))
+            .unwrap_or_default()
+    };
+
+    Ok(Tabelleneinstellungen {
+        name: {
+            let name = attr(wurzel, "name");
+            if name.is_empty() {
+                tabelle.to_uppercase()
+            } else {
+                name.to_uppercase()
+            }
+        },
+        datenart: feld(&["dataClass", "tabClass", "datenart", "tableClass"]),
+        groessenkategorie: feld(&["sizeCategory", "sizeCat", "groessenkategorie", "sizeClass"]),
+        pufferung: feld(&[
+            "buffering",
+            "bufferKind",
+            "pufferung",
+            "bufferType",
+            "buffered",
+        ]),
+    })
 }
 
 // --------------------------------------------------------- Sperren (Teil 2)
@@ -2545,6 +2611,37 @@ mod tests {
         assert_eq!(fremd.aktiv, None);
         // Eine leere Antwort ist ein Fehler – da ist nichts zu lesen.
         assert!(erweiterung("").is_err());
+    }
+
+    /// Die Einstellungen werden als Attribut, als Kindelement oder als eigener
+    /// Text gelesen; was fehlt, bleibt leer.
+    #[test]
+    fn technische_einstellungen_lesen_drei_werte_und_melden_unbekanntes() {
+        let xml = r#"<dbtab:tableSettings xmlns:dbtab="d" xmlns:adtcore="a"
+          adtcore:name="ztable">
+          <dbtab:content>
+            <dbtab:dataClass>APPL0</dbtab:dataClass>
+            <dbtab:sizeCategory>0</dbtab:sizeCategory>
+            <dbtab:buffering>full</dbtab:buffering>
+          </dbtab:content>
+        </dbtab:tableSettings>"#;
+        let daten = tabelleneinstellungen(xml, "ZTABLE").unwrap();
+        assert_eq!(daten.name, "ZTABLE");
+        assert_eq!(daten.datenart, "APPL0");
+        assert_eq!(daten.groessenkategorie, "0");
+        assert_eq!(daten.pufferung, "full");
+        assert!(!daten.unbekannt());
+
+        // Eine fremde Form: leere Felder, kein Fehler – der Aufrufer gibt den
+        // Rohtext aus.
+        let fremd = tabelleneinstellungen(
+            r#"<foo:bar xmlns:foo="f"><foo:x>1</foo:x></foo:bar>"#,
+            "ZFOO",
+        )
+        .unwrap();
+        assert!(fremd.unbekannt());
+        assert_eq!(fremd.name, "ZFOO");
+        assert!(tabelleneinstellungen("", "ZFOO").is_err());
     }
 
     #[test]

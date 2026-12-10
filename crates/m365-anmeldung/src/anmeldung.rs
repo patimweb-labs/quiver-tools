@@ -58,7 +58,24 @@ impl<T: Tresor + 'static, B: Browser + 'static> EntraAnmeldung<T, B> {
     /// Wie [`EntraAnmeldung::mit_festem_token`], aber `M365_ACCESS_TOKEN` aus der
     /// Umgebung gilt, wenn gesetzt.
     pub fn neu(konfig: Konfig, tresor: T, browser: B) -> anyhow::Result<Self> {
-        let festes_token = std::env::var("M365_ACCESS_TOKEN")
+        Self::mit_praefix(konfig, tresor, browser, "M365")
+    }
+
+    /// Wie [`EntraAnmeldung::neu`], aber mit eigenem Präfix für das gereichte
+    /// Token: `<PRÄFIX>_ACCESS_TOKEN`.
+    ///
+    /// Die Fassade ist nicht auf Microsoft 365 festgelegt: `quiver-dynamics`
+    /// baut dieselbe Anmeldung mit `DYNAMICS_ACCESS_TOKEN` und einem Ziel
+    /// (Dataverse) statt Graph. Tresor und Refresh-Token sind gemeinsam, weil
+    /// ein Refresh-Token in Entra an Client und Benutzer gebunden ist, nicht an
+    /// die Ressource.
+    pub fn mit_praefix(
+        konfig: Konfig,
+        tresor: T,
+        browser: B,
+        praefix: &str,
+    ) -> anyhow::Result<Self> {
+        let festes_token = std::env::var(format!("{praefix}_ACCESS_TOKEN"))
             .ok()
             .map(|roh| roh.trim().to_string())
             .filter(|gekuerzt| !gekuerzt.is_empty());

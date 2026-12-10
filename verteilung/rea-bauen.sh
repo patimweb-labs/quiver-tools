@@ -137,10 +137,26 @@ case "$node_datei" in
         tar -xzf "$gepackt" -C "$roh" "$woerz/bin/node" "$woerz/LICENSE"
         ;;
     *.zip)
-        # Windows-Läufer haben bsdtar (`tar.exe`), das ZIP kann; `unzip` ist der
-        # Rückfall für alle anderen.
-        if ! tar -xf "$gepackt" -C "$roh" "$woerz/node.exe" "$woerz/LICENSE" 2>/dev/null; then
-            unzip -q -o "$gepackt" "$woerz/node.exe" "$woerz/LICENSE" -d "$roh"
+        # ZIP kann bsdtar – unter Windows `System32/tar.exe`. Ein `tar` im PATH
+        # ist dort oft das GNU-tar der Git-Bash, das kein ZIP liest. Dann
+        # `unzip`, dann `7z` (beide fehlen je nach Läufer-Abbild).
+        entpackt=nein
+        for kandidat in /c/Windows/System32/tar.exe "${SYSTEMROOT:-${WINDIR:-}}/System32/tar.exe" tar; do
+            if command -v "$kandidat" >/dev/null 2>&1 &&
+                "$kandidat" -xf "$gepackt" -C "$roh" "$woerz/node.exe" "$woerz/LICENSE" 2>/dev/null; then
+                entpackt=ja
+                break
+            fi
+        done
+        if [ "$entpackt" = nein ] && command -v unzip >/dev/null 2>&1; then
+            unzip -q -o "$gepackt" "$woerz/node.exe" "$woerz/LICENSE" -d "$roh" && entpackt=ja
+        fi
+        if [ "$entpackt" = nein ] && command -v 7z >/dev/null 2>&1; then
+            7z x -y -bd -o"$roh" "$gepackt" "$woerz/node.exe" "$woerz/LICENSE" >/dev/null && entpackt=ja
+        fi
+        if [ "$entpackt" = nein ]; then
+            echo "FEHLER: $node_datei ließ sich nicht entpacken (weder bsdtar noch unzip noch 7z)." >&2
+            exit 1
         fi
         ;;
     *)

@@ -96,6 +96,11 @@ fn programme() -> Vec<Programm> {
             true,
             "SSH öffnet jede eingetragene Verbindung wirklich",
         ),
+        bau(
+            &quiver_tonfeder::Tonfeder,
+            true,
+            "Tonfeder fragt initialize und tools/list an der laufenden App (Adresse, Token)",
+        ),
         // Der Eintrag von ZEP entsteht in seinem eigenen Modul (Anmeldevertrag
         // `anmeldung`); `connectionTest` kommt aus dem Kern.
         Programm {

@@ -21,6 +21,7 @@ members = [
   "crates/blender",
   "crates/skills",
   "crates/dynamics",
+  "crates/tonfeder",
 ]
 
 [workspace.package]

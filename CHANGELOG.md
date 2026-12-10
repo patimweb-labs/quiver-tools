@@ -8,6 +8,21 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.12.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.11.0...v0.12.0) (2026-12-10)
+
+
+### Neu
+
+* **kern:** Felder vom Server und Anmelde-Block im Eintrag ([d119d50](https://github.com/patimweb-labs/quiver-tools/commit/d119d50408d0abc7ff480f4bdacd8984cdc6b302))
+* **m365-anmeldung:** Token-Präfix wählbar (mit_praefix) ([748abd7](https://github.com/patimweb-labs/quiver-tools/commit/748abd7ac891e8381b21faa61490d8197702abdf))
+* quiver-dynamics – Dynamics 365 über die Dataverse-Web API ([8aafbe4](https://github.com/patimweb-labs/quiver-tools/commit/8aafbe4d3afcbeaf4c33d457c86ed261b5711199))
+* quiver-dynamics – Dynamics 365 über die Dataverse-Web API ([f6c3a63](https://github.com/patimweb-labs/quiver-tools/commit/f6c3a6325ebbde03ba411913ccc7e473565ab354))
+
+
+### Dokumentation
+
+* Dynamics-CRM-Recht der App quiver-m365 vermerkt ([e9667ac](https://github.com/patimweb-labs/quiver-tools/commit/e9667ace5941d7f968328651d0793372809dcfe6))
+
 ## [0.11.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.10.1...v0.11.0) (2026-12-08)
 
 

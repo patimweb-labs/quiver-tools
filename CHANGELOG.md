@@ -8,6 +8,14 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.12.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.12.0...v0.12.1) (2026-12-10)
+
+
+### Behoben
+
+* **kern:** Hinweis zu http:// nicht mehr als erste Zeile des Verbindungstests ([da78b45](https://github.com/patimweb-labs/quiver-tools/commit/da78b45b7530ba09ecfc4e05eaf26ea00acd02c5))
+* **kern:** Hinweis zu http:// nicht mehr als erste Zeile des Verbindungstests ([ca14f48](https://github.com/patimweb-labs/quiver-tools/commit/ca14f48d2b61c4fc4daf4b31c45a2e79489c9ac7))
+
 ## [0.12.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.11.0...v0.12.0) (2026-12-10)
 
 

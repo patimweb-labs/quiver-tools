@@ -64,7 +64,8 @@ impl Werkzeug for Abap {
                 art: FeldArt::Url,
                 pflicht: true,
                 standard: None,
-                hilfe: "Adresse des ADT-Dienstes, z. B. https://sap-dev.example.test:44300",
+                hilfe: "Adresse des ADT-Dienstes, z. B. https://sap-dev.example.test:44300. \
+                       http:// geht auch; dann „Unverschlüsselt erlauben“ einschalten.",
                 link: None,
             },
             Feld {

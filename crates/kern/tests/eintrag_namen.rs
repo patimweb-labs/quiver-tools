@@ -188,6 +188,12 @@ const PROGRAMME: &[Programm] = &[
         umgebung: None,
     },
     Programm {
+        id: "tonfeder",
+        name: "tonfeder",
+        felder: &["url", "token"],
+        umgebung: Some(&[]),
+    },
+    Programm {
         id: "zep",
         name: "zep",
         felder: &[
@@ -241,6 +247,7 @@ fn eintraege() -> Vec<(&'static str, Value)> {
         bau("outline", &quiver_outline::Outline),
         bau("skills", &quiver_skills::Skills),
         bau("ssh", &quiver_ssh::Ssh),
+        bau("tonfeder", &quiver_tonfeder::Tonfeder),
         // Der Eintrag von zep entsteht in seinem eigenen Modul (Anmeldevertrag
         // `anmeldung` für den Knopf im quiver-Fenster, Aufgabe 21).
         ("zep", quiver_zep::eintrag(Some("quiver-zep"))),

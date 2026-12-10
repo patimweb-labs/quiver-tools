@@ -1,0 +1,70 @@
+[
+  {
+    "name": "gespraeche_liste",
+    "title": "Gespräche auflisten",
+    "description": "Listet die mitgeschriebenen Gespräche, neueste zuerst: Kennung, Titel, Beginn (Ortszeit), Dauer, Teilnehmer und Anzahl der Abschnitte.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "anzahl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Höchstens so viele Gespräche (Vorgabe 20)."
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gespraech_lesen",
+    "title": "Gespräch lesen",
+    "description": "Gibt ein Gespräch als Text zurück: Kopf mit Titel, Beginn, Dauer und Teilnehmern, darunter jede Wortmeldung als „[mm:ss] Name: Text“.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Kennung aus gespraeche_liste oder gespraeche_suchen."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "gespraeche_suchen",
+    "title": "Gespräche durchsuchen",
+    "description": "Sucht ein Wort oder eine Wortfolge (ohne Groß/Klein) in Titeln und Wortmeldungen aller Gespräche. Liefert je Treffer Gespräch, Zeitmarke, Sprecher und den Satz darum.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Gesuchter Text."
+        },
+        "anzahl": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Höchstens so viele Treffer (Vorgabe 20)."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  }
+]

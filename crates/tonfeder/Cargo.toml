@@ -1,0 +1,26 @@
+[package]
+name = "quiver-tonfeder"
+description = "Tonfeder-Gespräche über MCP: reicht die lesenden Werkzeuge des lokalen Tonfeder-Servers durch."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-tonfeder"
+path = "src/main.rs"
+
+[dependencies]
+quiver-tools-kern = { path = "../kern" }
+anyhow.workspace = true
+reqwest.workspace = true
+rmcp = { version = "3.11", features = ["server", "transport-io", "macros", "schemars"] }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url = "2"
+
+[dev-dependencies]
+axum = "0.8"

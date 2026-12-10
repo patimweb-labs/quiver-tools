@@ -125,7 +125,8 @@ where
                 hilfe(
                     werkzeug.name(),
                     werkzeug.titel(),
-                    werkzeug.mehrfach().is_some()
+                    werkzeug.mehrfach().is_some(),
+                    werkzeug.anmeldung().is_some()
                 )
             );
             ExitCode::SUCCESS
@@ -136,7 +137,8 @@ where
                 hilfe(
                     werkzeug.name(),
                     werkzeug.titel(),
-                    werkzeug.mehrfach().is_some()
+                    werkzeug.mehrfach().is_some(),
+                    werkzeug.anmeldung().is_some()
                 )
             );
             ExitCode::from(2)
@@ -144,7 +146,7 @@ where
     }
 }
 
-fn hilfe(name: &str, titel: &str, mehrfach: bool) -> String {
+fn hilfe(name: &str, titel: &str, mehrfach: bool, anmeldung: bool) -> String {
     let angaben = if mehrfach {
         format!(
             "Die Verbindungen legt der User im quiver-Fenster unter Tools → {titel} an;\n\
@@ -158,6 +160,18 @@ fn hilfe(name: &str, titel: &str, mehrfach: bool) -> String {
              Geheimnisse liegen in der Tresor-Datei und erreichen nie einen Agenten."
         )
     };
+    // Ein Werkzeug mit Anmeldung bekommt drei eigene Wege; der Browser geht nur
+    // über `anmelden` auf, nie aus einem Werkzeugaufruf (SPEC §2).
+    let anmeldewege = if anmeldung {
+        format!(
+            "\x20 quiver-{name} anmelden              Anmeldung im Browser (gilt danach)\n\
+             \x20 quiver-{name} status                prüfen, ob die Anmeldung noch gilt\n\
+             \x20 quiver-{name} abmelden              Anmeldung auf diesem Gerät löschen\n\
+             \n"
+        )
+    } else {
+        String::new()
+    };
     format!(
         "{titel} – MCP-Tool von quiver.\n\
          \n\
@@ -166,6 +180,7 @@ fn hilfe(name: &str, titel: &str, mehrfach: bool) -> String {
          \x20 quiver-{name} eintrag [--befehl X]  Bibliothekseintrag als JSON\n\
          \x20 quiver-{name} testen                Zugang aus der Umgebung prüfen\n\
          \x20 quiver-{name} --version             Version ausgeben\n\
+         {anmeldewege}\
          \n\
          {angaben}"
     )
@@ -334,11 +349,24 @@ mod tests {
 
     #[test]
     fn hilfe_nennt_alle_wege_und_kein_geheimnis() {
-        let text = hilfe("outline", "Outline-Wiki", false);
+        let text = hilfe("outline", "Outline-Wiki", false, false);
         assert!(text.contains("quiver-outline eintrag"));
         assert!(text.contains("quiver-outline testen"));
         assert!(text.contains("MCP über stdio"));
         assert!(text.contains("Tresor-Datei"));
         assert!(!text.contains("einrichten"));
+        // Ohne Anmeldung keine Anmeldewege.
+        assert!(!text.contains("quiver-outline anmelden"));
+    }
+
+    #[test]
+    fn hilfe_mit_anmeldung_nennt_die_drei_wege() {
+        let text = hilfe("dynamics", "Dynamics 365", false, true);
+        for weg in ["anmelden", "status", "abmelden"] {
+            assert!(
+                text.contains(&format!("quiver-dynamics {weg}")),
+                "{weg} fehlt:\n{text}"
+            );
+        }
     }
 }

@@ -46,6 +46,7 @@ quiver-drawio = { path = "../drawio" }
 quiver-excalidraw = { path = "../excalidraw" }
 quiver-skills = { path = "../skills" }
 quiver-m365 = { path = "../m365" }
+quiver-dynamics = { path = "../dynamics" }
 tokio = { version = "1", features = [
   "rt-multi-thread",
   "macros",

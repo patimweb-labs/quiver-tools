@@ -95,6 +95,12 @@ const PROGRAMME: &[Programm] = &[
         umgebung: Some(&[]),
     },
     Programm {
+        id: "dynamics",
+        name: "dynamics",
+        felder: &["client_id", "url", "tenant", "schreiben"],
+        umgebung: Some(&[]),
+    },
+    Programm {
         id: "email",
         name: "email",
         felder: &[
@@ -222,6 +228,7 @@ fn eintraege() -> Vec<(&'static str, Value)> {
         bau("confluence", &quiver_confluence::Confluence),
         bau("devops", &quiver_devops::Devops),
         bau("drawio", &quiver_drawio::Drawio),
+        bau("dynamics", &quiver_dynamics::Dynamics),
         bau("email", &quiver_email::Email),
         bau("excalidraw", &quiver_excalidraw::Excalidraw),
         bau("jira", &quiver_jira::Jira),
@@ -357,7 +364,7 @@ fn der_anmeldevertrag_steht_nur_bei_den_richtigen_werkzeugen() {
         .filter(|(_, json)| json.get("anmeldung").is_some())
         .map(|(id, _)| id)
         .collect();
-    assert_eq!(mit_anmeldung, vec!["microsoft-365", "zep"]);
+    assert_eq!(mit_anmeldung, vec!["dynamics", "microsoft-365", "zep"]);
 
     for (id, json) in eintraege() {
         let Some(anmeldung) = json.get("anmeldung") else {

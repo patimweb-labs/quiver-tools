@@ -42,6 +42,7 @@ dort fällt auf.
 | `quiver-ssh` | an | öffnet jede eingetragene Verbindung wirklich |
 | `quiver-zep` | an | meldet sich am ZEP-MCP an (Adresse, Konto, Passwort, Anmeldung) |
 | `quiver-zephyr` | an | prüft das API-Token an der Basisadresse |
+| `quiver-dynamics` | an | fragt `WhoAmI` mit der Anmeldung; öffnet **keinen** Browser, ohne Anmeldung kommt der Hinweis auf „Anmelden“ |
 | `quiver-blender` | an | fragt das Add-on im laufenden Blender (Host, Port) |
 | `quiver-drawio` | **aus** | Dateien in einem Ordner dieses Geräts, keine Verbindung |
 | `quiver-excalidraw` | **aus** | dito |

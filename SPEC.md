@@ -16,6 +16,7 @@ Jedes Tool ist ein eigenes Programm (MCP über stdio); alle teilen sich einen Ke
 | SSH/SFTP | `quiver-ssh` | `~/Documents/Workspaces/pi-ssh` | 3 |
 | ABAP (SAP ADT) | `quiver-abap` | `~/Documents/Workspaces/pi-abap-fs` | 4 |
 | Azure DevOps | `quiver-devops` | `~/Documents/Workspaces/pi-azure-devops` | 5 |
+| Dynamics 365 (Dataverse) | `quiver-dynamics` | Dataverse-Web API (neu), Anmeldung aus `crates/m365-anmeldung` | 39 |
 
 ## 2. Zugangsdaten gehen nie durch den Agenten
 
@@ -136,6 +137,29 @@ Geheimnis drucken.
 - Ohne `QUIVER_KEY` (Tool allein gestartet, Entwicklung) bleibt alles wie bisher: eigener
   Ordner, Dateischlüssel. **Preis:** zwei Betriebsarten, die die Tests beide abdecken müssen.
 
+## 2f. Ausnahme: Anmeldung im Browser (Microsoft Entra ID)
+
+`quiver-m365`, `quiver-dynamics` und `quiver-zep` haben **keine** Zugangsdaten-Felder für das
+Konto: die Anmeldung läuft im Browser (Entra ID: Authorization Code + PKCE, Rückleitung auf
+`http://127.0.0.1:<port>`, öffentlicher Client ohne Secret). Der Bibliothekseintrag trägt dafür
+den Block `anmeldung` mit drei Unterbefehlen; im Kern kommt er aus `Werkzeug::anmeldung()`:
+
+| Block | Befehl | Exit |
+|---|---|---|
+| `anmeldung.anmelden` | `["anmelden"]` | 0 = angemeldet |
+| `anmeldung.status` | `["status"]` | 0 = angemeldet, 1 = nicht angemeldet |
+| `anmeldung.abmelden` | `["abmelden"]` | 0 = abgemeldet |
+
+quiver zeigt dafür den Knopf „Anmelden“; ein **Werkzeugaufruf öffnet nie einen Browser**, und
+`testen` („Verbindung testen“) auch nicht. Das Access-Token lebt nur im Arbeitsspeicher, das
+Refresh-Token im Tresor **des Programms** (§2e). Programme teilen sich keinen Tresor: unter
+quiver hat jedes seinen eigenen Ordner und Schlüssel (ADR 0020 §3).
+
+*Begründung:* Ohne diesen Weg gäbe es für Graph und Dataverse nur Passwörter oder Client-Secrets
+im Tresor – beides schlechter als ein delegiertes Token, das der User im Browser freigibt und das
+widerrufbar ist. *Preis:* ein Browser-Ablauf je Programm, ein Unterbefehl mehr – und ein Klick im
+quiver-Fenster, bevor ein Agent das erste Mal darf.
+
 ## 3. Wo die Werte liegen
 
 - Offene Werte: Client-Konfiguration von quiver; sie erscheinen in `<tool>_profile`.
@@ -160,6 +184,7 @@ Geheimnis drucken.
 | `testen` | Zugang aus der Umgebung prüfen, Meldung, Exit 0/1 |
 | `--version` | Version auf stdout |
 | `--help` | kurze Hilfe auf stdout |
+| `anmelden`, `status`, `abmelden` | nur bei `Werkzeug::anmeldung()`, siehe §2f |
 | sonst | Meldung auf stderr, Exit 2 |
 
 Der Eintrag hat das Format von `quiver_domain::Eintrag`:
@@ -168,11 +193,16 @@ Der Eintrag hat das Format von `quiver_domain::Eintrag`:
   `version` = Crate-Version, `herkunft` = `eigen`.
 - `laufzeit` = `{ art: "stdio", befehl: <--befehl oder laufendes Programm>, umgebung: { "<NAME>_<FELD>":
   "${<feld>}" … } }`.
-- `felder`: je Feld `{ name, titel, beschreibung: nur die Hilfe, art, quelle: "geheim" bei
-  Passwort sonst "client", pflicht, standard }`. `titel` ist die Anzeige, `art` die
+- `felder`: je Feld `{ name, titel, beschreibung: nur die Hilfe, art, quelle, pflicht,
+  standard }`. `quelle` ist `"geheim"` bei `Passwort`, `"server"` für die Namen aus
+  `Werkzeug::felder_vom_server()` (für alle Geräte gleich, der Admin setzt sie im Satz), sonst
+  `"client"` (der User am Gerät). `titel` ist die Anzeige, `art` die
   Darstellung: `text`, `passwort`, `zahl`, `schalter`, `url` oder
   `auswahl { optionen: [ { wert, anzeige } ] }` (snake_case, wie `quiver_domain::FeldArt`).
 - **Kein `einrichtung`-Feld**: es gibt keine Seite, die quiver öffnen könnte.
+- `anmeldung` (optional, nur mit `Werkzeug::anmeldung()`): `{ anmelden: ["anmelden"], status:
+  ["status"], abmelden: ["abmelden"] }` – siehe §2f. Fehlt der Block, gibt es keinen Knopf
+  „Anmelden“.
 - `connectionTest: ["testen"]`: mit diesem Feld bietet der Client je Zugang den Knopf
   **„Verbindung testen“** an. Er startet dasselbe Programm mit diesem Argument und genau
   einem Zugang in der Umgebung und zeigt die ersten drei Zeilen (Exit 0 grün, sonst rot).
@@ -191,6 +221,7 @@ crates/email      quiver-email     (später)
 crates/ssh        quiver-ssh       (Aufgabe 05)
 crates/abap       quiver-abap      (Aufgaben 07 und 08)
 crates/devops     quiver-devops    (Aufgabe 09)
+crates/dynamics   quiver-dynamics  (Aufgabe 39, Anmeldung über crates/m365-anmeldung)
 assets/           tokens.css und Schriften aus mcp-quiver (für die Oberfläche von quiver, nicht dieses Repos)
 ```
 

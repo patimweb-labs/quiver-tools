@@ -2729,6 +2729,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "quiver-dynamics"
+version = "0.11.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "m365-anmeldung",
+ "quiver-tools-kern",
+ "reqwest 0.12.28",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "quiver-email"
 version = "0.11.0"
 dependencies = [
@@ -2900,6 +2919,7 @@ dependencies = [
  "quiver-confluence",
  "quiver-devops",
  "quiver-drawio",
+ "quiver-dynamics",
  "quiver-email",
  "quiver-excalidraw",
  "quiver-jira",

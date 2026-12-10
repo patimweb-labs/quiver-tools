@@ -42,7 +42,7 @@ pub fn wert_oder(roh: Option<String>, standard: &str) -> String {
     roh.unwrap_or_else(|| standard.to_string())
 }
 
-/// Der Ursprung einer Dynamics-Adresse: `https://crm-neoimpulse.crm4.dynamics.com`.
+/// Der Ursprung einer Dynamics-Adresse: `https://contoso.crm4.dynamics.com`.
 ///
 /// Nimmt auch die volle App-Adresse aus dem Browser und wirft alles nach dem
 /// Host weg. Geprüft wird der Ursprung mit derselben Regel wie bei jedem
@@ -104,11 +104,9 @@ mod tests {
     #[test]
     fn der_ursprung_wirft_pfad_und_abfrage_weg() {
         assert_eq!(
-            organisation(
-                "https://crm-neoimpulse.crm4.dynamics.com/main.aspx?appid=3530be26&forceUCI=1"
-            )
-            .unwrap(),
-            "https://crm-neoimpulse.crm4.dynamics.com"
+            organisation("https://contoso.crm4.dynamics.com/main.aspx?appid=3530be26&forceUCI=1")
+                .unwrap(),
+            "https://contoso.crm4.dynamics.com"
         );
         assert_eq!(
             organisation("https://contoso.crm.dynamics.com/").unwrap(),

@@ -87,7 +87,7 @@ impl Werkzeug for Dynamics {
                 pflicht: true,
                 standard: None,
                 hilfe: "Die Adresse eurer Organisation, z. B. \
-                        https://crm-neoimpulse.crm4.dynamics.com – die App-Adresse aus dem \
+                        https://contoso.crm4.dynamics.com – die App-Adresse aus dem \
                         Browser darf hineinkopiert werden, Pfad und Abfrage werden verworfen. \
                         Der Admin setzt sie im Satz, für alle Geräte gleich.",
                 link: None,
@@ -246,8 +246,8 @@ mod tests {
     #[test]
     fn die_zeile_nennt_den_host_ohne_schema() {
         assert_eq!(
-            host("https://crm-neoimpulse.crm4.dynamics.com"),
-            "crm-neoimpulse.crm4.dynamics.com"
+            host("https://contoso.crm4.dynamics.com"),
+            "contoso.crm4.dynamics.com"
         );
         assert_eq!(host("http://127.0.0.1:8080"), "127.0.0.1:8080");
     }

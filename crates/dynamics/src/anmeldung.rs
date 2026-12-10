@@ -56,7 +56,7 @@ pub type Anmeldung = EntraAnmeldung<TresorWahl, BrowserWahl>;
 /// Wohin angemeldet wird: eine Organisation, ein Mandant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ziel {
-    /// Der Ursprung, z. B. `https://crm-neoimpulse.crm4.dynamics.com`.
+    /// Der Ursprung, z. B. `https://contoso.crm4.dynamics.com`.
     pub ursprung: String,
     /// Mandanten-ID oder `organizations`.
     pub mandant: String,
@@ -269,15 +269,15 @@ mod tests {
             (FELD_CLIENT_ID, "test-client"),
             (
                 FELD_URL,
-                "https://crm-neoimpulse.crm4.dynamics.com/main.aspx?appid=3530be26&forceUCI=1",
+                "https://contoso.crm4.dynamics.com/main.aspx?appid=3530be26&forceUCI=1",
             ),
         ]))
         .unwrap();
-        assert_eq!(ziel.ursprung, "https://crm-neoimpulse.crm4.dynamics.com");
+        assert_eq!(ziel.ursprung, "https://contoso.crm4.dynamics.com");
         assert_eq!(ziel.mandant, "organizations");
         assert_eq!(
             ziel.api_basis(),
-            "https://crm-neoimpulse.crm4.dynamics.com/api/data/v9.2"
+            "https://contoso.crm4.dynamics.com/api/data/v9.2"
         );
     }
 

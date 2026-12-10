@@ -17,7 +17,7 @@ Kalender, Teams, Dateien); die Geschäftsdaten eines CRM liegen in **Dataverse**
 die OData-Web API je Umgebung erreichbar:
 
 ```
-https://crm-neoimpulse.crm4.dynamics.com/api/data/v9.2
+https://contoso.crm4.dynamics.com/api/data/v9.2
 ```
 
 Das Token kommt aus demselben Entra-Tenant wie Graph, hat aber eine andere **Audience**: die
@@ -33,7 +33,7 @@ auch nichts in der Tresor-Datei von quiver. Vier Felder:
 | Feld | Art | Pflicht | Quelle | Standard | Bedeutung |
 |---|---|---|---|---|---|
 | `client_id` | Text | ja | `server` | – | Anwendungs-ID der App-Registrierung der Firma (dieselbe wie bei Microsoft 365, mit dem Recht `Dynamics CRM → user_impersonation`); nicht eingebaut |
-| `url` | Url | ja | `server` | – | die Organisation, z. B. `https://crm-neoimpulse.crm4.dynamics.com`; die App-Adresse aus dem Browser darf hineinkopiert werden (Pfad, Abfrage und Fragment fallen weg) |
+| `url` | Url | ja | `server` | – | die Organisation, z. B. `https://contoso.crm4.dynamics.com`; die App-Adresse aus dem Browser darf hineinkopiert werden (Pfad, Abfrage und Fragment fallen weg) |
 | `tenant` | Text | nein | `server` | `organizations` | Tenant-ID; `organizations` heißt „der Mandant des Kontos, das sich anmeldet“ |
 | `schreiben` | Schalter | nein | `client` | `aus` | erlaubt Notizen und Aufgaben |
 
@@ -79,8 +79,7 @@ Hinweis auf „Anmelden“.
 ### Einrichtung, einmalig
 
 1. **App-Registrierung** (dieselbe wie für Microsoft 365) um die delegierte Berechtigung
-   `Dynamics CRM → user_impersonation` erweitern, danach **Admin-Zustimmung** (für neoimpulse
-   erteilt am 2026-12-10, siehe `docs/m365/entra-app.md`).
+   `Dynamics CRM → user_impersonation` erweitern, danach **Admin-Zustimmung** (im Herausgeber-Tenant erteilt am 2026-12-10, siehe `docs/m365/entra-app.md`).
 2. In der Verwaltung beim Eintrag „Dynamics 365“ im Satz `client_id` und `url` vorgeben.
 
 Fehlt die Zustimmung, antwortet das Tool „Die Zustimmung für Dynamics 365 fehlt in diesem

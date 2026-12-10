@@ -43,8 +43,8 @@ pub const TOKEN_NEU: &str = "token-attrappe-4712";
 
 /// Der angemeldete Benutzer.
 pub const BENUTZER_ID: &str = "11111111-2222-3333-4444-555555555555";
-pub const BENUTZER: &str = "Patrick Weppelmann";
-pub const MAIL: &str = "patrick@example.test";
+pub const BENUTZER: &str = "Ada Beispiel";
+pub const MAIL: &str = "ada@example.test";
 /// Die Organisation der Attrappe.
 pub const ORGANISATION: &str = "33333333-4444-5555-6666-777777777777";
 

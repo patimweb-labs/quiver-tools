@@ -8,6 +8,19 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.13.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.12.1...v0.13.0) (2026-12-10)
+
+
+### Neu
+
+* **tonfeder:** Gespräche aus der Tonfeder-App als MCP-Tool ([873bf4f](https://github.com/patimweb-labs/quiver-tools/commit/873bf4f2f83813bb632aa8da4c90bf7308e8f680))
+* **tonfeder:** Gespräche aus der Tonfeder-App als MCP-Tool ([72a9aab](https://github.com/patimweb-labs/quiver-tools/commit/72a9aab1493f2052bc45d4ace514bf4ed4a03a71))
+
+
+### Behoben
+
+* **verteilung:** Node-ZIP unter Windows mit bsdtar, unzip oder 7z entpacken ([d018c82](https://github.com/patimweb-labs/quiver-tools/commit/d018c824436aafbaf80532f340788e6ddf008ae2))
+
 ## [0.12.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.12.0...v0.12.1) (2026-12-10)
 
 

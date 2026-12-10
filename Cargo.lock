@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "m365-anmeldung"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1979,7 +1979,7 @@ dependencies = [
 
 [[package]]
 name = "m365-graph"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2620,7 +2620,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-abap"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-blender"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-confluence"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2675,7 +2675,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-devops"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2693,7 +2693,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-diagramm"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "fd-lock",
  "png",
@@ -2710,7 +2710,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-drawio"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2730,7 +2730,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-dynamics"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2749,7 +2749,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-email"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "async-imap",
@@ -2771,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-excalidraw"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2790,7 +2790,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-jira"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2809,7 +2809,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-m365"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2831,7 +2831,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-outline"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2850,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-rea"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2872,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-skills"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -2889,7 +2889,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-ssh"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-tonfeder"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-tools-kern"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "quiver-abap",
@@ -2961,7 +2961,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-zep"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2988,7 +2988,7 @@ dependencies = [
 
 [[package]]
 name = "quiver-zephyr"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",

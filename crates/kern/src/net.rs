@@ -166,10 +166,13 @@ pub fn adresse_erlaubt(roh: &str, unverschluesselt_erlauben: bool) -> Result<Url
 /// Der Hinweis zu einer unverschlüsselten Adresse – für den Status und das Log.
 ///
 /// `None` heißt: es gibt nichts zu sagen – die Adresse ist verschlüsselt, oder
-/// sie gehört zur eigenen Maschine (Loopback). Auf dem Loopback ist `http`
-/// ohnehin ohne Schalter erlaubt (Attrappe, lokale Brücke); eine Warnung dort
-/// füllte nur die erste Zeile von `quiver-<tool> testen`, und die ist für die
-/// Ursache eines Fehlers reserviert.
+/// sie gehört zur eigenen Maschine (Loopback, dort ist `http` ohnehin ohne
+/// Schalter erlaubt).
+///
+/// Der Hinweis geht nur ins Log (`tracing`), **nicht** direkt nach stderr: die
+/// erste Zeile von `quiver-<tool> testen` auf stderr ist für die Ursache eines
+/// Fehlers reserviert (docs/verbindung.md). Stand dort der Hinweis, las sich
+/// jeder Fehler einer `http://`-Adresse wie „https fehlt“.
 pub fn adresse_warnung(url: &Url) -> Option<String> {
     if url.scheme() != "http" {
         return None;
@@ -182,7 +185,6 @@ pub fn adresse_warnung(url: &Url) -> Option<String> {
         url.host_str().unwrap_or("der Host")
     );
     tracing::warn!("{text}");
-    eprintln!("Hinweis: {text}");
     Some(text)
 }
 

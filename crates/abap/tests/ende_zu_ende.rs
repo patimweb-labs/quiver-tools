@@ -713,6 +713,30 @@ fn testen_bei_nicht_erreichbarem_system_nennt_die_ursache() {
     });
 }
 
+/// Ein System über `http://` mit „Unverschlüsselt erlauben“: die erste Zeile
+/// nennt die Ursache des Fehlers, nicht den Hinweis auf die fehlende
+/// Verschlüsselung. Sonst liest sich jeder Fehler wie „https ist Pflicht“.
+#[test]
+fn testen_ueber_http_nennt_die_ursache_nicht_die_verschluesselung() {
+    // 0.0.0.0 ist kein Loopback (der Hinweis greift), und Port 1 antwortet
+    // sofort mit einer Ablehnung statt erst nach der Frist.
+    let mut zugaenge = zugaenge("http://0.0.0.0:1");
+    zugaenge[0]["werte"]["allow_insecure"] = json!("an");
+    let ausgabe = Command::new(env!("CARGO_BIN_EXE_quiver-abap"))
+        .arg("testen")
+        .env("QUIVER_ACCESS", zugaenge.to_string())
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("quiver-abap testen startet nicht");
+    assert_eq!(ausgabe.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&ausgabe.stderr);
+    let erste = stderr.lines().next().unwrap_or_default();
+    assert!(!erste.is_empty(), "{stderr}");
+    assert!(!erste.contains("Verschlüsselung"), "{stderr}");
+    assert!(!erste.contains("https"), "{stderr}");
+    assert!(!stderr.contains("gesperrt"), "{stderr}");
+}
+
 /// Der Eintrag trägt den Vertrag mit dem Client: `connectionTest`.
 #[test]
 fn der_eintrag_traegt_connection_test() {

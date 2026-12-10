@@ -27,6 +27,9 @@ use crate::{FeldArt, Werkzeug};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Quelle {
+    /// Der Admin im Satz (Bibliothek), z. B. die Adresse einer Organisation
+    /// oder der Mandant: für alle Geräte gleich (`Werkzeug::felder_vom_server`).
+    Server,
     /// Der User am Gerät, offen in der Client-Konfiguration.
     Client,
     /// Der User am Gerät, in der Tresor-Datei; verlässt das Gerät nie.
@@ -100,6 +103,20 @@ pub struct FeldLink {
     pub url: String,
 }
 
+/// Wie sich der User anmeldet, im Format von `quiver_domain::Anmeldung`
+/// (SPEC §2, Aufgabe 11).
+///
+/// Die drei Befehle sind Unterbefehle des Programms selbst und laufen mit
+/// derselben Umgebung wie das Tool: `anmelden` öffnet den Browser
+/// (Exit 0 = angemeldet), `status` prüft ohne Browser (Exit 0 = angemeldet,
+/// Exit 1 = nicht angemeldet), `abmelden` löscht das Refresh-Token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Anmeldung {
+    pub anmelden: Vec<String>,
+    pub status: Vec<String>,
+    pub abmelden: Vec<String>,
+}
+
 /// Ein MCP-Tool in der Bibliothek, im Format von `quiver_domain::Eintrag`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Eintrag {
@@ -110,6 +127,9 @@ pub struct Eintrag {
     pub herkunft: Herkunft,
     pub laufzeit: Laufzeit,
     pub felder: Vec<Feld>,
+    /// Fehlt, wenn das Tool keine Anmeldung im Browser braucht.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anmeldung: Option<Anmeldung>,
     /// Mehrere gleichartige Zugänge (`Werkzeug::mehrfach`), im Format von
     /// `quiver_domain::Mehrfach`. Dann ist `felder` leer und `laufzeit` hat
     /// keine `umgebung`: die Werte kommen als JSON in `QUIVER_ACCESS`.
@@ -152,12 +172,17 @@ pub fn eintrag<W: Werkzeug>(werkzeug: &W, befehl: Option<String>) -> Eintrag {
             Some(Mehrfach {
                 titel: titel.to_string(),
                 einzahl: einzahl.to_string(),
-                felder: werkzeug.felder().into_iter().map(als_feld).collect(),
+                felder: werkzeug
+                    .felder()
+                    .into_iter()
+                    .map(|feld| als_feld(feld, false))
+                    .collect(),
             }),
         ),
         None => {
             let mut umgebung = BTreeMap::new();
             let mut felder = Vec::new();
+            let vom_server = werkzeug.felder_vom_server();
             for feld in werkzeug.felder() {
                 // Der Name im Eintrag ist der des Clients, nicht der neue Name
                 // des Werkzeugs (`eintrag_name`).
@@ -166,7 +191,8 @@ pub fn eintrag<W: Werkzeug>(werkzeug: &W, befehl: Option<String>) -> Eintrag {
                     schluessel(werkzeug.name(), feld_name),
                     format!("${{{feld_name}}}"),
                 );
-                felder.push(als_feld(feld));
+                let vom_server = vom_server.contains(&feld.name);
+                felder.push(als_feld(feld, vom_server));
             }
             (felder, umgebung, None)
         }
@@ -183,6 +209,7 @@ pub fn eintrag<W: Werkzeug>(werkzeug: &W, befehl: Option<String>) -> Eintrag {
             umgebung,
         },
         felder,
+        anmeldung: werkzeug.anmeldung(),
         mehrfach,
         connection_test: argumente_fuer_den_test(werkzeug),
     }
@@ -200,10 +227,15 @@ fn argumente_fuer_den_test<W: Werkzeug>(werkzeug: &W) -> Option<Vec<String>> {
 }
 
 /// Ein Feld des Werkzeugs als Feld des Bibliothekseintrags.
-fn als_feld(feld: crate::Feld) -> Feld {
-    // Geheim bleibt geheim, egal welche Art das Feld hat.
+///
+/// Die Quelle folgt aus der Art und aus [`Werkzeug::felder_vom_server`]:
+/// `Passwort` ist immer geheim, ein Feld aus der Serverliste kommt aus dem
+/// Satz (der Admin setzt es), alles andere füllt der User am Gerät.
+fn als_feld(feld: crate::Feld, vom_server: bool) -> Feld {
     let quelle = if feld.art == FeldArt::Passwort {
         Quelle::Geheim
+    } else if vom_server {
+        Quelle::Server
     } else {
         Quelle::Client
     };
@@ -575,6 +607,8 @@ mod tests {
         assert!(json.get("einrichtung").is_none(), "{json}");
         // Ein Zugang: keine Liste.
         assert!(json.get("mehrfach").is_none(), "{json}");
+        // Ohne `Werkzeug::anmeldung()` kein Anmelde-Knopf.
+        assert!(json.get("anmeldung").is_none(), "{json}");
         // Der Knopf „Verbindung testen“: der Vertrag mit dem Client, wörtlich.
         assert_eq!(json["connectionTest"], json!(["testen"]), "{json}");
         assert_eq!(gelesen.connection_test, Some(vec!["testen".to_string()]));
@@ -642,6 +676,83 @@ mod tests {
         });
         let gelesen: quiver_domain::Eintrag = serde_json::from_value(json).unwrap();
         assert_eq!(gelesen.connection_test, Some(vec!["testen".to_string()]));
+    }
+
+    /// Ein Werkzeug, bei dem der Admin Adresse und Mandant im Satz setzt und
+    /// das eine Anmeldung im Browser braucht.
+    struct ServerAttrappe;
+
+    impl Werkzeug for ServerAttrappe {
+        fn name(&self) -> &'static str {
+            "server"
+        }
+
+        fn titel(&self) -> &'static str {
+            "Server-Tool"
+        }
+
+        fn beschreibung(&self) -> &'static str {
+            "Felder vom Server und eine Anmeldung."
+        }
+
+        fn felder(&self) -> Vec<KernFeld> {
+            let feld = |name: &'static str, art: FeldArt| KernFeld {
+                name,
+                titel: "Feld",
+                art,
+                pflicht: false,
+                standard: None,
+                hilfe: "Hilfe",
+                link: None,
+            };
+            vec![
+                feld("url", FeldArt::Url),
+                feld("mandant", FeldArt::Text),
+                feld("passwort", FeldArt::Passwort),
+                feld("schreiben", FeldArt::Schalter),
+            ]
+        }
+
+        fn felder_vom_server(&self) -> &'static [&'static str] {
+            &["url", "mandant", "passwort"]
+        }
+
+        fn anmeldung(&self) -> Option<Anmeldung> {
+            Some(Anmeldung {
+                anmelden: vec!["anmelden".to_string()],
+                status: vec!["status".to_string()],
+                abmelden: vec!["abmelden".to_string()],
+            })
+        }
+
+        async fn testen(&self, _profil: &Profil) -> anyhow::Result<String> {
+            Ok("erreichbar".to_string())
+        }
+    }
+
+    /// `felder_vom_server` setzt die Quelle `server`; ein Passwort bleibt
+    /// geheim, und `anmeldung` steht im Eintrag (SPEC §2e).
+    #[test]
+    fn felder_vom_server_tragen_quelle_server_und_die_anmeldung_steht_im_eintrag() {
+        let json = serde_json::to_value(eintrag(&ServerAttrappe, None)).expect("JSON");
+        let felder = json["felder"].as_array().expect("Felder");
+
+        assert_eq!(felder[0]["quelle"], "server");
+        assert_eq!(felder[1]["quelle"], "server");
+        // Ein Passwort wird nie zum Serverfeld: es bleibt in der Tresor-Datei.
+        assert_eq!(felder[2]["quelle"], "geheim");
+        // Alles andere füllt der User am Gerät.
+        assert_eq!(felder[3]["quelle"], "client");
+
+        assert_eq!(json["anmeldung"]["anmelden"][0], "anmelden");
+        assert_eq!(json["anmeldung"]["status"][0], "status");
+        assert_eq!(json["anmeldung"]["abmelden"][0], "abmelden");
+
+        // Die Umgebung verweist weiterhin auf die Feldnamen, egal woher der
+        // Wert kommt: quiver setzt ihn so oder so.
+        let umgebung = json["laufzeit"]["umgebung"].as_object().expect("Umgebung");
+        assert_eq!(umgebung["SERVER_URL"], "${url}");
+        assert_eq!(umgebung["SERVER_MANDANT"], "${mandant}");
     }
 
     /// Je Art die richtige JSON-Ausgabe: snake_case, Auswahl mit `optionen`.

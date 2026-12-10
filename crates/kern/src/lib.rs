@@ -24,7 +24,7 @@ pub mod verbindung;
 pub mod zugaenge;
 
 pub use ablage::Ablage;
-pub use eintrag::{eintrag, Eintrag, Herkunft, Laufzeit, Quelle};
+pub use eintrag::{eintrag, Anmeldung, Eintrag, Herkunft, Laufzeit, Quelle};
 pub use mcp::{antwort, kuerzen, zugang, OhneProfil};
 pub use profil::{Profil, ProfilFehler};
 pub use schluessel::{schluessel_vom_client, werkzeug_daten, Schluessel, Vertrag};
@@ -97,6 +97,23 @@ pub trait Werkzeug: Send + Sync + 'static {
         true
     }
 
+    /// Felder, deren Wert der **Admin im Satz** setzt, nicht der User am Gerät
+    /// (Quelle `server` im Bibliothekseintrag).
+    ///
+    /// Dafür stehen Felder, die für alle Geräte einer Firma gleich sind – eine
+    /// Organisationsadresse, ein Mandant. Alles andere füllt der User; ein
+    /// `Passwort` ist unabhängig davon immer geheim.
+    fn felder_vom_server(&self) -> &'static [&'static str] {
+        &[]
+    }
+    /// Meldet sich der User im quiver-Fenster an (Browser)?
+    ///
+    /// `Some` heißt: der Bibliothekseintrag bekommt den Block `anmeldung` mit
+    /// den drei Unterbefehlen, und quiver zeigt den Knopf „Anmelden“. Der
+    /// Browser geht **nie** aus einem Tool-Aufruf auf (SPEC §2).
+    fn anmeldung(&self) -> Option<crate::eintrag::Anmeldung> {
+        None
+    }
     /// Verbindung prüfen; `Ok` mit einer kurzen Meldung („Angemeldet als …“).
     /// Fehlertexte dürfen keine Geheimnisse enthalten.
     ///

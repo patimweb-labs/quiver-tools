@@ -72,6 +72,41 @@ impl DateiTresor {
         }
     }
 
+    /// Der eigene Tresor eines **anderen** Programms, das diese Anmeldung
+    /// nutzt (z. B. `quiver-dynamics`).
+    ///
+    /// Wie [`DateiTresor::standard`], aber:
+    ///
+    /// - ohne Vertrag im Ordner `<Datenordner>/<programm>/vault` statt in dem
+    ///   von `quiver-m365`;
+    /// - **kein** Umzug vom alten Ort `…/quiver-m365/tresor`. Der gehört
+    ///   `quiver-m365`; ein anderes Programm, das ihn übernähme, würde ihn
+    ///   dort löschen und `quiver-m365` damit abmelden.
+    ///
+    /// Mit Vertrag liegt er unter `<QUIVER_TOOL_DATA>/vault` – das ist ohnehin
+    /// der Ordner des Programms, mit seinem eigenen Schlüssel vom Client.
+    #[cfg(not(test))]
+    pub fn fuer_programm(programm: &str) -> Self {
+        match quiver_tools_kern::schluessel::auftrag() {
+            Vertrag::Gesetzt { schluessel, daten } => {
+                DateiTresor::mit_client_schluessel(daten.join(VAULT), schluessel)
+            }
+            Vertrag::Ungueltig { daten, grund } => DateiTresor::unlesbar(
+                daten
+                    .map(|ordner| ordner.join(VAULT))
+                    .unwrap_or_else(|| eigener_ordner(programm)),
+                grund.start_text(),
+            ),
+            Vertrag::NichtGesetzt => DateiTresor::im_ordner(eigener_ordner(programm)),
+        }
+    }
+
+    /// Im Test: ein temporärer Ordner je Prozess und Programm.
+    #[cfg(test)]
+    pub fn fuer_programm(programm: &str) -> Self {
+        DateiTresor::im_ordner(eigener_ordner(programm))
+    }
+
     /// Im Test: ein temporärer Ordner je Prozess, nie der echte Tresor.
     #[cfg(test)]
     pub fn standard() -> Self {
@@ -100,6 +135,21 @@ fn zustandsordner() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
         .join("quiver-m365")
         .join(VAULT)
+}
+
+/// Der Ordner des Tresors eines anderen Programms (ohne Vertrag).
+#[cfg(not(test))]
+fn eigener_ordner(programm: &str) -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(programm)
+        .join(VAULT)
+}
+
+/// Im Test ein temporärer Ordner je Prozess und Programm.
+#[cfg(test)]
+fn eigener_ordner(programm: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("{programm}-test-{}", std::process::id()))
 }
 
 /// Im Test ein temporärer Ordner je Prozess – nie der echte Tresor.
@@ -196,5 +246,20 @@ mod tests {
             );
         }
         assert!(ordner.starts_with(std::env::temp_dir()), "{ordner:?}");
+    }
+
+    /// Ein anderes Programm bekommt einen eigenen Ordner – nie den von
+    /// `quiver-m365`, den sonst beide beschrieben (und einer umzöge).
+    #[test]
+    fn ein_anderes_programm_hat_einen_eigenen_ordner() {
+        let eigener = DateiTresor::fuer_programm("quiver-dynamics")
+            .ordner()
+            .to_path_buf();
+        assert_ne!(eigener, DateiTresor::standard().ordner());
+        assert!(
+            eigener.to_string_lossy().contains("quiver-dynamics"),
+            "{eigener:?}"
+        );
+        assert!(eigener.starts_with(std::env::temp_dir()), "{eigener:?}");
     }
 }

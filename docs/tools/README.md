@@ -7,6 +7,7 @@ allows writing, and what is special about that tool.
 | Tool | Program | Page |
 | --- | --- | --- |
 | Microsoft 365 | `quiver-m365` | [m365.md](m365.md) — mail, calendar, files, SharePoint, Teams, Planner, To Do, contacts, OneNote over Graph |
+| Dynamics 365 | `quiver-dynamics` | [dynamics.md](dynamics.md) — accounts, contacts, opportunities, leads, history over the Dataverse Web API |
 | E-mail | `quiver-email` | [email.md](email.md) — IMAP and SMTP, Gmail, Proton Bridge, any server |
 | Outline | `quiver-outline` | [outline.md](outline.md) — pages, search, comments, export |
 | Confluence | `quiver-confluence` | [confluence.md](confluence.md) — spaces, pages, comments, attachments, labels, CQL |

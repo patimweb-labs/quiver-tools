@@ -67,6 +67,11 @@ fn programme() -> Vec<Programm> {
             "E-Mail meldet sich per IMAP und SMTP an (Server, Benutzer, Passwort, Zertifikat)",
         ),
         bau(
+            &quiver_dynamics::Dynamics,
+            true,
+            "Dynamics fragt WhoAmI mit der Anmeldung (ohne Browser, Hinweis auf „Anmelden“)",
+        ),
+        bau(
             &quiver_excalidraw::Excalidraw,
             false,
             "Excalidraw arbeitet nur in einem Ordner dieses Geräts",

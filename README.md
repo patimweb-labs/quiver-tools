@@ -1,7 +1,7 @@
 <h1 align="center">quiver-tools</h1>
 
 <p align="center">
-  <strong>Fifteen MCP tools for real work — mail, calendar, wiki, tickets, servers, SAP, diagrams, 3D, reverse engineering.</strong><br>
+  <strong>Sixteen MCP tools for real work — mail, calendar, CRM, wiki, tickets, servers, SAP, diagrams, 3D, reverse engineering.</strong><br>
   Pure Rust, one small program each, distributed and configured by
   <a href="https://github.com/patimweb-labs/mcp-quiver">mcp-quiver</a>.
 </p>
@@ -16,6 +16,7 @@
 | Tool | What an agent can do with it |
 | --- | --- |
 | [**Microsoft 365**](docs/tools/m365.md) | mail, calendar, files, Teams, Planner, To Do, contacts, OneNote — over Microsoft Graph |
+| [**Dynamics 365**](docs/tools/dynamics.md) | accounts, contacts, opportunities, leads and history in Dynamics 365 Sales; add notes and tasks — over the Dataverse Web API |
 | [**E-mail**](docs/tools/email.md) | read, search, send and sort mail over IMAP and SMTP (Gmail, Proton Bridge, any server) |
 | [**Outline**](docs/tools/outline.md) | read, search, write, move and comment pages in an Outline wiki |
 | [**Confluence**](docs/tools/confluence.md) | spaces, pages, comments, attachments, labels and CQL search |
@@ -50,7 +51,7 @@ or newer is required.
 - **Safe on the network.** `https` only (plain `http` just for loopback or when
   you allow it explicitly), no redirects, size and time limits, pinned hosts
   for Microsoft Graph.
-- **Encrypted at rest.** Sign-ins (Microsoft 365, ZEP) and SSH private keys are
+- **Encrypted at rest.** Sign-ins (Microsoft 365, Dynamics 365, ZEP) and SSH private keys are
   encrypted with a key derived from the client's key in the system key store
   (macOS Keychain, Windows Credential Manager, Linux Secret Service).
 - **Tested without the real world.** Every test runs against stand-ins: local

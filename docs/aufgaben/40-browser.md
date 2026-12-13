@@ -19,6 +19,8 @@ Drei Pakete, jedes für sich lauffähig und abnehmbar:
   Leuchtrahmen, Zeiger, Statuszeile mit Stopp; Schreib-Schalter und Sperrliste.
 - **B3 – Diagnose:** Konsole, Netzwerk, `browser_warten`, `browser_js` (hinter eigenem
   Schalter).
+- **B4 – Aufzeichnen und ausgeben:** jeder Schritt wird mitgeschrieben; auf Wunsch als
+  Playwright- oder Selenium-Code (Test oder Skript) ausgegeben.
 
 ## Felder im quiver-Fenster
 
@@ -30,6 +32,8 @@ Genau ein Zugang, kein Geheimnis.
 | `schreiben` | Schalter | aus | `client` | klicken, tippen, Formulare; ohne ihn nur lesen und navigieren |
 | `sperrliste` | Text (Domains, Komma) | leer | `server` | Seiten, auf denen das Tool nichts tut (z. B. Bank, Admin-Konsolen) |
 | `javascript` | Schalter | aus | `client` | `browser_js` (B3) |
+| `aufzeichnen` | Schalter | an | `client` | Schritte der Sitzung im Speicher mitschreiben (B4) |
+| `skript_ordner` | Ordner | leer | `client` | wohin `browser_als_skript` schreibt; leer = Code nur als Antwort |
 | `flatpak_freigeben` | Schalter | aus | `client` | Flatpak-Browser einrichten (ADR §3a): Manifest im Flatpak-Ordner, Startskript mit `flatpak-spawn --host`, `flatpak override --user --talk-name=org.freedesktop.Flatpak <app-id>` |
 
 Eintrag mit `anmeldung = { anmelden: ["einrichten"], status: ["status"], abmelden: ["entfernen"] }`
@@ -114,6 +118,70 @@ Verändernd (`destructive_hint`):
   `node --test`.
 - Farben und Maße als CSS-Variablen aus `tokens/` (beim Bauen erzeugt, nicht von Hand).
 
+## B4 – Aufzeichnen und als Test oder Skript ausgeben
+
+**Immer mitschreiben, nur auf Wunsch ausgeben.** Oft merkt man erst hinterher, dass ein
+Ablauf gut war. Darum schreibt jede Sitzung ihre Schritte mit (Schalter `aufzeichnen`,
+Standard an):
+
+- **Nur im Speicher** des MCP-Prozesses, Ringpuffer mit höchstens 500 Schritten. Keine
+  Datei; Ende der Sitzung oder „Stopp“ leert ihn. Gespeichert wird nur, was ausgegeben wird.
+- **Geheimes wird nie gemerkt:** Eingaben in Felder, die der Seitenleser verbirgt (Passwort,
+  Einmalcode, Karte), stehen schon im Puffer als Platzhalter (`PASSWORT_1`).
+- **Die KI erfährt es aus den `instructions` des MCP-Servers:** „Jeder Schritt wird
+  mitgeschrieben; mit `browser_als_skript` gibst du ihn als Playwright- oder Selenium-Code
+  aus. Mit `browser_pruefen` setzt du Prüfungen, mit `browser_abschnitt` den Anfang eines
+  sauberen Ablaufs.“
+
+Ein Schritt im Puffer:
+
+```json
+{ "art": "fuellen", "url": "https://…/anfrage", "wert": "Kim Berger",
+  "ziel": { "testid": null, "rolle": "textbox", "name": "Name", "label": "Name",
+            "platzhalter": "Vor- und Nachname", "css": "#name", "eindeutig": true } }
+```
+
+Arten: `oeffnen`, `klicken`, `fuellen`, `auswaehlen`, `haken`, `taste`, `pruefen`, `abschnitt`.
+
+**Selektor nach Güte** (bestimmt beim Klick, im Seitenkontext; `eindeutig` heißt: passt auf
+genau ein Element):
+
+1. `data-testid` / `data-test` / `data-cy`
+2. Rolle + Name (`getByRole`)
+3. Label, dann Platzhalter
+4. CSS – aber **nie** erzeugte IDs (Muster wie `__xmlview3--button12`, `ember123`,
+   `:r1:`, lange Hex-/Zahlenfolgen; UI5/BTP!), dann lieber ein Pfad aus stabilen Attributen.
+
+Ist der beste Selektor nicht eindeutig, steht im Code ein Kommentar `// TODO: nicht eindeutig`.
+
+Werkzeuge:
+
+| Werkzeug | Was | Hinweis |
+|---|---|---|
+| `browser_pruefen` | Prüfung setzen und **sofort** prüfen: Text sichtbar, Element sichtbar, URL enthält, Feld hat Wert | `read_only_hint` |
+| `browser_abschnitt` | benannter Anfang; Ausgabe nimmt standardmäßig den letzten Abschnitt | – |
+| `browser_aufzeichnung` | die Schritte als Liste (zum Nachsehen) | `read_only_hint` |
+| `browser_als_skript` | `format`: `playwright` \| `selenium`; `art`: `test` \| `skript`; `name`; `ab_abschnitt` | schreibt nur mit `skript_ordner` |
+| `browser_skript_abspielen` | die Aufzeichnung im Browser erneut abspielen, sichtbar mit Zeiger | `destructive_hint`, `schreiben` |
+
+Ausgabe:
+
+| `art` | Playwright (TypeScript) | Selenium (Python) |
+|---|---|---|
+| `test` | `@playwright/test`, Prüfungen als `expect(…)` | `pytest`, Prüfungen als `assert`, explizite Waits (`WebDriverWait`) |
+| `skript` | eigenständiges Node-Skript; getippte Werte werden **Parameter** (Umgebung oder `--name wert`); stoppt beim ersten Fehler | eigenständiges Python-Skript, `argparse`, ebenso |
+
+Geheime Platzhalter werden zu `process.env.PASSWORT_1` bzw. `os.environ["PASSWORT_1"]`; der
+Kopf des Skripts listet, welche Variablen es braucht.
+
+**Grenzen:** eine lineare Aufzeichnung wie `playwright codegen` – keine Schleifen oder
+Bedingungen. Für BTP und andere Plattformen mit CLI/API (`btp`-CLI) ist das Skript der Weg
+für das, was es dort nicht gibt, nicht der Ersatz für die Schnittstelle.
+
+**Tests:** Ausgeber als reine Funktionen (Schritte → Code) mit festen Erwartungsdateien je
+Format/Art; Selektor-Güte mit Seiten-Attrappen (testid, Rolle, UI5-ID); der erzeugte
+Playwright-Test läuft im Rauchtest gegen die Vorführseite.
+
 ## Stabilität (CDP-Schicht im Service Worker)
 
 Hier liegt der eigentliche Aufwand. Jeder Punkt hat einen Test gegen die Attrappe.
@@ -179,6 +247,9 @@ Koordinaten beziehen sich auf den Screenshot **vor** dem Stapel.
       Tab-Gruppe, Rahmen und Zeiger; Stopp hält ihn an.
 - [ ] Dasselbe mit einem Flatpak-Chrome (`com.google.Chrome`) und `flatpak_freigeben`;
       `entfernen` nimmt die Freigabe wieder zurück.
+- [ ] B4: Ein Agent füllt die Vorführseite aus, setzt eine Prüfung und gibt einen
+      Playwright-Test aus, der ohne Änderung grün läuft; dasselbe als Selenium-Skript mit
+      Parametern. Kein Passwort im erzeugten Code.
 - [ ] Nach einem Update von quiver-tools meldet `status` „Erweiterung neu laden“, und ein
       Klick auf „Neu laden“ genügt.
 - [ ] Kein Cookie, Token oder Passwort in Antwort, Log oder Testausgabe.

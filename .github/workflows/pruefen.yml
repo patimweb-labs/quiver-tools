@@ -111,8 +111,11 @@ jobs:
       # Die Erweiterung von quiver-browser ist JavaScript ohne npm (ADR 0021
       # §6): reine Funktionen, getestet mit dem Testläufer von Node, den die
       # Runner aller drei Systeme mitbringen.
+      # Die Dateien einzeln: das Node der Runner nimmt keinen Ordner an.
+      # `bash` auch unter Windows, damit das Muster aufgelöst wird.
       - name: Erweiterung (JS)
-        run: node --test crates/browser/erweiterung/tests/
+        shell: bash
+        run: node --version && node --test crates/browser/erweiterung/tests/*.test.js
 
       # Dieselbe Datei, die am Release als `ENTRIES.json` neben den Archiven
       # liegt (`verteilung/eintraege.sh`), hier aus den frisch gebauten

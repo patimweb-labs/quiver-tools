@@ -233,7 +233,7 @@ Koordinaten beziehen sich auf den Screenshot **vor** dem Stapel.
   beantwortet CDP-artige Anfragen; geprüft werden die Werkzeuge vom MCP-Aufruf bis zur
   Antwort. Ein zweiter Test startet `quiver-browser native-host` als Kindprozess und spricht
   das Rahmenformat über stdin/stdout.
-- **JS:** `node --test crates/browser/erweiterung/lib`.
+- **JS:** `node --test crates/browser/erweiterung/tests/*.test.js` (auch in der CI).
 - **Rauchtest (CI, später):** Chromium (nicht Marken-Chrome) mit `--load-extension` headless,
   eine lokale Testseite, `navigieren` → `lesen` → `klicken`.
 

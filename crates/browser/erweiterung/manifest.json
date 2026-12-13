@@ -2,18 +2,42 @@
   "manifest_version": 3,
   "name": "quiver",
   "short_name": "quiver",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Lässt einen Agenten über quiver diesen Browser sichtbar steuern – nur in der Tab-Gruppe „quiver“.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy7qYPNwQiYcTCmpPSKtiuJWDu8H1yUvx0O99Fk6DOfZxqrg64pfXq320u9olcWBdrxFsEu8Sazt3Qi7NwMG2EODngAZSiNmpwpLVs6By1ZzQJclZ20F6TdE0QKaWdAEwzbek0CmdNd6ckYopNmOWAT5fX9mWjYKNOGC6jKTSxHKygKTktirzf/IUkJluRqIFJXQYgvGZkuI9jE5Zc+Pvgy1N5odYDkFShRj5oRXirhroVmpU8z+Hasg6zeLmylXqZyOP022FYAloxu2dySq0s2yiBG+1/nbRe82Mm6zftI4x/Dt4WTPKc7e6twc0dnf8rn8Qwxq37vbrS6cw7k4dpwIDAQAB",
   "minimum_chrome_version": "116",
-  "permissions": ["debugger", "tabs", "tabGroups", "scripting", "nativeMessaging", "storage", "alarms"],
-  "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "hintergrund.js" },
-  "action": { "default_title": "quiver", "default_popup": "popup.html" },
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "scripting",
+    "nativeMessaging",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "hintergrund.js"
+  },
+  "action": {
+    "default_title": "quiver",
+    "default_popup": "popup.html"
+  },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["lib/thema.js", "lib/bewegung.js", "lib/seitenleser.js", "lib/selektor.js", "overlay.js", "inhalt.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "lib/thema.js",
+        "lib/bewegung.js",
+        "lib/seitenleser.js",
+        "lib/selektor.js",
+        "overlay.js",
+        "inhalt.js"
+      ],
       "run_at": "document_idle",
       "all_frames": false
     }

@@ -8,6 +8,13 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.14.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.14.0...v0.14.1) (2026-12-13)
+
+
+### Behoben
+
+* **browser:** Einrichten findet installierte Browser, öffnet sie auch ohne DISPLAY, mit Anleitung ([#61](https://github.com/patimweb-labs/quiver-tools/issues/61)) ([be83182](https://github.com/patimweb-labs/quiver-tools/commit/be831823c1927fb7dd3d85311636254024311147))
+
 ## [0.14.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.13.0...v0.14.0) (2026-12-13)
 
 

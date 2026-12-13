@@ -161,6 +161,11 @@ entpacken. **Alte `runtime`-Stände werden entfernt**, sobald der neue Stand ein
 paar Sekunden läuft — nicht vorher: ein Programm, das sofort aussteigt, nimmt den
 vorigen Stand nicht mit.
 
+Vor jedem Start prüft `quiver-rea`, ob `runtime/…/node` ausführbar ist, und setzt
+das x-Bit für den Eigentümer neu, wenn es fehlt. quiver-Clients bis 0.17.2 nahmen
+es beim Härten des Datenordners weg (mcp-quiver #97); ein solcher Ordner heilt
+sich damit selbst und muss nicht gelöscht werden.
+
 reas **eigene Daten, Einstellungen und Zwischenstände** liegen ebenfalls im
 Datenordner, nicht im Zuhause des Users:
 

@@ -32,6 +32,8 @@ pub enum Fehler {
     Ordner(String, String),
     #[error("{ziel} ließ sich nicht anlegen: {grund}")]
     Umbenennen { ziel: String, grund: String },
+    #[error("{datei} ließ sich nicht ausführbar machen: {grund}")]
+    Rechte { datei: String, grund: String },
 }
 
 /// Den Baum bereitstellen und seinen Pfad zurückgeben.
@@ -103,6 +105,36 @@ pub fn bereitstellen(archiv: &[u8], ziel: &Path) -> Result<PathBuf, Fehler> {
             })
         }
     }
+}
+
+/// Ein Programm im Baum ausführbar halten (für den Eigentümer).
+///
+/// Der quiver-Client härtet seinen Datenordner bei jedem Werkzeugstart und
+/// setzte dabei Dateien pauschal auf `0600` (mcp-quiver #97). Damit verlor die
+/// Node-Laufzeit ihr x-Bit, und rea startete nie wieder. Diese Prüfung läuft
+/// vor jedem Start und heilt einen solchen Baum, ohne dass der User den
+/// Datenordner löschen muss. Gruppe und andere bleiben, wie sie sind; fehlt
+/// das x-Bit, kommt nur `u+rwx` dazu. Ohne Modus-Bits (Windows) passiert nichts.
+pub fn ausfuehrbar_halten(programm: &Path) -> Result<(), Fehler> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let rechte_fehler = |fehler: io::Error| Fehler::Rechte {
+            datei: programm.display().to_string(),
+            grund: fehler.to_string(),
+        };
+        let modus = fs::metadata(programm)
+            .map_err(rechte_fehler)?
+            .permissions()
+            .mode();
+        if modus & 0o100 == 0 {
+            fs::set_permissions(programm, fs::Permissions::from_mode(modus | 0o700))
+                .map_err(rechte_fehler)?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = programm;
+    Ok(())
 }
 
 /// Trägt der Ordner die Marke?
@@ -251,5 +283,40 @@ mod tests {
         bereitstellen(&archiv_mit(&[("node", "binär")]), &ort).unwrap();
         assert!(!alt.exists());
         assert!(ist_vollstaendig(&ort));
+    }
+
+    /// mcp-quiver #97: Der Client setzte `data/**` auf `0600`; der nächste
+    /// Start muss `node` wieder ausführbar machen, ohne neu zu entpacken.
+    #[cfg(unix)]
+    #[test]
+    fn ein_entzogenes_x_bit_wird_beim_naechsten_start_geheilt() {
+        use std::os::unix::fs::PermissionsExt;
+        let modus = |pfad: &Path| fs::metadata(pfad).unwrap().permissions().mode() & 0o777;
+
+        let ziel = tempfile::tempdir().unwrap();
+        let ort = ziel.path().join("runtime/1-abc");
+        bereitstellen(&archiv_mit(&[("node", "binär")]), &ort).unwrap();
+        let node = ort.join("node");
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o600)).unwrap();
+
+        ausfuehrbar_halten(&node).unwrap();
+        assert_eq!(modus(&node), 0o700);
+        assert_eq!(fs::read_to_string(&node).unwrap(), "binär");
+
+        // Ist das x-Bit da, bleibt alles, wie es ist.
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o755)).unwrap();
+        ausfuehrbar_halten(&node).unwrap();
+        assert_eq!(modus(&node), 0o755);
+    }
+
+    #[test]
+    fn ein_fehlendes_programm_wird_gemeldet() {
+        let ziel = tempfile::tempdir().unwrap();
+        let ergebnis = ausfuehrbar_halten(&ziel.path().join("node"));
+        if cfg!(unix) {
+            assert!(matches!(ergebnis, Err(Fehler::Rechte { .. })));
+        } else {
+            assert!(ergebnis.is_ok());
+        }
     }
 }

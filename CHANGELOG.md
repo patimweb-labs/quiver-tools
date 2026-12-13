@@ -8,6 +8,13 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.14.2](https://github.com/patimweb-labs/quiver-tools/compare/v0.14.1...v0.14.2) (2026-12-13)
+
+
+### Behoben
+
+* **browser:** Passwortmanager hängen den Debugger nicht mehr ab; Testbühne ([#63](https://github.com/patimweb-labs/quiver-tools/issues/63)) ([a8a7247](https://github.com/patimweb-labs/quiver-tools/commit/a8a72470f08a2b86297c4a36fc2318a5315cd2ac))
+
 ## [0.14.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.14.0...v0.14.1) (2026-12-13)
 
 

@@ -107,6 +107,33 @@ fn programme() -> Vec<Programm> {
         quiver_excalidraw::Excalidraw,
         quiver_excalidraw::ExcalidrawServer::neu
     );
+    {
+        // Der Browser mit Zugang und Schreiben, aber einer Attrappe statt der
+        // Erweiterung: so kommt jeder Aufruf bis zum Annehmen der Parameter.
+        struct Still;
+        impl quiver_browser::server::Kanal for Still {
+            fn rufen<'a>(
+                &'a self,
+                _befehl: &'a str,
+                _args: Value,
+            ) -> quiver_browser::server::Zukunft<'a> {
+                Box::pin(async { Ok(json!({})) })
+            }
+        }
+        let zugang = Zugang::mit_umgebung(&quiver_browser::BrowserWerkzeug, |name| match name {
+            "BROWSER_BROWSER" => Some("chromium".into()),
+            "BROWSER_SCHREIBEN" | "BROWSER_JAVASCRIPT" => Some("an".into()),
+            _ => None,
+        });
+        let server = quiver_browser::BrowserServer::mit(zugang, std::sync::Arc::new(Still));
+        alle.push(Programm {
+            titel: "Browser",
+            werkzeuge: server.werkzeuge(),
+            aufrufen: Box::new(move |laufzeit, name, argumente| {
+                Ok(laufzeit.block_on(server.aufrufen(name, Some(argumente))))
+            }),
+        });
+    }
 
     alle
 }

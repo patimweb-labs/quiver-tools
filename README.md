@@ -30,6 +30,7 @@
 | [**Excalidraw**](docs/tools/excalidraw.md) | create, read and change Excalidraw files, export them as images |
 | [**rea**](docs/tools/rea.md) | reverse engineering: disassemble and decompile native binaries, unpick Electron and web bundles, JavaScript, Android packages and disk images — all on your own machine |
 | [**Blender**](docs/tools/blender.md) | read a scene, screenshot it, switch workspaces, render, run Python — plus full-text search over the bundled API and manual (port of the official Blender Lab server) |
+| [**Browser**](docs/tools/browser.md) | drive your own Chrome, Edge, Brave, Chromium or Vivaldi visibly — read, click, type, screenshots in the tab group “quiver”, with cursor, glowing frame and stop; record the steps as Playwright or Selenium code |
 | [**Tonfeder**](docs/tools/tonfeder.md) | list, read and search conversations transcribed by the local Tonfeder app — read-only, nothing leaves the machine |
 | [**Skills**](docs/tools/skills.md) | hand tested working methods (TDD, code review, bug diagnosis …) to any agent: list, read, and install into an agent's skill folder on request |
 

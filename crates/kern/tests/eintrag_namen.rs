@@ -188,6 +188,20 @@ const PROGRAMME: &[Programm] = &[
         umgebung: None,
     },
     Programm {
+        id: "browser",
+        name: "browser",
+        felder: &[
+            "browser",
+            "schreiben",
+            "blocklist",
+            "javascript",
+            "record",
+            "script_folder",
+            "flatpak",
+        ],
+        umgebung: Some(&[]),
+    },
+    Programm {
         id: "tonfeder",
         name: "tonfeder",
         felder: &["url", "token"],
@@ -247,6 +261,7 @@ fn eintraege() -> Vec<(&'static str, Value)> {
         bau("outline", &quiver_outline::Outline),
         bau("skills", &quiver_skills::Skills),
         bau("ssh", &quiver_ssh::Ssh),
+        bau("browser", &quiver_browser::BrowserWerkzeug),
         bau("tonfeder", &quiver_tonfeder::Tonfeder),
         // Der Eintrag von zep entsteht in seinem eigenen Modul (Anmeldevertrag
         // `anmeldung` für den Knopf im quiver-Fenster, Aufgabe 21).
@@ -371,7 +386,12 @@ fn der_anmeldevertrag_steht_nur_bei_den_richtigen_werkzeugen() {
         .filter(|(_, json)| json.get("anmeldung").is_some())
         .map(|(id, _)| id)
         .collect();
-    assert_eq!(mit_anmeldung, vec!["dynamics", "microsoft-365", "zep"]);
+    // Der Browser nutzt denselben Vertrag für „Einrichten“, „Status“ und
+    // „Entfernen“ (ADR 0021 §5).
+    assert_eq!(
+        mit_anmeldung,
+        vec!["dynamics", "microsoft-365", "browser", "zep"]
+    );
 
     for (id, json) in eintraege() {
         let Some(anmeldung) = json.get("anmeldung") else {

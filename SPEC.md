@@ -17,6 +17,7 @@ Jedes Tool ist ein eigenes Programm (MCP über stdio); alle teilen sich einen Ke
 | ABAP (SAP ADT) | `quiver-abap` | `~/Documents/Workspaces/pi-abap-fs` | 4 |
 | Azure DevOps | `quiver-devops` | `~/Documents/Workspaces/pi-azure-devops` | 5 |
 | Dynamics 365 (Dataverse) | `quiver-dynamics` | Dataverse-Web API (neu), Anmeldung aus `crates/m365-anmeldung` | 39 |
+| Browser (Chromium) | `quiver-browser` | eigene Erweiterung, Native Messaging, CDP (ADR 0021) | 40 |
 | Tonfeder (Gespräche) | `quiver-tonfeder` | Vermittler zum lokalen MCP-Server der Tonfeder-App (`127.0.0.1:29813`), nur lesend | – |
 
 ## 2. Zugangsdaten gehen nie durch den Agenten
@@ -224,6 +225,7 @@ crates/abap       quiver-abap      (Aufgaben 07 und 08)
 crates/devops     quiver-devops    (Aufgabe 09)
 crates/dynamics   quiver-dynamics  (Aufgabe 39, Anmeldung über crates/m365-anmeldung)
 crates/tonfeder   quiver-tonfeder  (Vermittler zum MCP der Tonfeder-App)
+crates/browser    quiver-browser   (Aufgabe 40: MCP-Server, Native Host, Erweiterung unter erweiterung/)
 assets/           tokens.css und Schriften aus mcp-quiver (für die Oberfläche von quiver, nicht dieses Repos)
 ```
 

@@ -31,7 +31,12 @@ Vier Fragen:
   Users, und genau die sind der Grund für das Tool.
 - **Die Erweiterung (Manifest V3)** steuert über `chrome.debugger` (Chrome DevTools
   Protocol je Tab): echte Maus- und Tastaturereignisse (`Input.dispatch*`, `isTrusted`),
-  Screenshots, Barrierefreiheitsbaum, Konsole, Netzwerk. Dazu `tabs`, `tabGroups`,
+  Screenshots, Konsole, Netzwerk.
+- **Gelesen wird mit einem eigenen DOM-Spaziergang**, nicht mit
+  `Accessibility.getFullAXTree`: schneller, in allen Chromium-Browsern gleich, und mit
+  **stabilen Marken** je Element (WeakMap/WeakRef), sodass `r7` über mehrere Lesevorgänge
+  derselbe Knopf bleibt. Preis: was nur im AXTree steht (Live-Regionen, berechnete Rollen
+  von Web-Components), sieht der Leser nicht. Dazu `tabs`, `tabGroups`,
   `scripting`, `nativeMessaging`, `storage`.
 
 Eine Erweiterung für alle Chromium-Browser – dieselben APIs. Firefox und Safari sind nicht
@@ -168,3 +173,35 @@ den Ordner beim Bauen ein (`include_dir`), wie `quiver-rea` sein Archiv.
   den Sitzungen des Users. Darum Schreib-Schalter, Sperrliste und Tab-Gruppe (Aufgabe 40,
   „Sicherheit“).
 - **JavaScript im Repo** (§6) – klein gehalten, mit Tests, ohne npm.
+
+## Nachtrag: Umsetzung (2026-12-13)
+
+Wo die Umsetzung vom Plan oben abweicht, und warum:
+
+- **Ein fester eigener Ordner statt `$QUIVER_TOOL_DATA/erweiterung/<version>/`.** Die
+  Erweiterung liegt unter `~/.local/share/quiver-browser/erweiterung` (macOS:
+  `~/Library/Application Support/…`, Windows: `%LOCALAPPDATA%\…`). Der Pfad bleibt über
+  Updates gleich, ohne Verweis `aktuell`; beim MCP-Start zieht `quiver-browser` Dateien und
+  Manifest-Pfad nach (`einrichten::auffrischen`), im Browser genügt „Neu laden“.
+- **`einrichten` wartet nicht und schreibt nicht in die Zwischenablage.** Es gibt den Ordner
+  und die drei Handgriffe aus (quiver zeigt die Ausgabe) und öffnet die Erweiterungsseite;
+  ob die Erweiterung geladen ist, sagt `status`. Ein Befehl, der fünf Minuten blockiert,
+  passt nicht zum Knopf, und eine Zwischenablage für alle drei Systeme wäre eine eigene
+  Abhängigkeit.
+- **Treffpunkt:** Unix-Socket (Linux, macOS) bzw. Named Pipe je Host-Prozess (Windows,
+  `quiver-browser-<user>-<pid>`); `bruecke.json` nennt den tatsächlichen Namen samt Token.
+  Ist ein Socket-Pfad länger als `sun_path` erlaubt, weicht der Host auf einen kurzen Namen im
+  Temp-Ordner aus.
+- **§6:** klassische Skripte statt ES-Module (Inhaltsskripte können keine Module laden; der
+  Service Worker nutzt `importScripts`), eingebettet je Datei mit `include_bytes!` statt
+  `include_dir`. Ein Test prüft, dass jede Datei, die Manifest, Popup oder Service Worker
+  laden, eingebettet ist.
+- **Feldnamen englisch** (Konvention für neue Werkzeuge, `docs/environment.md`):
+  `browser`, `write` (im Eintrag `schreiben`), `blocklist`, `javascript`, `record`,
+  `script_folder`, `flatpak`.
+- **Werkzeuge:** `browser_navigieren` heißt `browser_oeffnen` (plus `browser_tab_neu`),
+  `browser_formular` ist `browser_stapel` (beliebige Schritte statt nur Felder).
+  `browser_tab_uebernehmen` ist nicht gebaut (`docs/offen.md`).
+- **Der Knopf heißt im quiver-Fenster „Anmelden“**, weil der Client den Vertrag `anmeldung`
+  so beschriftet. Eine eigene Beschriftung braucht eine Änderung im Client (`docs/offen.md`).
+

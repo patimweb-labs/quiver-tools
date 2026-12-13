@@ -1,0 +1,33 @@
+[package]
+name = "quiver-browser"
+description = "Den eigenen Chromium-Browser sichtbar steuern: Erweiterung, Native Messaging, CDP – und Abläufe als Playwright-/Selenium-Code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-browser"
+path = "src/main.rs"
+
+[dependencies]
+quiver-tools-kern = { path = "../kern" }
+anyhow.workspace = true
+# Lokaler Socket (Unix-Socket / Windows Named Pipe) zwischen MCP-Prozess und
+# Native Host – ADR 0021 §3: kein TCP-Port.
+interprocess = { version = "2", features = ["tokio"] }
+base64 = "0.22"
+rand = "0.8"
+rmcp = { version = "3.11", features = ["server", "transport-io", "macros", "schemars"] }
+schemars = "1"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.10"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "io-std", "process", "fs"] }
+tracing.workspace = true
+url = "2"
+
+[dev-dependencies]
+tempfile = "3.27.0"

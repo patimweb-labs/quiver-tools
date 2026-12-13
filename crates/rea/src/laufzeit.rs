@@ -56,6 +56,17 @@ pub enum Fehler {
 /// sofort wieder aussteigt, darf den vorigen Stand nicht mitnehmen.
 const BEWAEHRUNG: std::time::Duration = std::time::Duration::from_secs(3);
 
+/// Den entpackten Baum bereitstellen und `node` ausführbar halten.
+///
+/// Das x-Bit wird bei **jedem** Start geprüft, nicht nur nach dem Entpacken:
+/// Der quiver-Client hat es früher beim Härten des Datenordners entfernt
+/// (mcp-quiver #97), und ein solcher Baum soll sich selbst heilen.
+fn laufzeit_bereitstellen(orte: &Orte, kennung: &str) -> Result<PathBuf, entpacken::Fehler> {
+    let laufzeit = entpacken::bereitstellen(eingebettet::ARCHIV, &orte.laufzeit(kennung))?;
+    entpacken::ausfuehrbar_halten(&laufzeit.join(eingebettet::node_name()))?;
+    Ok(laufzeit)
+}
+
 /// `quiver-rea` ohne Argumente: MCP über stdio.
 pub fn starten() -> Result<i32, Fehler> {
     let orte = Orte::aus_umgebung()?;
@@ -63,7 +74,7 @@ pub fn starten() -> Result<i32, Fehler> {
         return Err(Fehler::Entpacken(entpacken::Fehler::KeinArchiv));
     }
     let kennung = eingebettet::kennung();
-    let laufzeit = entpacken::bereitstellen(eingebettet::ARCHIV, &orte.laufzeit(&kennung))?;
+    let laufzeit = laufzeit_bereitstellen(&orte, &kennung)?;
     umgebung::ordner_anlegen(&orte)?;
 
     // Nur eine vollständige Installation wird rea genannt; sonst sucht rea
@@ -458,7 +469,7 @@ pub fn testen() -> anyhow::Result<String> {
     }
     let orte = Orte::aus_umgebung()?;
     let kennung = eingebettet::kennung();
-    let laufzeit = entpacken::bereitstellen(eingebettet::ARCHIV, &orte.laufzeit(&kennung))?;
+    let laufzeit = laufzeit_bereitstellen(&orte, &kennung)?;
 
     let einstieg = rea_einstieg(&laufzeit);
     if !einstieg.is_file() {

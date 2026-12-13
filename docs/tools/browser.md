@@ -86,7 +86,7 @@ to. `status` checks the connection to the extension.
 | `browser_tabs` | read | tabs of the group “quiver” |
 | `browser_tab_neu`, `browser_tab_schliessen` | read | open / close a tab in the group |
 | `browser_oeffnen` | read | open a URL, or `wohin`: `zurueck`, `vor`, `neu`; waits for the load |
-| `browser_lesen` | read | page tree with roles, names and refs (`r7`); `filter=bedienbar`; passwords as `[Wert verborgen]` |
+| `browser_lesen` | read | page tree with roles, names and refs (`r7`); `filter=bedienbar`; passwords as `[Wert verborgen]`. Names follow accname: what is `aria-hidden` or `hidden` does not count |
 | `browser_text` | read | main text of the page |
 | `browser_screenshot` | read | JPEG of the viewport, longest edge ≤ 1568 px; the overlay is hidden for the picture |
 | `browser_scrollen`, `browser_warten`, `browser_groesse` | read | scroll, wait for text, window size |
@@ -105,7 +105,26 @@ to. `status` checks the connection to the extension.
 Clicks and keys are **real** input through the Chrome DevTools Protocol
 (`chrome.debugger`), not synthetic DOM events. While it is attached, the
 browser shows its own bar “quiver is debugging this browser”; pressing
-**Cancel** there counts as **Stopp**.
+**Cancel** there counts as **Stopp**. Chrome shows that bar every time the
+debugger is attached, so the extension attaches **on demand**: it first sends
+the command, and only when Chrome answers “not attached” does it attach and
+retry. One bar per session, not one per click. Chrome itself cannot hide the
+bar — only the browser's own `--silent-debugger-extension-api` could, and that
+flag is out of reach when the browser was started by the human.
+
+### Other extensions (password managers)
+
+When another extension loads a `chrome-extension://` frame into the page —
+Bitwarden's inline menu on a focused e-mail or password field, for example —
+Chrome detaches the debugger and refuses to attach again (“Cannot access a
+chrome-extension:// URL of different extension”). Every new attach would show
+the bar again. So, while quiver controls a tab (two minutes after its last
+command), the content script removes such frames as soon as they are inserted,
+also from closed shadow roots (`chrome.dom.openOrClosedShadowRoot`). If the
+debugger still cannot attach, click, type, keys and screenshot fall back to
+the content script (`captureVisibleTab` for the picture), and the answer says
+so (“ohne Debugger ausgeführt”). The fallback is less real than CDP input;
+pages that check `isTrusted` may ignore it.
 
 ## Stability
 
@@ -128,7 +147,9 @@ Further: the debugger is re-attached when it was dropped; after every action
 the tool waits for navigation and for 300 ms without DOM changes (at most
 5 s); before a click the target is measured again after the glide; a
 background tab is brought to the front if its screenshot hangs; tabs that were
-open before the extension get the content scripts injected on demand.
+open before the extension get the content scripts injected on demand, and if a
+tab still answers “unknown command” the content script is injected again once
+before the agent sees an error.
 
 ## Recording, tests and scripts
 
@@ -137,7 +158,11 @@ never in a file). What was typed into a password field is **never** stored:
 the step only names an environment variable (`PASSWORT`).
 
 - `browser_abschnitt name=…` marks “from here it counts”.
-- `browser_pruefen` adds expectations.
+- `browser_pruefen` adds expectations. Only a **fulfilled** check becomes a
+  step; a failed one was a wrong guess and would make the generated code fail.
+  For `art=wert` the **observed** value is recorded, so `toHaveValue` in the
+  generated test matches: on a `<select>` that is the option's value (`prt`),
+  not its label (`Porto`) — the check itself accepts either.
 - `browser_als_skript format=playwright|selenium art=test|skript name=…`
   returns the code; `browser_skript_speichern` writes it into the folder.
 - `art=test`: Playwright `@playwright/test` (`*.spec.ts`) or Selenium with

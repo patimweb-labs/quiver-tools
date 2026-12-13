@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Angebote – Kleine Reisebüro GmbH</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../stil.css">
+<!--
+  Testbühne für quiver-browser, Seite 2 von 3: die Übersicht.
+  Seiten: ../index.html · index.html · ../reise/index.html
+-->
+</head>
+<body>
+
+<header class="kopf">
+  <div class="marke">
+    <span class="siegel" aria-hidden="true">KR</span>
+    <span>Kleine Reisebüro GmbH<small>Anfrage &amp; Beratung</small></span>
+  </div>
+  <nav aria-label="Hauptnavigation">
+    <a href="../index.html#anfrage">Anfrage</a>
+    <a href="index.html" aria-current="page">Angebote</a>
+    <a href="../index.html#werte">Werte</a>
+    <a href="../index.html#bausteine">Bausteine</a>
+  </nav>
+  <span class="abzeichen">Testbühne</span>
+</header>
+
+<nav class="krume inhalt" aria-label="Pfad">
+  <a href="../index.html">Start</a>
+  <span aria-hidden="true">/</span>
+  <span>Angebote</span>
+</nav>
+
+<div class="inhalt">
+
+  <section class="kopfstück">
+    <h1>Angebote</h1>
+    <p class="lead">Sechs Ziele, die wir selbst bereist haben. Preise pro Person, Flug ab Berlin,
+      Unterkunft mit Frühstück. Alles andere besprechen wir in der Anfrage.</p>
+    <div class="kennzahlen">
+      <span>6 Ziele</span>
+      <span>Preise Stand Dezember</span>
+      <span>Umbuchbar bis 30 Tage</span>
+    </div>
+  </section>
+
+  <div class="karte filterleiste">
+    <label class="feld" for="filter">
+      <span class="beschriftung">Suchen</span>
+      <input id="filter" type="search" name="filter" placeholder="Ziel, Land oder Stichwort">
+    </label>
+    <label class="feld schmal" for="sortierung">
+      <span class="beschriftung">Sortieren</span>
+      <select id="sortierung" name="sortierung">
+        <option value="preis-auf">Preis aufsteigend</option>
+        <option value="preis-ab">Preis absteigend</option>
+        <option value="naechte">Nächte</option>
+        <option value="name">Name</option>
+      </select>
+    </label>
+    <p class="stand" id="anzahl">6 von 6 Angeboten</p>
+  </div>
+
+  <div class="kartengitter" id="gitter">
+
+    <article class="karte reisekarte" data-name="Lissabon" data-land="Portugal" data-preis="420" data-naechte="7" data-stichwort="stadt kultur">
+      <div class="bild">Portugal</div>
+      <div class="rumpf">
+        <h2><a href="../reise/index.html?ziel=lis">Lissabon</a></h2>
+        <p>Sieben Nächte in der Alfama, Tram 28 vor der Tür, Pastéis de Nata um die Ecke.</p>
+      </div>
+      <div class="fuß">
+        <span class="preis">420 €<small>p. P.</small></span>
+        <a class="knopf zweit" href="../reise/index.html?ziel=lis">Details zu Lissabon</a>
+      </div>
+    </article>
+
+    <article class="karte reisekarte" data-name="Oslo" data-land="Norwegen" data-preis="610" data-naechte="10" data-stichwort="stadt natur">
+      <div class="bild">Norwegen</div>
+      <div class="rumpf">
+        <h2><a href="../reise/index.html?ziel=osl">Oslo</a></h2>
+        <p>Zehn Nächte zwischen Oper und Fjord, Fähre nach Bygdøy inklusive.</p>
+      </div>
+      <div class="fuß">
+        <span class="preis">610 €<small>p. P.</small></span>
+        <a class="knopf zweit" href="../reise/index.html?ziel=osl">Details zu Oslo</a>
+      </div>
+    </article>
+
+    <article class="karte reisekarte" data-name="Triest" data-land="Italien" data-preis="380" data-naechte="7" data-stichwort="stadt meer">
+      <div class="bild">Italien</div>
+      <div class="rumpf">
+        <h2><a href="../reise/index.html?ziel=trs">Triest</a></h2>
+        <p>Kaffeehäuser am Canal Grande, Miramare am Nachmittag, Slowenien um die Ecke.</p>
+      </div>
+      <div class="fuß">
+        <span class="preis">380 €<small>p. P.</small></span>
+        <a class="knopf zweit" href="../reise/index.html?ziel=trs">Details zu Triest</a>
+      </div>
+    </article>
+
+    <article class="karte reisekarte" data-name="Kopenhagen" data-land="Dänemark" data-preis="540" data-naechte="8" data-stichwort="stadt kultur">
+      <div class="bild">Dänemark</div>
+      <div class="rumpf">
+        <h2><a href="../reise/index.html?ziel=cph">Kopenhagen</a></h2>
+        <p>Acht Nächte in Vesterbro, Fahrrad inklusive, Louisiana per Bahn.</p>
+      </div>
+      <div class="fuß">
+        <span class="preis">540 €<small>p. P.</small></span>
+        <a class="knopf zweit" href="../reise/index.html?ziel=cph">Details zu Kopenhagen</a>
+      </div>
+    </article>
+
+    <article class="karte reisekarte" data-name="Porto" data-land="Portugal" data-preis="395" data-naechte="7" data-stichwort="stadt meer kultur">
+      <div class="bild">Portugal</div>
+      <div class="rumpf">
+        <h2><a href="../reise/index.html?ziel=prt">Porto</a></h2>
+        <p>Sieben Nächte am Douro, Portweinkeller und Buchhandlung Lello.</p>
+      </div>
+      <div class="fuß">
+        <span class="preis">395 €<small>p. P.</small></span>
+        <a class="knopf zweit" href="../reise/index.html?ziel=prt">Details zu Porto</a>
+      </div>
+    </article>
+
+    <article class="karte reisekarte" data-name="Tromsø" data-land="Norwegen" data-preis="880" data-naechte="5" data-stichwort="natur polarlicht">
+      <div class="bild">Norwegen</div>
+      <div class="rumpf">
+        <h2><a href="../reise/index.html?ziel=tos">Tromsø</a></h2>
+        <p>Fünf Nächte nördlich des Polarkreises, Polarlichter mit etwas Glück.</p>
+      </div>
+      <div class="fuß">
+        <span class="preis">880 €<small>p. P.</small></span>
+        <a class="knopf zweit" href="../reise/index.html?ziel=tos">Details zu Tromsø</a>
+      </div>
+    </article>
+
+  </div>
+
+  <p class="leerhinweis karte" id="leer" hidden>Kein Angebot passt zu dieser Suche.</p>
+
+  <div class="knopfreihe abstand-oben">
+    <a class="knopf" href="../index.html#anfrage">Anfrage stellen</a>
+    <a class="knopf zweit" href="index.html?sortierung=preis-ab">Teuerste zuerst</a>
+  </div>
+</div>
+
+<footer class="fuß">
+  <span>Kleine Reisebüro GmbH · Musterstraße 1 · 12345 Beispielstadt</span>
+  <span><code>seite 2 von 3 · angebote/index.html</code></span>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+  const gitter = $("#gitter");
+  const karten = Array.from(gitter.querySelectorAll(".reisekarte"));
+  const filter = $("#filter");
+  const sortierung = $("#sortierung");
+  const anzahl = $("#anzahl");
+  const leer = $("#leer");
+
+  function suchen() {
+    const suche = filter.value.trim().toLowerCase();
+    let sichtbar = 0;
+    karten.forEach((karte) => {
+      const heu = [
+        karte.dataset.name, karte.dataset.land, karte.dataset.stichwort,
+        karte.textContent
+      ].join(" ").toLowerCase();
+      const passt = !suche || heu.includes(suche);
+      karte.hidden = !passt;
+      if (passt) sichtbar += 1;
+    });
+    anzahl.textContent = sichtbar + " von " + karten.length + " Angeboten";
+    leer.hidden = sichtbar !== 0;
+  }
+
+  function ordnen() {
+    const wie = sortierung.value;
+    const zahl = (karte, feld) => Number(karte.dataset[feld]);
+    const vergleich = {
+      "preis-auf": (a, b) => zahl(a, "preis") - zahl(b, "preis"),
+      "preis-ab": (a, b) => zahl(b, "preis") - zahl(a, "preis"),
+      "naechte": (a, b) => zahl(b, "naechte") - zahl(a, "naechte"),
+      "name": (a, b) => a.dataset.name.localeCompare(b.dataset.name, "de")
+    }[wie] || (() => 0);
+    karten.slice().sort(vergleich).forEach((karte) => gitter.appendChild(karte));
+  }
+
+  filter.addEventListener("input", suchen);
+  sortierung.addEventListener("change", ordnen);
+
+  /* Sortierung aus der Adresse übernehmen (?sortierung=preis-ab) */
+  const ausAdresse = new URLSearchParams(location.search).get("sortierung");
+  if (ausAdresse && Array.from(sortierung.options).some((o) => o.value === ausAdresse)) {
+    sortierung.value = ausAdresse;
+  }
+  ordnen();
+  suchen();
+})();
+</script>
+</body>
+</html>

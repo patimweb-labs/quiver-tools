@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Reiseziel – Kleine Reisebüro GmbH</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../stil.css">
+<!--
+  Testbühne für quiver-browser, Seite 3 von 3: die Detailseite.
+  Sie liest ?ziel=lis|osl|trs|cph|prt|tos aus der Adresse – gut für
+  waitForURL und für browser_pruefen art=url. Ohne Parameter erscheint
+  ein Hinweis statt eines Angebots.
+  Seiten: ../index.html · ../angebote/index.html · index.html
+-->
+</head>
+<body>
+
+<header class="kopf">
+  <div class="marke">
+    <span class="siegel" aria-hidden="true">KR</span>
+    <span>Kleine Reisebüro GmbH<small>Anfrage &amp; Beratung</small></span>
+  </div>
+  <nav aria-label="Hauptnavigation">
+    <a href="../index.html#anfrage">Anfrage</a>
+    <a href="../angebote/index.html">Angebote</a>
+    <a href="../index.html#werte">Werte</a>
+    <a href="../index.html#bausteine">Bausteine</a>
+  </nav>
+  <span class="abzeichen">Testbühne</span>
+</header>
+
+<nav class="krume inhalt" aria-label="Pfad">
+  <a href="../index.html">Start</a>
+  <span aria-hidden="true">/</span>
+  <a href="../angebote/index.html">Angebote</a>
+  <span aria-hidden="true">/</span>
+  <span id="krume-ziel">Reiseziel</span>
+</nav>
+
+<div class="inhalt">
+
+  <section class="kopfstück">
+    <p class="kennzahlen"><span id="marke-land">Land</span><span id="marke-naechte">Nächte</span></p>
+    <h1 id="titel">Reiseziel</h1>
+    <p class="lead" id="unterzeile">Ein Angebot aus unserem Programm.</p>
+  </section>
+
+  <div class="detail">
+
+    <div class="karte fliesstext">
+      <h2>Warum dorthin?</h2>
+      <p id="beschreibung">Wird geladen …</p>
+      <h2>Was enthalten ist</h2>
+      <ul id="leistungen">
+        <li>Flug ab Berlin und zurück</li>
+        <li>Unterkunft mit Frühstück</li>
+        <li>Reiseleitung vor Ort auf Anfrage</li>
+      </ul>
+      <details class="klappe" id="kleingedrucktes">
+        <summary>Kleingedrucktes</summary>
+        <div class="klappentext">Anzahlung 20 % bei Buchung. Umbuchung bis 30 Tage vor Abreise kostenfrei.
+          Stornierung nach den Reisebedingungen.</div>
+      </details>
+      <h2>Termine</h2>
+      <table class="übersicht" id="termine">
+        <caption>Nächste Abfahrten, Preis pro Person</caption>
+        <thead>
+          <tr><th scope="col">Termin</th><th scope="col">Nächte</th><th scope="col" class="zahl">Preis</th></tr>
+        </thead>
+        <tbody id="termine-rumpf"></tbody>
+      </table>
+    </div>
+
+    <aside class="karte kaufkarte" aria-label="Preis und Anfrage">
+      <div class="preiszeile">
+        <span class="preis" id="preis">–</span>
+        <small class="klein" id="preis-zusatz">p. P.</small>
+      </div>
+      <label class="feld" for="termin">
+        <span class="beschriftung">Termin</span>
+        <select id="termin" name="termin">
+          <option value="">noch offen</option>
+        </select>
+      </label>
+      <a class="knopf" id="anfrage" href="../index.html?ziel=&amp;#anfrage">Anfrage senden</a>
+      <p class="klein" id="links-hinweis">Der Knopf führt zurück zum Formular und trägt Ziel und Termin mit.</p>
+      <div class="lage">
+        <div><span>Reiseart</span><b id="lage-art">Städtereise</b></div>
+        <div><span>Beste Zeit</span><b id="lage-zeit">April bis Juni</b></div>
+        <div><span>Gruppengröße</span><b>2 bis 8 Personen</b></div>
+      </div>
+      <a class="knopf zweit" id="zurueck" href="../angebote/index.html">Zurück zu den Angeboten</a>
+    </aside>
+
+  </div>
+
+  <p class="leerhinweis karte abstand-oben" id="unbekannt" hidden>
+    Zu diesem Kürzel kennen wir kein Angebot.
+    <a href="../angebote/index.html">Alle Angebote ansehen</a>
+  </p>
+</div>
+
+<footer class="fuß">
+  <span>Kleine Reisebüro GmbH · Musterstraße 1 · 12345 Beispielstadt</span>
+  <span><code>seite 3 von 3 · reise/index.html</code></span>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+
+  const angebote = {
+    lis: {
+      name: "Lissabon", land: "Portugal", naechte: 7, preis: 420, art: "Städtereise",
+      zeit: "April bis Juni",
+      text: "Die Alfama riecht nach Kohle und Atlantik. Vom Miradouro de Santa Luzia sieht man die Stadt bis zum Tejo liegen, und wer den Berg hinuntersteigt, landet ohne Umweg in einer Bäckerei.",
+      termine: [["14.03.2026", 420], ["28.03.2026", 445], ["11.04.2026", 470]]
+    },
+    osl: {
+      name: "Oslo", land: "Norwegen", naechte: 10, preis: 610, art: "Stadt und Natur",
+      zeit: "Mai bis August",
+      text: "Zehn Nächte zwischen Opernterrasse und Fjord. Die Fähre nach Bygdøy fährt halbstündlich, und in Grünerløkka bleibt man erfahrungsgemäß länger als geplant.",
+      termine: [["09.05.2026", 610], ["23.05.2026", 640], ["06.06.2026", 665]]
+    },
+    trs: {
+      name: "Triest", land: "Italien", naechte: 7, preis: 380, art: "Städtereise",
+      zeit: "April bis Oktober",
+      text: "Kaffeehäuser am Canal Grande, Miramare am Nachmittag, Slowenien eine halbe Stunde entfernt. Triest ist mitteleuropäisch und mediterran gleichzeitig.",
+      termine: [["04.04.2026", 380], ["18.04.2026", 395], ["02.05.2026", 410]]
+    },
+    cph: {
+      name: "Kopenhagen", land: "Dänemark", naechte: 8, preis: 540, art: "Städtereise",
+      zeit: "Juni bis September",
+      text: "Acht Nächte in Vesterbro, das Fahrrad ist inklusive. Louisiana erreicht man mit der Bahn in einer halben Stunde, und der Hafen badet im Sommer mitten in der Stadt.",
+      termine: [["13.06.2026", 540], ["27.06.2026", 560], ["11.07.2026", 585]]
+    },
+    prt: {
+      name: "Porto", land: "Portugal", naechte: 7, preis: 395, art: "Städtereise",
+      zeit: "Mai bis September",
+      text: "Der Douro liegt unter der Brücke, die Portweinkeller gleich daneben. Die Buchhandlung Lello ist eng, früh am Morgen ist sie erträglich.",
+      termine: [["02.05.2026", 395], ["16.05.2026", 415], ["30.05.2026", 430]]
+    },
+    tos: {
+      name: "Tromsø", land: "Norwegen", naechte: 5, preis: 880, art: "Natur und Polarlicht",
+      zeit: "September bis März",
+      text: "Fünf Nächte nördlich des Polarkreises. Polarlichter gibt es nicht auf Bestellung, aber wenn sie kommen, dann über der Stadt über dem Fjord.",
+      termine: [["20.09.2026", 880], ["11.10.2026", 920], ["08.11.2026", 950]]
+    }
+  };
+
+  const kürzel = new URLSearchParams(location.search).get("ziel") || "";
+  const angebot = angebote[kürzel];
+
+  if (!angebot) {
+    $("#unbekannt").hidden = false;
+    $("#titel").textContent = "Unbekanntes Ziel";
+    $("#unterzeile").textContent = "Der Parameter ziel= fehlt oder ist unbekannt.";
+    document.title = "Unbekanntes Ziel – Kleine Reisebüro GmbH";
+    return;
+  }
+
+  document.title = angebot.name + " – Kleine Reisebüro GmbH";
+  $("#krume-ziel").textContent = angebot.name;
+  $("#marke-land").textContent = angebot.land;
+  $("#marke-naechte").textContent = angebot.naechte + " Nächte";
+  $("#titel").textContent = angebot.name;
+  $("#unterzeile").textContent = angebot.naechte + " Nächte " + angebot.name + ", ab " +
+    angebot.preis + " € pro Person, Flug und Frühstück inklusive.";
+  $("#beschreibung").textContent = angebot.text;
+  $("#preis").textContent = angebot.preis + " €";
+  $("#lage-art").textContent = angebot.art;
+  $("#lage-zeit").textContent = angebot.zeit;
+
+  const termin = $("#termin");
+  const rumpf = $("#termine-rumpf");
+  angebot.termine.forEach(([datum, preis]) => {
+    const zeile = document.createElement("tr");
+    zeile.innerHTML = "<th scope='row'>" + datum + "</th><td>" + angebot.naechte +
+      "</td><td class='zahl'>" + preis + " €</td>";
+    rumpf.appendChild(zeile);
+    const option = document.createElement("option");
+    option.value = datum;
+    option.textContent = datum + " · " + preis + " €";
+    termin.appendChild(option);
+  });
+
+  function anfrageVerknüpfen() {
+    const ziel = encodeURIComponent(kürzel);
+    const gewählt = termin.value;
+    $("#anfrage").href = "../index.html?ziel=" + ziel +
+      (gewählt ? "&termin=" + encodeURIComponent(gewählt) : "") + "#anfrage";
+    $("#preis-zusatz").textContent = gewählt ? "p. P. · " + gewählt : "p. P.";
+  }
+  termin.addEventListener("change", anfrageVerknüpfen);
+  anfrageVerknüpfen();
+})();
+</script>
+</body>
+</html>

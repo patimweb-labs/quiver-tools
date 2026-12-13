@@ -57,3 +57,22 @@ test("zu lang: an einer Zeilengrenze abgeschnitten, mit Hinweis", () => {
   assert.match(text, /gekürzt: \d+ Zeichen insgesamt/);
   assert.equal(s.zusammenfuegen(["a", "b"], 60), "a\nb");
 });
+
+test("der Name überspringt Verborgenes: aria-hidden und hidden", () => {
+  const text = (t) => ({ nodeType: 3, textContent: t });
+  const el = (tagName, kinder = [], attr = {}) => ({
+    nodeType: 1,
+    tagName,
+    childNodes: kinder,
+    getAttribute: (n) => (n in attr ? attr[n] : null),
+    hasAttribute: (n) => n in attr,
+  });
+  const label = el("LABEL", [
+    el("SPAN", [text("Hotel")]),
+    el("SMALL", [text("mit Frühstück")], { "aria-hidden": "true" }),
+    el("SPAN", [text("auch nicht")], { hidden: "" }),
+    el("INPUT", []),
+  ]);
+  assert.equal(s.textOhneSteuer(label).replace(/\s+/g, " ").trim(), "Hotel");
+  assert.equal(s.textOhneSteuer(text(" direkt ")), " direkt ");
+});

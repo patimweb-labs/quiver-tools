@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Reise anfragen – Kleine Reisebüro GmbH</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="stil.css">
+<!--
+  Testbühne für quiver-browser, Seite 1 von 3: das Formular.
+  Seiten: index.html · angebote/index.html · reise/index.html
+
+  Die Namen der ersten Felder nicht ändern – die Testskripte greifen über
+  die Marken des Baums auf "Name", "E-Mail", "Passwort", "Reiseziel",
+  "AGB gelesen" und "Anfrage senden" zu, in genau dieser Reihenfolge.
+-->
+</head>
+<body>
+
+<header class="kopf">
+  <div class="marke">
+    <span class="siegel" aria-hidden="true">KR</span>
+    <span>Kleine Reisebüro GmbH<small>Anfrage &amp; Beratung</small></span>
+  </div>
+  <nav aria-label="Hauptnavigation">
+    <a href="index.html#anfrage" aria-current="page">Anfrage</a>
+    <a href="angebote/index.html">Angebote</a>
+    <a href="index.html#werte">Werte</a>
+    <a href="index.html#bausteine">Bausteine</a>
+  </nav>
+  <span class="abzeichen">Testbühne</span>
+</header>
+
+<div class="inhalt">
+
+  <section class="kopfstück">
+    <h1>Reise anfragen</h1>
+    <p class="lead">Sagen Sie uns, wohin es gehen soll. Wir melden uns innerhalb eines Werktages mit
+      einem Vorschlag – persönlich, ohne Werbung, ohne Weitergabe Ihrer Daten.</p>
+    <div class="kennzahlen">
+      <span>Antwort in 1 Tag</span>
+      <span>14 Reiseziele</span>
+      <span>Kein Konto nötig</span>
+    </div>
+    <p class="knopfreihe abstand-oben">
+      <a class="knopf" href="angebote/index.html">Alle Angebote ansehen</a>
+      <a class="knopf zweit" href="reise/index.html?ziel=osl">Beispiel: Oslo</a>
+    </p>
+  </section>
+
+  <section id="anfrage" aria-label="Anfrageformular">
+    <form class="karte" id="f" autocomplete="on" novalidate>
+      <fieldset>
+        <legend><span class="nummer">1</span> Kontakt</legend>
+        <div class="felder zwei">
+          <div class="feld">
+            <label class="beschriftung" for="name">Name</label>
+            <input id="name" name="name" type="text" autocomplete="name" placeholder="Vor- und Nachname">
+          </div>
+          <div class="feld">
+            <label class="beschriftung" for="mail">E-Mail</label>
+            <input id="mail" type="email" name="mail" autocomplete="email" placeholder="du@example.test">
+          </div>
+          <div class="feld">
+            <label class="beschriftung" for="pw">Passwort</label>
+            <input id="pw" type="password" name="pw" autocomplete="current-password" placeholder="Kundenkonto" aria-describedby="pw-hilfe">
+            <p class="hilfe" id="pw-hilfe">Wird beim Lesen der Seite als [Wert verborgen] gemeldet.</p>
+          </div>
+          <div class="feld">
+            <label class="beschriftung" for="pw2">Passwort bestätigen</label>
+            <input id="pw2" type="password" name="pw2" autocomplete="new-password" placeholder="Zur Sicherheit noch einmal">
+          </div>
+          <div class="feld">
+            <div class="kopfzeile-feld"><label for="tel">Telefon</label><span class="wahlfrei">wahlfrei</span></div>
+            <input id="tel" type="tel" name="tel" autocomplete="tel" placeholder="+49 30 1234567">
+          </div>
+          <div class="feld">
+            <label class="beschriftung" for="alter">Alter der Mitreisenden</label>
+            <input id="alter" type="number" name="alter" min="0" max="120" step="1" value="2">
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="nummer">2</span> Reise</legend>
+        <div class="felder zwei">
+          <div class="feld">
+            <label class="beschriftung" for="ziel">Reiseziel</label>
+            <select id="ziel" name="ziel">
+              <option value="">bitte wählen</option>
+              <option value="lis">Lissabon</option>
+              <option value="osl">Oslo</option>
+              <option value="trs">Triest</option>
+              <option value="cph">Kopenhagen</option>
+              <option value="prt">Porto</option>
+            </select>
+          </div>
+          <div class="feld">
+            <div class="kopfzeile-feld"><label for="mehrfach">Auch interessant</label><span class="wahlfrei">Mehrfachauswahl</span></div>
+            <select id="mehrfach" name="mehrfach" multiple size="4">
+              <option value="berg">Bergwandern</option>
+              <option value="stadt">Städtereise</option>
+              <option value="strand">Strand</option>
+              <option value="kultur">Kultur</option>
+            </select>
+          </div>
+          <div class="feld">
+            <label class="beschriftung" for="abreise">Früheste Abreise</label>
+            <input id="abreise" type="date" name="abreise">
+          </div>
+          <div class="feld">
+            <label class="beschriftung" for="uhrzeit">Bevorzugte Rückkehr</label>
+            <input id="uhrzeit" type="time" name="uhrzeit" value="18:00">
+          </div>
+          <div class="feld breit">
+            <span class="beschriftung">Dauer <span class="wahlfrei">7 bis 21 Nächte</span></span>
+            <div class="schieber">
+              <input id="dauer" type="range" name="dauer" min="7" max="21" step="1" value="10" aria-label="Dauer"
+                     aria-describedby="dauer-wert">
+              <output id="dauer-wert" for="dauer">10 Nächte</output>
+            </div>
+          </div>
+          <div class="feld breit">
+            <span class="beschriftung">Reiseart</span>
+            <div class="gruppe reihe" role="radiogroup" aria-label="Reiseart">
+              <label class="radioknopf"><input type="radio" name="art" value="ruhig" checked aria-labelledby="art-ruhig">
+                <span class="textstapel"><span id="art-ruhig">Ruhig</span><small>ohne Programm</small></span></label>
+              <label class="radioknopf"><input type="radio" name="art" value="geführt" aria-labelledby="art-gefuehrt">
+                <span class="textstapel"><span id="art-gefuehrt">Geführt</span><small>mit Reiseleitung</small></span></label>
+              <label class="radioknopf"><input type="radio" name="art" value="aktiv" aria-labelledby="art-aktiv">
+                <span class="textstapel"><span id="art-aktiv">Aktiv</span><small>wandern, radeln</small></span></label>
+            </div>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="nummer">3</span> Wünsche</legend>
+        <div class="felder">
+          <div class="feld">
+            <label class="beschriftung" for="wunsch">Nachricht</label>
+            <textarea id="wunsch" name="wunsch" rows="3"
+                      placeholder="Zeitraum, Budget, Anlass – alles, was hilft"></textarea>
+          </div>
+          <div class="gruppe reihe">
+            <label class="kästchen"><input type="checkbox" name="interesse" value="hotel" checked aria-labelledby="int-hotel">
+              <span class="textstapel"><span id="int-hotel">Hotel</span><small>mit Frühstück</small></span></label>
+            <label class="kästchen"><input type="checkbox" name="interesse" value="mietwagen" aria-labelledby="int-mietwagen">
+              <span class="textstapel"><span id="int-mietwagen">Mietwagen</span><small>am Zielort</small></span></label>
+            <label class="kästchen"><input type="checkbox" name="interesse" value="versicherung" aria-labelledby="int-versicherung">
+              <span class="textstapel"><span id="int-versicherung">Reiseversicherung</span><small>Storno inklusive</small></span></label>
+          </div>
+          <div class="feld">
+            <div class="kopfzeile-feld"><span>Notiz für uns</span><span class="wahlfrei">frei editierbar</span></div>
+            <div id="notiz" class="notizfeld" contenteditable="true" role="textbox" aria-label="Notiz für uns">Anreise bevorzugt am Wochenende.</div>
+          </div>
+          <div class="feld">
+            <div class="kopfzeile-feld"><label for="anhang">Anhang</label><span class="wahlfrei">wahlfrei</span></div>
+            <input type="file" id="anhang" name="anhang" accept=".pdf,.jpg,.png">
+          </div>
+          <div class="feld">
+            <div class="kopfzeile-feld"><label for="kundennummer">Kundennummer</label><span class="wahlfrei">schon vergeben</span></div>
+            <input id="kundennummer" name="kundennummer" type="text" value="KD-2026-0815" readonly>
+          </div>
+          <div class="feld">
+            <div class="kopfzeile-feld"><label for="frist">Anmeldefrist</label><span class="wahlfrei">gesperrt</span></div>
+            <input id="frist" name="frist" type="text" value="längst abgelaufen" disabled>
+          </div>
+          <label class="kästchen"><input type="checkbox" name="newsletter" disabled aria-labelledby="int-newsletter">
+            <span class="textstapel"><span id="int-newsletter">Newsletter</span><small>derzeit nicht verfügbar</small></span></label>
+          <div class="feld fehler">
+            <label for="fehlerfeld" class="beschriftung">Feld mit Fehlerzustand</label>
+            <input id="fehlerfeld" name="fehlerfeld" type="text" value="keine gültige Kundennummer"
+                   aria-invalid="true" aria-describedby="fehlerhilfe">
+            <p class="hilfe" id="fehlerhilfe">Diese Kundennummer kennen wir nicht.</p>
+          </div>
+          <input type="hidden" name="quelle" value="testbühne">
+        </div>
+      </fieldset>
+
+      <label class="kästchen abstand-oben" for="agb">
+        <input type="checkbox" id="agb" name="agb" aria-labelledby="agb-titel">
+        <span class="textstapel"><span id="agb-titel">AGB gelesen</span><small>Datenschutzhinweise und Reisebedingungen</small></span>
+      </label>
+
+      <div class="fußzeile-formular">
+        <button class="knopf" type="submit" data-testid="senden">Anfrage senden</button>
+        <button class="knopf zweit" type="reset">Zurücksetzen</button>
+        <p class="hinweis">Pflichtfelder prüfen wir erst beim Absenden – diese Seite blockiert nichts.</p>
+      </div>
+    </form>
+
+    <div id="ok" role="status" aria-live="polite" hidden>
+      <h2 id="ok-titel"></h2>
+      <p>Wir haben Ihre Angaben aufgenommen und antworten innerhalb eines Werktages.</p>
+    </div>
+
+    <section class="werte" id="werte" aria-label="Gelesene Werte">
+      <div class="kopfzeile"><span>Was im Formular steht</span><span id="werte-stand">bereit</span></div>
+      <pre id="werte-json"></pre>
+    </section>
+  </section>
+
+  <h2 class="abschnittstitel" id="bausteine">Bausteine zum Prüfen</h2>
+  <div class="bausteine">
+
+    <div class="karte baustein">
+      <h3>Aufklappbar</h3>
+      <details class="klappe" id="klappe">
+        <summary>Reisebedingungen</summary>
+        <div class="klappentext">Anzahlung 20 % bei Buchung, Rest vier Wochen vor Abreise.
+          Umbuchung bis 30 Tage vorher kostenfrei.</div>
+      </details>
+      <p>Rolle <code>button</code> am <code>summary</code> – klicken klappt auf.</p>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Dialog der Seite</h3>
+      <button class="knopf zweit" id="dialog-auf" type="button">Angebot ansehen</button>
+      <div class="knopfreihe">
+        <button class="knopf still" type="button" id="alert-knopf">alert</button>
+        <button class="knopf still" type="button" id="confirm-knopf">confirm</button>
+        <button class="knopf still" type="button" id="prompt-knopf">prompt</button>
+      </div>
+      <p id="dialog-ergebnis">Noch kein Dialog beantwortet.</p>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Lädt nach</h3>
+      <button class="knopf zweit" id="laden-knopf" type="button">Angebot laden</button>
+      <div class="geladen" id="geladen" aria-live="polite"></div>
+      <p id="laden-hinweis">Ein Klick erzeugt nach 1,2 Sekunden neuen Text.</p>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Tastatur</h3>
+      <div class="taste-anzeige">
+        <kbd id="taste"><span id="taste-text">–</span></kbd>
+        <span class="ergebnis" id="taste-ergebnis">Noch keine Taste gedrückt.</span>
+      </div>
+      <div class="feld">
+        <div class="kopfzeile-feld"><label for="suchfeld">Schnellsuche</label><span class="wahlfrei">Mod+K</span></div>
+        <input id="suchfeld" type="search" name="suche" placeholder="Ziel eingeben …">
+      </div>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Rollen</h3>
+      <div class="rollen">
+        <button class="schalter" id="schalter" type="button" role="switch" aria-checked="false">Nur Direktflüge</button>
+      </div>
+      <div class="reiter" role="tablist" aria-label="Ansicht">
+        <button role="tab" id="tab-a" type="button" aria-selected="true" aria-controls="panel-a">Preise</button>
+        <button role="tab" id="tab-b" type="button" aria-selected="false" aria-controls="panel-b">Termine</button>
+      </div>
+      <div role="tabpanel" id="panel-a" aria-labelledby="tab-a">Lissabon ab 420 €, Oslo ab 610 €, Triest ab 380 €.</div>
+      <div role="tabpanel" id="panel-b" aria-labelledby="tab-b" hidden>Nächste Abfahrten: 14.03., 28.03., 11.04.</div>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Tabelle</h3>
+      <table class="übersicht">
+        <caption>Preise pro Person</caption>
+        <thead><tr><th scope="col">Ziel</th><th scope="col">Nächte</th><th scope="col" class="zahl">Preis</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Lissabon</th><td>7</td><td class="zahl">420 €</td></tr>
+          <tr><th scope="row">Oslo</th><td>10</td><td class="zahl">610 €</td></tr>
+          <tr><th scope="row">Triest</th><td>7</td><td class="zahl">380 €</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Scrollbereich</h3>
+      <ul class="scrollkasten" id="liste">
+        <li>1 · Lissabon <span>420 €</span></li>
+        <li>2 · Oslo <span>610 €</span></li>
+        <li>3 · Triest <span>380 €</span></li>
+        <li>4 · Kopenhagen <span>540 €</span></li>
+        <li>5 · Porto <span>395 €</span></li>
+        <li>6 · Bilbao <span>450 €</span></li>
+        <li>7 · Bergen <span>720 €</span></li>
+        <li>8 · Bologna <span>360 €</span></li>
+        <li>9 · Gdańsk <span>340 €</span></li>
+        <li>10 · Valencia <span>410 €</span></li>
+        <li>11 · Tromsø <span>880 €</span></li>
+        <li>12 · Palermo <span>370 €</span></li>
+      </ul>
+      <button class="knopf still" id="ende-knopf" type="button">Ans Ende springen</button>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Konsole und Netzwerk</h3>
+      <div class="knopfreihe">
+        <button class="knopf zweit" id="konsole-knopf" type="button">Konsole füllen</button>
+        <button class="knopf zweit" id="netz-knopf" type="button">Anfrage senden</button>
+      </div>
+      <p id="netz-ergebnis">Noch keine Anfrage.</p>
+    </div>
+
+    <div class="karte baustein">
+      <h3>Weiter blättern</h3>
+      <ul class="sprungliste">
+        <li><a href="angebote/index.html" id="weiter-angebote">Weiter zu den Angeboten</a></li>
+        <li><a href="reise/index.html?ziel=lis" id="weiter-lissabon">Lissabon</a></li>
+        <li><a href="#anfrage">Nach oben</a></li>
+      </ul>
+      <p>Echte Seitenwechsel – gut für <code>waitForURL</code> in Playwright.</p>
+    </div>
+
+  </div>
+</div>
+
+<footer class="fuß">
+  <span>Kleine Reisebüro GmbH · Musterstraße 1 · 12345 Beispielstadt</span>
+  <span><code>seite 1 von 3 · index.html</code></span>
+</footer>
+
+<dialog id="dialog">
+  <h2>Angebot Lissabon</h2>
+  <p>Sieben Nächte im April, Frühstück, Flug ab Berlin – 420 € pro Person.</p>
+  <div class="reihe" style="justify-content:flex-end">
+    <button class="knopf zweit" type="button" id="dialog-zu" value="zurück">Später</button>
+    <button class="knopf" type="button" id="dialog-merken" value="merken" autofocus>Merken</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+  const form = $("#f");
+  const werte = $("#werte-json");
+  const stand = $("#werte-stand");
+
+  /* ---------- Werte anzeigen ---------- */
+
+  function sammeln() {
+    const daten = new FormData(form);
+    const out = {};
+    for (const [schluessel, wert] of daten.entries()) {
+      if (schluessel === "anhang" || schluessel === "pw" || schluessel === "pw2") {
+        out[schluessel] = "[Wert verborgen]";
+        continue;
+      }
+      if (schluessel in out) {
+        out[schluessel] = [].concat(out[schluessel], String(wert));
+      } else {
+        out[schluessel] = String(wert);
+      }
+    }
+    const notiz = $("#notiz").textContent.replace(/\s+/g, " ").trim();
+    if (notiz) out.notiz = notiz;
+    return out;
+  }
+
+  function zeichnen() {
+    const daten = sammeln();
+    const zeilen = Object.keys(daten).sort().map((k) => {
+      const wert = Array.isArray(daten[k]) ? daten[k] : [daten[k]];
+      return "  <b>" + JSON.stringify(k) + "</b>: " + wert.map((w) => JSON.stringify(w)).join(", ");
+    });
+    werte.innerHTML = "{\n" + zeilen.join(",\n") + (zeilen.length ? "\n" : "") + "}";
+    stand.textContent = zeilen.length + " Felder";
+  }
+
+  form.addEventListener("input", zeichnen);
+  form.addEventListener("change", zeichnen);
+  form.addEventListener("reset", () => setTimeout(zeichnen, 0));
+
+  /* ---------- Vorbelegung aus der Adresse (?ziel=osl&termin=…) ---------- */
+
+  const parameter = new URLSearchParams(location.search);
+  const ziel = parameter.get("ziel");
+  if (ziel) {
+    const auswahl = $("#ziel");
+    if (Array.from(auswahl.options).some((o) => o.value === ziel)) auswahl.value = ziel;
+    const wunsch = $("#wunsch");
+    if (!wunsch.value) {
+      wunsch.value = "Interesse an " + auswahl.options[auswahl.selectedIndex].text +
+        (parameter.get("termin") ? ", Termin " + parameter.get("termin") : "") + ".";
+    }
+  }
+  zeichnen();
+
+  /* ---------- Absenden ---------- */
+
+  form.addEventListener("submit", (ereignis) => {
+    ereignis.preventDefault();
+    const name = $("#name").value.trim() || "Reisende";
+    const kasten = $("#ok");
+    $("#ok-titel").textContent = "Danke, " + name + "!";
+    kasten.hidden = false;
+    kasten.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    $("#dialog-ergebnis").textContent = "Anfrage abgeschickt.";
+  });
+
+  /* ---------- Schieberegler ---------- */
+
+  const dauer = $("#dauer");
+  const ausgabe = $("#dauer-wert");
+  const schieber = () => {
+    ausgabe.textContent = dauer.value + " Nächte";
+  };
+  dauer.addEventListener("input", schieber);
+  schieber();
+
+  /* ---------- Dialog ---------- */
+
+  const dialog = $("#dialog");
+  $("#dialog-auf").addEventListener("click", () => dialog.showModal());
+  $("#dialog-zu").addEventListener("click", () => {
+    dialog.close("später");
+    $("#dialog-ergebnis").textContent = "Dialog geschlossen: später.";
+  });
+  $("#dialog-merken").addEventListener("click", () => {
+    dialog.close("merken");
+    $("#dialog-ergebnis").textContent = "Dialog bestätigt: gemerkt.";
+  });
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === "merken") return;
+    $("#dialog-ergebnis").textContent = "Dialog geschlossen.";
+  });
+
+  $("#alert-knopf").addEventListener("click", () => {
+    alert("Ihr Platz ist vorgemerkt.");
+    $("#dialog-ergebnis").textContent = "alert beantwortet.";
+  });
+  $("#confirm-knopf").addEventListener("click", () => {
+    const ja = confirm("Wollen Sie das Angebot wirklich verwerfen?");
+    $("#dialog-ergebnis").textContent = ja ? "confirm: ja" : "confirm: nein";
+  });
+  $("#prompt-knopf").addEventListener("click", () => {
+    const wert = prompt("Wie viele Personen reisen?", "2");
+    $("#dialog-ergebnis").textContent = "prompt: " + (wert === null ? "abgebrochen" : wert);
+  });
+
+  /* ---------- Nachladen ---------- */
+
+  $("#laden-knopf").addEventListener("click", () => {
+    const zielbereich = $("#geladen");
+    zielbereich.innerHTML = "";
+    $("#laden-hinweis").textContent = "Lädt …";
+    setTimeout(() => {
+      const karte = document.createElement("div");
+      karte.className = "kärtchen";
+      karte.textContent = "Angebot geladen: Lissabon, 7 Nächte, 420 €.";
+      zielbereich.appendChild(karte);
+      $("#laden-hinweis").textContent = "Geladen nach 1,2 Sekunden.";
+      console.info("Angebot geladen");
+    }, 1200);
+  });
+
+  /* ---------- Tastatur ---------- */
+
+  const tasteText = $("#taste-text");
+  const tasteErgebnis = $("#taste-ergebnis");
+  document.addEventListener("keydown", (e) => {
+    const teile = [];
+    if (e.metaKey) teile.push("Meta");
+    if (e.ctrlKey) teile.push("Control");
+    if (e.altKey) teile.push("Alt");
+    if (e.shiftKey) teile.push("Shift");
+    teile.push(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+    const kürzel = teile.join("+");
+    tasteText.textContent = kürzel;
+    tasteErgebnis.textContent = "Zuletzt: " + kürzel;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      $("#suchfeld").focus();
+      tasteErgebnis.textContent = "Schnellsuche im Fokus";
+    }
+  });
+
+  /* ---------- Rollen ---------- */
+
+  const schalter = $("#schalter");
+  schalter.addEventListener("click", () => {
+    const an = schalter.getAttribute("aria-checked") === "true";
+    schalter.setAttribute("aria-checked", an ? "false" : "true");
+  });
+
+  const reiter = Array.from(document.querySelectorAll('[role="tab"]'));
+  const panel = (tab) => document.getElementById(tab.getAttribute("aria-controls"));
+  reiter.forEach((tab) => {
+    if (panel(tab)) panel(tab).hidden = tab.getAttribute("aria-selected") !== "true";
+    tab.addEventListener("click", () => {
+      reiter.forEach((t) => {
+        const gewählt = t === tab;
+        t.setAttribute("aria-selected", gewählt ? "true" : "false");
+        if (panel(t)) panel(t).hidden = !gewählt;
+      });
+    });
+  });
+
+  /* ---------- Scrollen ---------- */
+
+  $("#ende-knopf").addEventListener("click", () => {
+    const liste = $("#liste");
+    liste.scrollTop = liste.scrollHeight;
+    liste.lastElementChild.scrollIntoView({ block: "nearest" });
+  });
+
+  /* ---------- Konsole und Netzwerk ---------- */
+
+  $("#konsole-knopf").addEventListener("click", () => {
+    console.log("Testbühne: Protokoll", { zeit: Date.now() });
+    console.info("Testbühne: Hinweis");
+    console.warn("Testbühne: Warnung");
+    console.error("Testbühne: Fehler (absichtlich)");
+  });
+
+  $("#netz-knopf").addEventListener("click", async () => {
+    const ergebnis = $("#netz-ergebnis");
+    ergebnis.textContent = "Anfrage läuft …";
+    try {
+      const antwort = await fetch("angebot.json", { cache: "no-store" });
+      ergebnis.textContent = "Antwort: HTTP " + antwort.status + " von angebot.json";
+    } catch (fehler) {
+      ergebnis.textContent = "Anfrage fehlgeschlagen: " + fehler.message;
+    }
+  });
+})();
+</script>
+</body>
+</html>

@@ -113,21 +113,136 @@
     return (/** @type {HTMLElement} */ (document.body).innerText || "").replace(/\s+/g, " ").includes(gesucht);
   }
 
-  /** Der Wert eines Feldes, Geheimes verborgen. @param {Element} el */
+  /**
+   * Der Wert eines Feldes, Geheimes verborgen. Bei einer Auswahlliste ist das
+   * `value` der gewählten Option – denselben Wert vergleicht `toHaveValue` in
+   * Playwright.
+   * @param {Element} el
+   */
   function wertVon(el) {
     const e = /** @type {any} */ (el);
     if (sl.geheim(el.tagName, (/** @type {string} */ n) => el.getAttribute(n), sel.stilVon(el))) {
       return sl.GESPERRT;
     }
-    if (el.tagName === "SELECT") {
-      return Array.from(/** @type {HTMLSelectElement} */ (el).selectedOptions).map((o) => o.textContent?.trim()).join(", ");
-    }
     if ("value" in e) return String(e.value);
     return (e.textContent || "").trim();
   }
 
+  /**
+   * Die sichtbare Beschriftung eines Feldes – bei einer Auswahlliste der Text
+   * der gewählten Optionen, sonst der Wert.
+   * @param {Element} el
+   */
+  function textVon(el) {
+    if (el.tagName !== "SELECT") return wertVon(el);
+    return Array.from(/** @type {HTMLSelectElement} */ (el).selectedOptions)
+      .map((o) => o.textContent?.trim())
+      .join(", ");
+  }
+
+  // ------------------------------------------------- fremde Erweiterungen
+
+  /**
+   * Lädt eine **andere** Erweiterung einen Rahmen in die Seite (das Menü
+   * eines Passwortmanagers), hängt Chrome unseren Debugger ab – und jedes
+   * neue Anhängen zeigt die Leiste „… hat die Fehlerbehebung gestartet“
+   * wieder. Solange quiver den Tab steuert, kommen solche Rahmen sofort
+   * wieder heraus, bevor sie laden.
+   */
+  const WAECHTER_MS = 120000;
+  const eigen = `chrome-extension://${chrome.runtime.id}/`;
+  /** @param {Element} el */
+  const schatten = (el) => {
+    const dom = /** @type {any} */ (chrome).dom;
+    return dom?.openOrClosedShadowRoot ? dom.openOrClosedShadowRoot(el) : el.shadowRoot;
+  };
+  /** @param {Element} el */
+  const fremderRahmen = (el) => {
+    if (!/^(IFRAME|FRAME|EMBED|OBJECT)$/.test(el.tagName)) return false;
+    const quelle = el.getAttribute("src") || el.getAttribute("data") || "";
+    return /^chrome-extension:\/\//i.test(quelle) && !quelle.startsWith(eigen);
+  };
+
+  /**
+   * Fremde Rahmen unter `wurzel` entfernen, auch in geschlossenen Shadow
+   * Roots; entfernt wird das äußerste Element, das den Rahmen trägt.
+   * @param {Document | ShadowRoot | Element} wurzel
+   * @returns {number}
+   */
+  function fremdeEntfernen(wurzel) {
+    /** @type {Set<Element>} */
+    const weg = new Set();
+    /** @param {Document | ShadowRoot | Element} w @param {Element | null} traeger */
+    const besuchen = (w, traeger) => {
+      const alle = w instanceof Element ? [w, ...Array.from(w.querySelectorAll("*"))] : Array.from(w.querySelectorAll("*"));
+      for (const el of alle) {
+        if (fremderRahmen(el)) {
+          weg.add(traeger || el);
+          continue;
+        }
+        const sr = schatten(el);
+        if (sr) besuchen(sr, traeger || el);
+      }
+    };
+    besuchen(wurzel, null);
+    for (const el of weg) el.remove();
+    return weg.size;
+  }
+
+  /** @type {MutationObserver | null} */
+  let waechter = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let waechterEnde;
+
+  /** Den Wächter (wieder) für WAECHTER_MS scharf schalten. */
+  function bewachen() {
+    if (!waechter) {
+      waechter = new MutationObserver((liste) => {
+        for (const m of liste) {
+          if (m.type === "attributes" && m.target instanceof Element && fremderRahmen(m.target)) {
+            m.target.remove();
+            continue;
+          }
+          for (const knoten of Array.from(m.addedNodes)) {
+            if (knoten instanceof Element && knoten.isConnected) fremdeEntfernen(knoten);
+          }
+        }
+      });
+      waechter.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["src", "data"] });
+      fremdeEntfernen(document);
+    }
+    clearTimeout(waechterEnde);
+    waechterEnde = setTimeout(() => {
+      waechter?.disconnect();
+      waechter = null;
+    }, WAECHTER_MS);
+  }
+
   /** @type {Record<string, (args: any) => any>} */
   const befehle = {
+    /** Den Wert eines Feldes lesen; Geheimes bleibt verborgen. */
+    wert(args) {
+      const el = sl.element(args.ref);
+      const geheim = sl.geheim(el.tagName, (/** @type {string} */ n) => el.getAttribute(n), sel.stilVon(el));
+      return { wert: wertVon(el), geheim };
+    },
+
+    /**
+     * Einen Wert setzen, den echte Tastatur nicht annimmt – ein Datumsfeld
+     * erwartet `JJJJ-MM-TT`. Nimmt der Browser den Wert nicht an, bleibt
+     * `value` leer; genau daran wird das Format geprüft.
+     */
+    wert_setzen(args) {
+      const el = /** @type {HTMLInputElement} */ (sl.element(args.ref));
+      const vorher = el.value;
+      el.value = String(args.wert);
+      if (el.value !== String(args.wert)) {
+        throw fehler("wert_unpassend", `„${args.wert}“ passt nicht in dieses Feld (type="${el.type}").`);
+      }
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return { vorher, nachher: el.value };
+    },
     info() {
       return {
         url: location.href,
@@ -247,6 +362,63 @@
       return ruhe(args.ms, args.max);
     },
 
+    /**
+     * Rahmen **anderer** Erweiterungen aus der Seite nehmen (z. B. das Menü
+     * eines Passwortmanagers). Solange einer da ist, verweigert Chrome den
+     * Debugger. Sucht auch in geschlossenen Shadow Roots und entfernt das
+     * äußerste Element, das den Rahmen trägt.
+     */
+    fremde_entfernen() {
+      return { entfernt: fremdeEntfernen(document) };
+    },
+
+    /**
+     * Ersatz ohne Debugger: Klick per Skript an (x, y). Weniger echt als CDP
+     * – nur, wenn Chrome den Debugger verweigert.
+     */
+    ersatz_klicken(args) {
+      const el = /** @type {HTMLElement | null} */ (anPunkt(args.x, args.y));
+      if (!el) throw fehler("ziel_verdeckt", "Am Zielpunkt liegt nichts.");
+      const basis = { bubbles: true, cancelable: true, composed: true, clientX: args.x, clientY: args.y, button: 0 };
+      el.dispatchEvent(new PointerEvent("pointerdown", basis));
+      el.dispatchEvent(new MouseEvent("mousedown", basis));
+      if (typeof el.focus === "function") el.focus();
+      el.dispatchEvent(new PointerEvent("pointerup", basis));
+      el.dispatchEvent(new MouseEvent("mouseup", basis));
+      el.click();
+      return {};
+    },
+
+    /** Ersatz ohne Debugger: Text ins fokussierte Feld (wie Tippen: input-Ereignisse). */
+    ersatz_text(args) {
+      let el = /** @type {any} */ (document.activeElement);
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      if (!el || el === document.body) throw fehler("kein_fokus", "Kein Feld hat den Fokus.");
+      if (!document.execCommand("insertText", false, args.text)) {
+        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setzen = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+        const start = el.selectionStart ?? el.value.length;
+        const ende = el.selectionEnd ?? el.value.length;
+        setzen?.call(el, el.value.slice(0, start) + args.text + el.value.slice(ende));
+        el.dispatchEvent(new InputEvent("input", { bubbles: true, data: args.text, inputType: "insertText" }));
+      }
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return {};
+    },
+
+    /** Ersatz ohne Debugger: eine Taste; Enter schickt das Formular ab. */
+    ersatz_taste(args) {
+      let el = /** @type {any} */ (document.activeElement) || document.body;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      const basis = { key: args.key, code: args.code, bubbles: true, cancelable: true, composed: true,
+        ctrlKey: !!args.ctrl, metaKey: !!args.meta, shiftKey: !!args.shift, altKey: !!args.alt };
+      const weiter = el.dispatchEvent(new KeyboardEvent("keydown", basis));
+      if (weiter && args.key === "Enter" && el.form && el.tagName === "INPUT") el.form.requestSubmit();
+      if (weiter && args.key === "a" && (args.ctrl || args.meta) && typeof el.select === "function") el.select();
+      el.dispatchEvent(new KeyboardEvent("keyup", basis));
+      return {};
+    },
+
     /** Warten, bis ein Text erscheint (oder verschwindet). */
     async warten(args) {
       const ende = performance.now() + Math.min(args.max ?? 10000, 30000);
@@ -271,7 +443,11 @@
         case "wert": {
           const el = sl.element(args.ref);
           const ist = wertVon(el);
-          return { erfuellt: ist === String(args.erwartet), ist, ziel: sel.beschreiben(el) };
+          const text = textVon(el);
+          const erwartet = String(args.erwartet);
+          // Wert oder sichtbare Beschriftung: bei <select> ist beides üblich,
+          // und nur der Wert taugt später für `toHaveValue` im Test.
+          return { erfuellt: ist === erwartet || text === erwartet, ist, text, ziel: sel.beschreiben(el) };
         }
         case "sichtbar": {
           const el = sl.element(args.ref);
@@ -298,6 +474,7 @@
     async overlay(args) {
       switch (args.aktion) {
         case "an":
+          bewachen();
           overlay.einschalten();
           if (args.status) overlay.status(args.status);
           clearTimeout(nachlauf);
@@ -307,6 +484,7 @@
           overlay.ausschalten();
           return {};
         case "fahren":
+          bewachen();
           overlay.einschalten();
           await overlay.fahren(args.x, args.y);
           return {};
@@ -326,21 +504,33 @@
   };
 
   overlay.beimStopp(() => {
-    chrome.runtime.sendMessage({ quiverStopp: true }).catch(() => {});
+    // Ohne Empfänger wirft `sendMessage` synchron – der Mensch hat ohnehin
+    // gestoppt, also nicht weiter stören.
+    try {
+      Promise.resolve(chrome.runtime.sendMessage({ quiverStopp: true })).catch(() => {});
+    } catch {
+      /* kein Empfänger */
+    }
   });
 
   chrome.runtime.onMessage.addListener((nachricht, _absender, antworten) => {
     if (!nachricht || typeof nachricht.quiver !== "string") return false;
-    const befehl = befehle[nachricht.quiver];
+    const befehl = Object.prototype.hasOwnProperty.call(befehle, nachricht.quiver) ? befehle[nachricht.quiver] : null;
     if (!befehl) {
       antworten({ fehler: { code: "unbekannt", text: `Unbekannter Befehl ${nachricht.quiver}` } });
       return false;
     }
+    let beantwortet = false;
+    const einmal = (/** @type {any} */ wert) => {
+      if (beantwortet) return;
+      beantwortet = true;
+      antworten(wert);
+    };
     Promise.resolve()
       .then(() => befehl(nachricht.args || {}))
       .then(
-        (ok) => antworten({ ok }),
-        (f) => antworten({ fehler: { code: f.code || "seite", text: String(f.message || f) } }),
+        (ok) => einmal({ ok }),
+        (f) => einmal({ fehler: { code: f.code || "seite", text: String(f.message || f) } }),
       );
     return true;
   });

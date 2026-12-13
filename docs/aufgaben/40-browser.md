@@ -30,6 +30,7 @@ Genau ein Zugang, kein Geheimnis.
 | `schreiben` | Schalter | aus | `client` | klicken, tippen, Formulare; ohne ihn nur lesen und navigieren |
 | `sperrliste` | Text (Domains, Komma) | leer | `server` | Seiten, auf denen das Tool nichts tut (z. B. Bank, Admin-Konsolen) |
 | `javascript` | Schalter | aus | `client` | `browser_js` (B3) |
+| `flatpak_freigeben` | Schalter | aus | `client` | Flatpak-Browser einrichten (ADR §3a): Manifest im Flatpak-Ordner, Startskript mit `flatpak-spawn --host`, `flatpak override --user --talk-name=org.freedesktop.Flatpak <app-id>` |
 
 Eintrag mit `anmeldung = { anmelden: ["einrichten"], status: ["status"], abmelden: ["entfernen"] }`
 und `verbindungstest = false`.
@@ -58,8 +59,12 @@ verstreute `cfg`:
 | chromium | `~/.config/chromium/NativeMessagingHosts` | `~/Library/Application Support/Chromium/NativeMessagingHosts` | `Software\Chromium` |
 | vivaldi | `~/.config/vivaldi/NativeMessagingHosts` | `~/Library/Application Support/Vivaldi/NativeMessagingHosts` | **prüfen** |
 
-Flatpak/Snap (`~/.var/app/…`, `/snap/…`) erkennen und melden: „Der Browser läuft in einer
-Sandbox; Native Messaging braucht dort eine Freigabe“ – nicht selbst umgehen.
+Flatpak (Linux): erst nativ suchen, dann `flatpak info <app-id>` (`com.google.Chrome`,
+`com.microsoft.Edge`, `com.brave.Browser`, `org.chromium.Chromium`,
+`com.vivaldi.Vivaldi`). Ist nur das Flatpak da, gilt ADR §3a: Manifest unter
+`~/.var/app/<app-id>/config/<browser-ordner>/NativeMessagingHosts/`, Startskript, Override –
+nur mit `flatpak_freigeben`, sonst ein Satz mit Schalter und Preis. Geöffnet wird der Browser
+mit `flatpak run <app-id> chrome://extensions`. Snap (`/snap/…`): erkennen und melden.
 
 ## Werkzeuge
 
@@ -137,6 +142,8 @@ Verändernd (`destructive_hint`):
       „verbunden“.
 - [ ] Ein Agent öffnet eine Seite, liest sie, klickt einen Link – im Browser sichtbar mit
       Tab-Gruppe, Rahmen und Zeiger; Stopp hält ihn an.
+- [ ] Dasselbe mit einem Flatpak-Chrome (`com.google.Chrome`) und `flatpak_freigeben`;
+      `entfernen` nimmt die Freigabe wieder zurück.
 - [ ] Nach einem Update von quiver-tools meldet `status` „Erweiterung neu laden“, und ein
       Klick auf „Neu laden“ genügt.
 - [ ] Kein Cookie, Token oder Passwort in Antwort, Log oder Testausgabe.

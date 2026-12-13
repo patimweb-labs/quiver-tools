@@ -87,6 +87,27 @@ Start des MCP-Prozesses das Native-Messaging-Manifest (Linux/macOS: JSON-Datei j
 Windows: JSON-Datei plus `HKCU`-Schlüssel je Browser) mit `current_exe()` neu, wenn es nicht
 mehr stimmt.
 
+### 3a. Flatpak-Browser (Linux) über `flatpak-spawn --host`
+
+Unter Fedora und anderen Distributionen laufen Chrome, Edge und Brave oft als Flatpak
+(`com.google.Chrome`, `com.microsoft.Edge`, `com.brave.Browser`, `org.chromium.Chromium`). Ein
+Flatpak-Browser liest Native-Messaging-Manifeste nur in seinem eigenen Ordner
+(`~/.var/app/<app-id>/config/<browser>/NativeMessagingHosts/`) und darf kein Programm
+außerhalb der Sandbox starten.
+
+`einrichten` unterstützt das, **wenn der Schalter `flatpak_freigeben` an ist**:
+
+1. Das Manifest kommt in den Ordner des Flatpaks und zeigt auf ein Startskript
+   `$QUIVER_TOOL_DATA/flatpak-host.sh`, das
+   `flatpak-spawn --host <current_exe> native-host "$@"` ausführt.
+2. Einmalig `flatpak override --user --talk-name=org.freedesktop.Flatpak <app-id>` –
+   ohne root, nur für diesen User und diesen Browser. `entfernen` nimmt die Freigabe mit
+   `flatpak override --user --reset` **nur** für diesen Schlüssel zurück (die übrigen
+   Overrides des Users bleiben).
+
+Ohne den Schalter meldet `einrichten` den Flatpak-Browser mit einem Satz, der Schalter und
+Preis nennt. Snap-Browser: erkennen und melden (kein Gegenstück zu `flatpak-spawn`).
+
 ### 4. Sichtbar gesteuert
 
 Die Erweiterung zeigt, solange ein Agent arbeitet:
@@ -137,10 +158,10 @@ den Ordner beim Bauen ein (`include_dir`), wie `quiver-rea` sein Archiv.
   einmal je Browser selbst. Chrome erinnert bei entpackten Erweiterungen gelegentlich daran,
   dass der Entwicklermodus an ist.
 - **Der Debugger-Balken** ist zu sehen, solange gesteuert wird.
-- **Flatpak- und Snap-Browser** (unter Fedora häufig) dürfen kein Programm außerhalb der
-  Sandbox starten. Native Messaging braucht dort eine Freigabe (`flatpak override
-  --filesystem=…` bzw. eine Portal-Lösung) – erste Fassung: erkennen und mit einem klaren Satz
-  melden, nicht umgehen.
+- **Flatpak-Freigabe schwächt die Sandbox.** Mit `--talk-name=org.freedesktop.Flatpak` darf
+  der Browser über `flatpak-spawn --host` Befehle auf dem Rechner starten – nicht nur
+  `quiver-browser`. Darum ein eigener Schalter (Standard aus) und eine Rücknahme in
+  `entfernen`. Snap-Browser bleiben außen vor.
 - **Windows-Registry-Pfade von Brave und Vivaldi** sind nicht verifiziert (Chrome und Edge
   sind dokumentiert). Vor der Abnahme einmal am echten Gerät prüfen.
 - **Mehr Rechte als jede andere quiver-Erweiterung:** ein Agent mit diesem Tool handelt mit

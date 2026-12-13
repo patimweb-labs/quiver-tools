@@ -63,9 +63,11 @@ ${q.thema.css()}
 /* Wie der Systemzeiger: schwarzer Körper, weißer Rand – auf jeder Seite lesbar. */
 .zeiger .rand { fill: var(--qv-rand); stroke: var(--qv-rand); stroke-width: 1.9; stroke-linejoin: round; }
 .zeiger .koerper { fill: var(--qv-zeiger); }
-.schild { position: absolute; left: 22px; top: 25px; padding: 2px 7px; white-space: nowrap;
-  background: var(--qv-akzent); color: var(--qv-auf-akzent); font-weight: 600; font-size: 11px;
-  letter-spacing: .02em; }
+/* Schild ohne Fläche: Schrift wie der Pfeil – schwarz mit weißem Rand. */
+.schild { position: absolute; left: 20px; top: 22px; white-space: nowrap;
+  color: var(--qv-zeiger); font-weight: 700; font-size: 12px; letter-spacing: .02em;
+  -webkit-text-stroke: 3px var(--qv-rand); paint-order: stroke fill;
+  filter: drop-shadow(.5px 1px 1.2px rgba(0,0,0,.3)); }
 
 /* Klick-Ring: wächst aus dem Klickpunkt und verblasst. */
 .ring { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px;

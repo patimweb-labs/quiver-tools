@@ -28,7 +28,7 @@ Genau ein Zugang, kein Geheimnis.
 
 | Feld | Art | Standard | Quelle | Zweck |
 |---|---|---|---|---|
-| `browser` | Auswahl: `chrome`, `edge`, `brave`, `chromium`, `vivaldi` | `chrome` | `client` | welcher Browser eingerichtet und geöffnet wird |
+| `browser` | Auswahl: `automatisch`, `chrome`, `edge`, `brave`, `chromium`, `vivaldi` | `automatisch` | `client` | welcher Browser geöffnet wird; eingetragen wird quiver in jeden installierten Chromium-Browser |
 | `write` (Eintrag: `schreiben`) | Schalter | aus | `client` | klicken, tippen, Formulare; ohne ihn nur lesen und navigieren |
 | `blocklist` | Text (Domains, Komma) | leer | `server` | Seiten, auf denen das Tool nichts tut (z. B. Bank, Admin-Konsolen) |
 | `javascript` | Schalter | aus | `client` | `browser_js` (B3) |

@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use crate::bruecke::Verbindung;
 use crate::einrichten::{self, System};
-use crate::orte::{Basis, Plattform, Treffpunkt};
+use crate::orte::{Basis, Browser, Plattform, Treffpunkt};
 use crate::werkzeug::Einstellungen;
 
 pub const EINRICHTEN: &str = "einrichten";
@@ -81,7 +81,7 @@ pub async fn ausfuehren(befehl: Befehl) -> ExitCode {
                     println!(
                         "Verbunden: Erweiterung {} in {}",
                         hallo.version,
-                        e.browser.anzeige()
+                        crate::orte::anzeige_von(e.browser)
                     );
                     if !stand.erweiterung_aktuell {
                         println!("Die Erweiterung ist älter als quiver-browser – im Browser bei „quiver“ auf „Neu laden“ klicken.");
@@ -91,14 +91,14 @@ pub async fn ausfuehren(befehl: Befehl) -> ExitCode {
                 None => {
                     let text = if !stand.host_eingetragen || !stand.erweiterung_da {
                         format!(
-                            "Nicht eingerichtet für {} – „Einrichten“ klicken.",
-                            e.browser.anzeige()
+                            "Nicht eingerichtet für {} – „Anmelden“ klicken.",
+                            crate::orte::anzeige_von(e.browser)
                         )
                     } else {
                         format!(
                             "Nicht verbunden – {} öffnen und prüfen, ob die Erweiterung „quiver“ geladen und eingeschaltet ist ({}).",
-                            e.browser.anzeige(),
-                            e.browser.erweiterungsseite()
+                            crate::orte::anzeige_von(e.browser),
+                            e.browser.map_or("chrome://extensions", Browser::erweiterungsseite)
                         )
                     };
                     println!("{text}");

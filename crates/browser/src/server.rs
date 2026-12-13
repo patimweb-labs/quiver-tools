@@ -737,7 +737,7 @@ impl BrowserServer {
         };
         text.push_str(&format!(
             "\nBrowser: {}\nSchreiben: {} · JavaScript: {} · Mitschreiben: {}\nGesperrt: {}",
-            e.browser.anzeige(),
+            crate::orte::anzeige_von(e.browser),
             schalter(e.schreiben),
             schalter(e.javascript),
             schalter(e.aufzeichnen),

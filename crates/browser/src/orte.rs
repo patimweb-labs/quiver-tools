@@ -58,6 +58,11 @@ pub struct BrowserOrt {
     pub programme: &'static [&'static str],
 }
 
+/// Der Name für Meldungen – bei „Automatisch“ einfach „Browser“.
+pub fn anzeige_von(wahl: Option<Browser>) -> &'static str {
+    wahl.map_or("Browser", Browser::anzeige)
+}
+
 impl Browser {
     pub const ALLE: [Browser; 5] = [
         Browser::Chrome,
@@ -87,6 +92,7 @@ impl Browser {
         }
     }
 
+    /// `automatisch` und Unbekanntes ergeben `None`.
     pub fn aus_kennung(kennung: &str) -> Option<Browser> {
         let k = kennung.trim().to_ascii_lowercase();
         Browser::ALLE.into_iter().find(|b| b.kennung() == k)
@@ -245,6 +251,9 @@ pub struct Basis {
     pub laufzeit: Option<PathBuf>,
     /// Linux: `$XDG_CONFIG_HOME`, sonst ungenutzt.
     pub konfig: Option<PathBuf>,
+    /// Windows: `%ProgramFiles%`, `%ProgramFiles(x86)%`, `%ProgramW6432%` –
+    /// dort (und unter `lokal`) liegen die Browser. Sonst leer.
+    pub programme: Vec<PathBuf>,
 }
 
 impl Basis {
@@ -262,6 +271,10 @@ impl Basis {
             lokal: var("LOCALAPPDATA"),
             laufzeit: var("XDG_RUNTIME_DIR"),
             konfig: var("XDG_CONFIG_HOME"),
+            programme: ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+                .iter()
+                .filter_map(|n| var(n))
+                .collect(),
         })
     }
 
@@ -454,6 +467,7 @@ mod tests {
             lokal: Some(PathBuf::from(r"C:\Users\kim\AppData\Local")),
             laufzeit: Some(PathBuf::from("/run/user/1000")),
             konfig: None,
+            programme: Vec::new(),
         }
     }
 

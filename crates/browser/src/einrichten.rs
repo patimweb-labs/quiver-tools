@@ -102,7 +102,18 @@ pub fn installation(
     let ort = browser.ort(plattform);
     let nativ = match plattform {
         Plattform::Windows => windows_programm(basis, ort.programme),
-        _ => ort.programme.iter().find_map(|p| umfeld.programm_finden(p)),
+        // macOS: `/Applications` und das eigene `~/Applications`.
+        Plattform::Mac => ort
+            .programme
+            .iter()
+            .flat_map(|p| {
+                [
+                    PathBuf::from(p),
+                    basis.zuhause.join(p.trim_start_matches('/')),
+                ]
+            })
+            .find_map(|p| umfeld.programm_finden(&p.to_string_lossy())),
+        Plattform::Linux => ort.programme.iter().find_map(|p| umfeld.programm_finden(p)),
     };
     if let Some(pfad) = nativ {
         gefunden.push(Installation::Nativ(pfad));
@@ -119,10 +130,7 @@ pub fn installation(
 /// Windows: Programme liegen unter `%ProgramFiles%`, `%ProgramFiles(x86)%`
 /// oder `%LOCALAPPDATA%`.
 fn windows_programm(basis: &Basis, relativ: &[&str]) -> Option<PathBuf> {
-    let mut wurzeln: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
-        .iter()
-        .filter_map(|n| std::env::var_os(n).map(PathBuf::from))
-        .collect();
+    let mut wurzeln = basis.programme.clone();
     if let Some(lokal) = &basis.lokal {
         wurzeln.push(lokal.clone());
     }
@@ -181,86 +189,180 @@ fn flatpak_skript(basis: &Basis, browser: Browser, programm: &Path) -> std::io::
     Ok(skript)
 }
 
-/// Einrichten.
+/// Die installierten Chromium-Browser dieses Geräts, in der Reihenfolge von
+/// [`Browser::ALLE`], jeder mit seinen Installationen (nativ, Flatpak).
+pub fn gefundene(
+    umfeld: &dyn Umfeld,
+    basis: &Basis,
+    plattform: Plattform,
+) -> Vec<(Browser, Vec<Installation>)> {
+    Browser::ALLE
+        .into_iter()
+        .filter_map(|b| {
+            let da: Vec<Installation> = installation(umfeld, basis, b, plattform)
+                .into_iter()
+                .filter(|i| *i != Installation::Fehlt)
+                .collect();
+            (!da.is_empty()).then_some((b, da))
+        })
+        .collect()
+}
+
+/// Welcher Browser geöffnet wird. Gewählt und installiert: dieser. Gewählt,
+/// aber nicht installiert: ein Fehler, der die gefundenen nennt.
+/// Automatisch: der erste, der sich starten lässt (nativ, oder Flatpak mit
+/// Freigabe); sonst der erste gefundene.
+pub fn waehlen(
+    wahl: Option<Browser>,
+    funde: &[(Browser, Vec<Installation>)],
+    flatpak_erlaubt: bool,
+) -> Result<Browser, String> {
+    let namen = || {
+        funde
+            .iter()
+            .map(|(b, _)| b.anzeige())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if funde.is_empty() {
+        return Err(
+            "Kein Chromium-Browser gefunden (Google Chrome, Microsoft Edge, Brave, \
+                    Chromium, Vivaldi). Einen installieren und noch einmal „Anmelden“."
+                .into(),
+        );
+    }
+    match wahl {
+        Some(b) if funde.iter().any(|(f, _)| *f == b) => Ok(b),
+        Some(b) => Err(format!(
+            "{} ist auf diesem Gerät nicht installiert. Gefunden: {} – im quiver-Fenster \
+             einen davon wählen oder „Automatisch“.",
+            b.anzeige(),
+            namen()
+        )),
+        None => Ok(funde
+            .iter()
+            .find(|(_, da)| {
+                da.iter().any(|i| match i {
+                    Installation::Nativ(_) => true,
+                    Installation::Flatpak(_) => flatpak_erlaubt,
+                    Installation::Fehlt => false,
+                })
+            })
+            .unwrap_or(&funde[0])
+            .0),
+    }
+}
+
+/// Einrichten: Erweiterung ablegen, quiver in **jeden** installierten
+/// Chromium-Browser eintragen, den gewählten öffnen.
 pub fn einrichten(
     umfeld: &dyn Umfeld,
     basis: &Basis,
     plattform: Plattform,
-    browser: Browser,
+    wahl: Option<Browser>,
     flatpak_erlaubt: bool,
     programm: &Path,
     oeffnen: bool,
 ) -> Ergebnis {
     let mut e = Ergebnis::default();
+    let funde = gefundene(umfeld, basis, plattform);
+    let browser = match waehlen(wahl, &funde, flatpak_erlaubt) {
+        Ok(b) => b,
+        Err(text) => {
+            e.fehler = Some(text);
+            return e;
+        }
+    };
     let erweiterung = basis.erweiterung(plattform);
     if let Err(fehler) = erweiterung_schreiben(&erweiterung) {
         e.fehler = Some(format!("Erweiterung nicht abgelegt: {fehler}"));
         return e;
     }
 
-    let installationen = installation(umfeld, basis, browser, plattform);
-    let mut eingetragen = false;
+    let mut eingetragen_in: Vec<&'static str> = Vec::new();
     let mut starten: Option<Vec<String>> = None;
-    for inst in &installationen {
-        match inst {
-            Installation::Nativ(pfad) => {
-                match host_eintragen(umfeld, basis, plattform, browser, programm) {
-                    Ok(()) => eingetragen = true,
-                    Err(fehler) => e.fehler = Some(format!("Host nicht eingetragen: {fehler}")),
-                }
-                starten.get_or_insert_with(|| {
-                    vec![
-                        pfad.to_string_lossy().into_owned(),
-                        browser.erweiterungsseite().into(),
-                    ]
-                });
-            }
-            Installation::Flatpak(id) if flatpak_erlaubt => {
-                let geklappt = flatpak_skript(basis, browser, programm)
-                    .and_then(|skript| {
-                        manifest_schreiben(&basis.flatpak_manifest_ordner(browser), &skript)
-                    })
-                    .and_then(|_| umfeld.flatpak_freigeben(id, true));
-                match geklappt {
-                    Ok(_) => {
-                        eingetragen = true;
-                        e.und(format!("Flatpak {id}: freigegeben (flatpak-spawn --host)."));
+    for (b, installationen) in &funde {
+        let b = *b;
+        let mut drin = false;
+        for inst in installationen {
+            match inst {
+                Installation::Nativ(pfad) => {
+                    match host_eintragen(umfeld, basis, plattform, b, programm) {
+                        Ok(()) => drin = true,
+                        Err(fehler) => {
+                            e.fehler =
+                                Some(format!("{}: Host nicht eingetragen: {fehler}", b.anzeige()))
+                        }
                     }
-                    Err(fehler) => e.fehler = Some(format!("Flatpak {id}: {fehler}")),
+                    if b == browser {
+                        starten.get_or_insert_with(|| {
+                            vec![
+                                pfad.to_string_lossy().into_owned(),
+                                b.erweiterungsseite().into(),
+                            ]
+                        });
+                    }
                 }
-                starten.get_or_insert_with(|| {
-                    vec![
-                        "flatpak".into(),
-                        "run".into(),
-                        id.clone(),
-                        browser.erweiterungsseite().into(),
-                    ]
-                });
-            }
-            Installation::Flatpak(id) => {
-                e.und(format!(
-                    "{} ist als Flatpak ({id}) installiert. Dafür im quiver-Fenster „Flatpak-Browser \
-                     freigeben“ einschalten und noch einmal „Einrichten“.",
-                    browser.anzeige()
-                ));
-            }
-            Installation::Fehlt => {
-                // Trotzdem eintragen: der Browser kann an einem anderen Ort liegen.
-                if host_eintragen(umfeld, basis, plattform, browser, programm).is_ok() {
-                    eingetragen = true;
+                Installation::Flatpak(id) if flatpak_erlaubt => {
+                    let geklappt = flatpak_skript(basis, b, programm)
+                        .and_then(|skript| {
+                            manifest_schreiben(&basis.flatpak_manifest_ordner(b), &skript)
+                        })
+                        .and_then(|_| umfeld.flatpak_freigeben(id, true));
+                    match geklappt {
+                        Ok(_) => {
+                            drin = true;
+                            e.und(format!("Flatpak {id}: freigegeben (flatpak-spawn --host)."));
+                        }
+                        Err(fehler) => e.fehler = Some(format!("Flatpak {id}: {fehler}")),
+                    }
+                    if b == browser {
+                        starten.get_or_insert_with(|| {
+                            vec![
+                                "flatpak".into(),
+                                "run".into(),
+                                id.clone(),
+                                b.erweiterungsseite().into(),
+                            ]
+                        });
+                    }
                 }
-                e.und(format!(
-                    "{} wurde nicht gefunden – eingetragen ist er trotzdem.",
-                    browser.anzeige()
-                ));
+                Installation::Flatpak(id) => {
+                    e.und(format!(
+                        "{} ist als Flatpak ({id}) installiert. Dafür im quiver-Fenster \
+                         „Flatpak-Browser freigeben“ einschalten und noch einmal „Anmelden“.",
+                        b.anzeige()
+                    ));
+                }
+                Installation::Fehlt => {}
             }
         }
+        if drin {
+            eingetragen_in.push(b.anzeige());
+        }
     }
-    if !eingetragen && e.fehler.is_none() {
-        e.fehler = Some(format!("Für {} ist nichts eingetragen.", browser.anzeige()));
+    if e.fehler.is_none() && !eingetragen_in.contains(&browser.anzeige()) {
+        e.fehler = Some(format!(
+            "{} ist nur als Flatpak installiert – im quiver-Fenster „Flatpak-Browser freigeben“ \
+             einschalten und noch einmal „Anmelden“.",
+            browser.anzeige()
+        ));
     }
     if e.fehler.is_some() {
         return e;
+    }
+    e.und(format!("Eingetragen in: {}.", eingetragen_in.join(", ")));
+
+    // quiver zeigt die Ausgabe eines erfolgreichen Befehls nicht an – darum
+    // öffnet der Browser neben der Erweiterungsseite eine Anleitung mit dem
+    // Ordner, der beim Laden zu wählen ist.
+    let anleitung = basis.eigener_ordner(plattform).join("anleitung.html");
+    let anleitung_url = std::fs::write(&anleitung, anleitung_html(browser, &erweiterung))
+        .ok()
+        .and_then(|_| url::Url::from_file_path(&anleitung).ok())
+        .map(String::from);
+    if let (Some(url), Some(befehl)) = (&anleitung_url, starten.as_mut()) {
+        befehl.push(url.clone());
     }
 
     let mut zeilen = vec![
@@ -277,15 +379,81 @@ pub fn einrichten(
     e.zeilen = zeilen;
     if oeffnen {
         if let Some(befehl) = starten {
-            if umfeld.starten(&befehl).is_err() {
-                e.und(format!(
-                    "Den Browser bitte selbst öffnen: {}",
-                    browser.erweiterungsseite()
+            if let Err(fehler) = umfeld.starten(&befehl) {
+                // Ein Fehler, damit die Karte in quiver etwas zeigt: die Dateien
+                // liegen, nur das Öffnen ging nicht.
+                e.fehler = Some(format!(
+                    "{} ließ sich nicht öffnen ({fehler}). Bitte selbst öffnen: {}{}",
+                    browser.anzeige(),
+                    browser.erweiterungsseite(),
+                    anleitung_url
+                        .map(|u| format!(" – Anleitung: {u}"))
+                        .unwrap_or_default()
                 ));
             }
         }
     }
     e
+}
+
+/// Die Anleitungsseite, die `einrichten` neben der Erweiterungsseite öffnet.
+pub fn anleitung_html(browser: Browser, erweiterung: &Path) -> String {
+    let maskieren = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let ordner = maskieren(&erweiterung.display().to_string());
+    let seite = browser.erweiterungsseite();
+    format!(
+        r#"<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>quiver – Erweiterung laden</title>
+<style>
+:root {{ color-scheme: light dark; font-family: system-ui, sans-serif; }}
+body {{ max-width: 44rem; margin: 3rem auto; padding: 0 1.5rem; line-height: 1.6; }}
+code {{ font-size: 1.05em; padding: .15em .4em; border: 1px solid #8884; user-select: all; word-break: break-all; }}
+li {{ margin: .6em 0; }}
+</style></head><body>
+<h1>quiver-Erweiterung laden</h1>
+<p>Einmal je Browser – danach steuert quiver {anzeige} über die Tab-Gruppe „quiver“.</p>
+<ol>
+<li>Den Tab <code>{seite}</code> öffnen (liegt daneben).</li>
+<li>Oben rechts <b>Entwicklermodus</b> einschalten.</li>
+<li><b>Entpackte Erweiterung laden</b> und diesen Ordner wählen:<br><code>{ordner}</code></li>
+<li>In quiver beim Browser auf „Erneut prüfen“ – dann steht dort „angemeldet“.</li>
+</ol>
+<p>Nach einem Update von quiver-tools genügt bei der Erweiterung „quiver“ ein Klick auf <b>Neu laden</b>.</p>
+</body></html>
+"#,
+        anzeige = maskieren(browser.anzeige()),
+    )
+}
+
+/// Wie der Browser gestartet wird. Unter Linux gibt quiver einem Werkzeug
+/// weder `DISPLAY` noch `WAYLAND_DISPLAY` mit (Umgebung als Whitelist); ein
+/// Browser ohne beides beendet sich sofort. Dann übernimmt `systemd-run
+/// --user`: der Dienst läuft mit der Umgebung der Sitzung.
+pub fn startbefehl(
+    befehl: &[String],
+    plattform: Plattform,
+    hat_anzeige: bool,
+    systemd_run: Option<&Path>,
+) -> Vec<String> {
+    match (plattform, hat_anzeige, systemd_run) {
+        (Plattform::Linux, false, Some(run)) => {
+            let mut neu = vec![
+                run.to_string_lossy().into_owned(),
+                "--user".into(),
+                "--quiet".into(),
+                "--collect".into(),
+                "--".into(),
+            ];
+            neu.extend(befehl.iter().cloned());
+            neu
+        }
+        _ => befehl.to_vec(),
+    }
 }
 
 /// Den Host für einen nativen Browser eintragen.
@@ -368,14 +536,21 @@ pub struct Stand {
     pub host_eingetragen: bool,
 }
 
-pub fn stand(basis: &Basis, plattform: Plattform, browser: Browser) -> Stand {
+/// Bei `None` (automatisch) zählt jeder Browser, in dem quiver eingetragen ist.
+pub fn stand(basis: &Basis, plattform: Plattform, wahl: Option<Browser>) -> Stand {
     let erweiterung = basis.erweiterung(plattform);
     let manifest = |ordner: PathBuf| ordner.join(format!("{HOST_NAME}.json")).is_file();
+    let eingetragen = |browser: Browser| {
+        manifest(basis.manifest_ordner(browser, plattform))
+            || (plattform == Plattform::Linux && manifest(basis.flatpak_manifest_ordner(browser)))
+    };
     Stand {
         erweiterung_da: erweiterung.join("manifest.json").is_file(),
         erweiterung_aktuell: erweiterung_aktuell(&erweiterung),
-        host_eingetragen: manifest(basis.manifest_ordner(browser, plattform))
-            || (plattform == Plattform::Linux && manifest(basis.flatpak_manifest_ordner(browser))),
+        host_eingetragen: match wahl {
+            Some(browser) => eingetragen(browser),
+            None => Browser::ALLE.into_iter().any(eingetragen),
+        },
     }
 }
 
@@ -444,16 +619,38 @@ impl Umfeld for System {
     }
 
     fn starten(&self, befehl: &[String]) -> std::io::Result<()> {
+        let hat_anzeige = ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|n| std::env::var_os(n).is_some_and(|w| !w.is_empty()));
+        let befehl = startbefehl(
+            befehl,
+            Plattform::jetzt(),
+            hat_anzeige,
+            self.programm_finden("systemd-run").as_deref(),
+        );
         let (programm, args) = befehl
             .split_first()
             .ok_or_else(|| std::io::Error::other("leerer Befehl"))?;
-        std::process::Command::new(programm)
+        let mut kind = std::process::Command::new(programm)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
+            .spawn()?;
+        // Ein Browser, der nicht starten kann, endet sofort; einer, der läuft
+        // oder an ein offenes Fenster übergibt, endet nicht oder mit 0.
+        let ende = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < ende {
+            if let Some(status) = kind.try_wait()? {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other(format!("endete sofort, {status}")))
+                };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Ok(())
     }
 
     fn programm_finden(&self, name: &str) -> Option<PathBuf> {
@@ -515,6 +712,7 @@ mod tests {
         programme: Vec<(String, PathBuf)>,
         flatpaks: Vec<String>,
         aufrufe: RefCell<Vec<String>>,
+        start_scheitert: bool,
     }
 
     impl Umfeld for Attrappe {
@@ -532,6 +730,9 @@ mod tests {
             self.aufrufe
                 .borrow_mut()
                 .push(format!("start {}", befehl.join(" ")));
+            if self.start_scheitert {
+                return Err(std::io::Error::other("endete sofort, exit status: 1"));
+            }
             Ok(())
         }
         fn programm_finden(&self, name: &str) -> Option<PathBuf> {
@@ -555,6 +756,7 @@ mod tests {
             lokal: Some(ordner.join("Local")),
             laufzeit: None,
             konfig: None,
+            programme: Vec::new(),
         }
     }
 
@@ -574,7 +776,7 @@ mod tests {
             &umfeld,
             &b,
             Plattform::Linux,
-            Browser::Chromium,
+            Some(Browser::Chromium),
             false,
             programm,
             true,
@@ -587,11 +789,18 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
         assert_eq!(wert["path"], "/opt/quiver/quiver-browser");
         assert!(erweiterung_aktuell(&b.erweiterung(Plattform::Linux)));
+        let anleitung = b.eigener_ordner(Plattform::Linux).join("anleitung.html");
+        let url = url::Url::from_file_path(&anleitung).unwrap();
         assert_eq!(
             umfeld.aufrufe.borrow().as_slice(),
-            ["start /usr/bin/chromium-browser chrome://extensions"]
+            [format!(
+                "start /usr/bin/chromium-browser chrome://extensions {url}"
+            )]
         );
-        assert!(stand(&b, Plattform::Linux, Browser::Chromium).host_eingetragen);
+        let seite = std::fs::read_to_string(&anleitung).unwrap();
+        let ordner = b.erweiterung(Plattform::Linux).display().to_string();
+        assert!(seite.contains(&ordner), "Anleitung nennt den Ordner");
+        assert!(stand(&b, Plattform::Linux, Some(Browser::Chromium)).host_eingetragen);
 
         let e = entfernen(&umfeld, &b, Plattform::Linux);
         assert_eq!(e.fehler, None);
@@ -612,7 +821,7 @@ mod tests {
             &umfeld,
             &b,
             Plattform::Linux,
-            Browser::Brave,
+            Some(Browser::Brave),
             false,
             programm,
             false,
@@ -624,7 +833,7 @@ mod tests {
             &umfeld,
             &b,
             Plattform::Linux,
-            Browser::Brave,
+            Some(Browser::Brave),
             true,
             programm,
             true,
@@ -659,12 +868,19 @@ mod tests {
     fn windows_traegt_die_registry_ein() {
         let tmp = tempfile::tempdir().unwrap();
         let b = basis(tmp.path());
+        // Brave liegt unter %LOCALAPPDATA% (die Attrappe: `Local`).
+        let brave = tmp
+            .path()
+            .join("Local")
+            .join(Browser::Brave.ort(Plattform::Windows).programme[0]);
+        std::fs::create_dir_all(brave.parent().unwrap()).unwrap();
+        std::fs::write(&brave, "").unwrap();
         let umfeld = Attrappe::default();
         let e = einrichten(
             &umfeld,
             &b,
             Plattform::Windows,
-            Browser::Brave,
+            Some(Browser::Brave),
             false,
             Path::new(r"C:\q\quiver-browser.exe"),
             false,
@@ -688,17 +904,24 @@ mod tests {
     fn mac_legt_das_manifest_in_application_support() {
         let tmp = tempfile::tempdir().unwrap();
         let b = basis(tmp.path());
-        let umfeld = Attrappe::default();
+        // Chrome im eigenen ~/Applications.
+        let chrome = tmp
+            .path()
+            .join("Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
+        let umfeld = Attrappe {
+            programme: vec![(chrome.to_string_lossy().into_owned(), chrome.clone())],
+            ..Attrappe::default()
+        };
         let e = einrichten(
             &umfeld,
             &b,
             Plattform::Mac,
-            Browser::Chrome,
+            Some(Browser::Chrome),
             false,
             Path::new("/Applications/quiver/quiver-browser"),
             false,
         );
-        assert_eq!(e.fehler, None);
+        assert_eq!(e.fehler, None, "{:?}", e.zeilen);
         assert!(tmp
             .path()
             .join("Library/Application Support/Google/Chrome/NativeMessagingHosts/quiver_browser.json")
@@ -709,12 +932,15 @@ mod tests {
     fn auffrischen_zieht_den_pfad_nach() {
         let tmp = tempfile::tempdir().unwrap();
         let b = basis(tmp.path());
-        let umfeld = Attrappe::default();
+        let umfeld = Attrappe {
+            programme: vec![("microsoft-edge".into(), "/usr/bin/microsoft-edge".into())],
+            ..Attrappe::default()
+        };
         einrichten(
             &umfeld,
             &b,
             Plattform::Linux,
-            Browser::Edge,
+            Some(Browser::Edge),
             false,
             Path::new("/alt/quiver-browser"),
             false,
@@ -793,6 +1019,186 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn ohne_anzeige_startet_linux_ueber_systemd_run() {
+        let befehl = vec![
+            "/usr/bin/chromium-browser".to_string(),
+            "chrome://extensions".into(),
+        ];
+        let run = Path::new("/usr/bin/systemd-run");
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Linux, false, Some(run)).join(" "),
+            "/usr/bin/systemd-run --user --quiet --collect -- /usr/bin/chromium-browser chrome://extensions"
+        );
+        // Mit Anzeige, ohne systemd-run oder auf anderen Systemen: unverändert.
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Linux, true, Some(run)),
+            befehl
+        );
+        assert_eq!(startbefehl(&befehl, Plattform::Linux, false, None), befehl);
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Mac, false, Some(run)),
+            befehl
+        );
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Windows, false, Some(run)),
+            befehl
+        );
+    }
+
+    #[test]
+    fn anleitung_maskiert_den_pfad() {
+        let seite = anleitung_html(Browser::Edge, Path::new("/tmp/<a&b>/erweiterung"));
+        assert!(seite.contains("/tmp/&lt;a&amp;b&gt;/erweiterung"));
+        assert!(seite.contains("edge://extensions") && seite.contains("Microsoft Edge"));
+        assert!(!seite.contains("<a&b>"));
+    }
+
+    #[test]
+    fn scheitert_der_start_meldet_einrichten_einen_fehler() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = basis(tmp.path());
+        let umfeld = Attrappe {
+            programme: vec![(
+                "chromium-browser".into(),
+                "/usr/bin/chromium-browser".into(),
+            )],
+            start_scheitert: true,
+            ..Attrappe::default()
+        };
+        let e = einrichten(
+            &umfeld,
+            &b,
+            Plattform::Linux,
+            Some(Browser::Chromium),
+            false,
+            Path::new("/opt/quiver/quiver-browser"),
+            true,
+        );
+        let text = e.fehler.expect("Fehler, damit quiver etwas zeigt");
+        assert!(
+            text.contains("chrome://extensions") && text.contains("anleitung.html"),
+            "{text}"
+        );
+        // Die Dateien liegen trotzdem.
+        assert!(erweiterung_aktuell(&b.erweiterung(Plattform::Linux)));
+    }
+
+    fn zwei_browser() -> Attrappe {
+        Attrappe {
+            programme: vec![
+                ("microsoft-edge".into(), "/usr/bin/microsoft-edge".into()),
+                ("chromium".into(), "/usr/bin/chromium".into()),
+            ],
+            ..Attrappe::default()
+        }
+    }
+
+    #[test]
+    fn automatisch_traegt_alle_ein_und_oeffnet_den_ersten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = basis(tmp.path());
+        let umfeld = zwei_browser();
+        let p = Path::new("/opt/quiver/quiver-browser");
+        let e = einrichten(&umfeld, &b, Plattform::Linux, None, false, p, true);
+        assert_eq!(e.fehler, None, "{:?}", e.zeilen);
+        for browser in [Browser::Edge, Browser::Chromium] {
+            assert!(
+                stand(&b, Plattform::Linux, Some(browser)).host_eingetragen,
+                "{browser:?}"
+            );
+        }
+        assert!(!stand(&b, Plattform::Linux, Some(Browser::Chrome)).host_eingetragen);
+        assert!(stand(&b, Plattform::Linux, None).host_eingetragen);
+        let aufrufe = umfeld.aufrufe.borrow();
+        assert!(
+            aufrufe[0].starts_with("start /usr/bin/microsoft-edge edge://extensions"),
+            "{aufrufe:?}"
+        );
+        assert!(
+            e.zeilen
+                .iter()
+                .any(|z| z == "Eingetragen in: Microsoft Edge, Chromium."),
+            "{:?}",
+            e.zeilen
+        );
+    }
+
+    #[test]
+    fn gewaehlt_wird_der_gewaehlte_geoeffnet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = basis(tmp.path());
+        let umfeld = zwei_browser();
+        let p = Path::new("/opt/quiver/quiver-browser");
+        let e = einrichten(
+            &umfeld,
+            &b,
+            Plattform::Linux,
+            Some(Browser::Chromium),
+            false,
+            p,
+            true,
+        );
+        assert_eq!(e.fehler, None);
+        assert!(
+            umfeld.aufrufe.borrow()[0].starts_with("start /usr/bin/chromium chrome://extensions")
+        );
+    }
+
+    #[test]
+    fn ein_nicht_installierter_browser_wird_gemeldet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = basis(tmp.path());
+        let umfeld = zwei_browser();
+        let p = Path::new("/opt/quiver/quiver-browser");
+        let e = einrichten(
+            &umfeld,
+            &b,
+            Plattform::Linux,
+            Some(Browser::Brave),
+            false,
+            p,
+            true,
+        );
+        let text = e.fehler.unwrap();
+        assert!(
+            text.starts_with("Brave ist auf diesem Gerät nicht installiert"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Gefunden: Microsoft Edge, Chromium"),
+            "{text}"
+        );
+        assert!(umfeld.aufrufe.borrow().is_empty(), "nichts gestartet");
+        assert!(
+            !stand(&b, Plattform::Linux, None).host_eingetragen,
+            "nichts eingetragen"
+        );
+
+        let leer = Attrappe::default();
+        let e = einrichten(&leer, &b, Plattform::Linux, None, false, p, true);
+        assert!(e
+            .fehler
+            .unwrap()
+            .starts_with("Kein Chromium-Browser gefunden"));
+    }
+
+    #[test]
+    fn automatisch_ueberspringt_ein_flatpak_ohne_freigabe() {
+        let funde = vec![
+            (
+                Browser::Chrome,
+                vec![Installation::Flatpak("com.google.Chrome".into())],
+            ),
+            (
+                Browser::Chromium,
+                vec![Installation::Nativ("/usr/bin/chromium".into())],
+            ),
+        ];
+        assert_eq!(waehlen(None, &funde, false), Ok(Browser::Chromium));
+        assert_eq!(waehlen(None, &funde, true), Ok(Browser::Chrome));
     }
 }
 

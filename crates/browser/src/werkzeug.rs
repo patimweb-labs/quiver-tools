@@ -25,6 +25,8 @@ pub const NAME: &str = "browser";
 pub const TITEL: &str = "Browser";
 
 pub const FELD_BROWSER: &str = "browser";
+/// Wert des Feldes `browser`, wenn quiver-browser selbst wählt.
+pub const AUTOMATISCH: &str = "automatisch";
 pub const FELD_SPERRLISTE: &str = "blocklist";
 pub const FELD_JAVASCRIPT: &str = "javascript";
 pub const FELD_AUFZEICHNEN: &str = "record";
@@ -38,7 +40,8 @@ pub struct BrowserWerkzeug;
 /// Die Einstellungen aus dem Zugang, schon gelesen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Einstellungen {
-    pub browser: Browser,
+    /// `None` = automatisch: der erste installierte Chromium-Browser.
+    pub browser: Option<Browser>,
     pub schreiben: bool,
     pub sperrliste: Vec<String>,
     pub javascript: bool,
@@ -50,7 +53,7 @@ pub struct Einstellungen {
 impl Default for Einstellungen {
     fn default() -> Self {
         Einstellungen {
-            browser: Browser::Chrome,
+            browser: None,
             schreiben: false,
             sperrliste: Vec::new(),
             javascript: false,
@@ -69,7 +72,7 @@ impl Einstellungen {
         Einstellungen {
             browser: wert(FELD_BROWSER)
                 .and_then(Browser::aus_kennung)
-                .unwrap_or(standard.browser),
+                .or(standard.browser),
             schreiben: quiver_tools_kern::schalter_aus(wert(FELD_SCHREIBEN)),
             sperrliste: crate::regeln::sperrliste_lesen(wert(FELD_SPERRLISTE).unwrap_or("")),
             javascript: quiver_tools_kern::schalter_aus(wert(FELD_JAVASCRIPT)),
@@ -117,14 +120,19 @@ impl Werkzeug for BrowserWerkzeug {
                 name: FELD_BROWSER,
                 titel: "Browser",
                 art: FeldArt::Auswahl(
-                    Browser::ALLE
-                        .iter()
-                        .map(|b| (b.kennung().to_string(), b.anzeige().to_string()))
+                    std::iter::once((AUTOMATISCH.to_string(), "Automatisch".to_string()))
+                        .chain(
+                            Browser::ALLE
+                                .iter()
+                                .map(|b| (b.kennung().to_string(), b.anzeige().to_string())),
+                        )
                         .collect(),
                 ),
                 pflicht: true,
-                standard: Some("chrome"),
-                hilfe: "In diesen Browser richtet „Einrichten“ die Erweiterung ein.",
+                standard: Some(AUTOMATISCH),
+                hilfe: "„Einrichten“ trägt quiver in jeden installierten Chromium-Browser ein und \
+                        öffnet diesen. „Automatisch“ nimmt den ersten, den es findet; ein Browser, \
+                        der nicht installiert ist, wird gemeldet.",
                 link: None,
             },
             Feld {
@@ -215,7 +223,11 @@ impl Werkzeug for BrowserWerkzeug {
         let mut bericht = Bericht::neu();
         bericht.ok(
             format!("Erweiterung {}", info.version),
-            format!("{} · {}", einstellungen.browser.anzeige(), info.browser),
+            format!(
+                "{} · {}",
+                crate::orte::anzeige_von(einstellungen.browser),
+                info.browser
+            ),
         );
         Ok(bericht.text())
     }
@@ -250,7 +262,7 @@ mod tests {
             (FELD_AUFZEICHNEN, "aus"),
             (FELD_SKRIPT_ORDNER, " /tmp/skripte "),
         ]));
-        assert_eq!(e.browser, Browser::Brave);
+        assert_eq!(e.browser, Some(Browser::Brave));
         assert!(e.schreiben);
         assert_eq!(e.sperrliste, vec!["bank.de", "admin.example.com"]);
         assert!(!e.aufzeichnen);

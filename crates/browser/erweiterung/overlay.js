@@ -58,10 +58,11 @@ ${q.thema.css()}
    das Schild. Gesetzt wird nur transform. */
 .zeiger { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity var(--qv-normal); }
 .zeiger svg { display: block; overflow: visible; transition: transform var(--qv-schnell) ease-out;
-  transform-origin: 4px 3px; filter: drop-shadow(0 1.5px 2px rgba(0,0,0,.4)); }
+  transform-origin: 4px 3px; filter: drop-shadow(.6px 1.2px 1.4px rgba(0,0,0,.35)) drop-shadow(1px 2.5px 4px rgba(0,0,0,.2)); }
 .zeiger.drueckt svg { transform: scale(.86); }
-.zeiger .rand { fill: var(--qv-rand); stroke: var(--qv-rand); stroke-width: 3; stroke-linejoin: round; }
-.zeiger .koerper { fill: var(--qv-akzent); stroke: var(--qv-akzent-tief); stroke-width: .5; stroke-linejoin: round; }
+/* Wie der Systemzeiger: schwarzer Körper, weißer Rand – auf jeder Seite lesbar. */
+.zeiger .rand { fill: var(--qv-rand); stroke: var(--qv-rand); stroke-width: 1.9; stroke-linejoin: round; }
+.zeiger .koerper { fill: var(--qv-zeiger); }
 .schild { position: absolute; left: 22px; top: 25px; padding: 2px 7px; white-space: nowrap;
   background: var(--qv-akzent); color: var(--qv-auf-akzent); font-weight: 600; font-size: 11px;
   letter-spacing: .02em; }
@@ -98,13 +99,16 @@ ${q.thema.css()}
   .ring { animation-duration: 1ms; }
 }`;
 
-  /** Eigener Pfeil (24er Raster, Spitze bei 4/3.2), abgerundet über Kurven und `round`-Ecken. */
-  const PFEIL_D = "M4 3.2 L4 18.4 Q4 19.5 4.9 18.9 L8 16 L10.4 21 Q10.9 22 11.9 21.6 L12.8 21.2 " +
-    "Q13.8 20.7 13.3 19.8 L10.9 14.9 L15.2 14.6 Q16.3 14.5 15.6 13.7 L5.1 2.6 Q4 1.9 4 3.2 Z";
+  /**
+   * Eigener Pfeil nach der Bauart des KDE-Systemzeigers (24er Raster): gerade
+   * Kanten, breiter Körper, kurzer schräger Stiel mit rundem Ende. Spitze bei
+   * 4/3. Der weiße Rand ist ein runder Strich um dieselbe Form.
+   */
+  const PFEIL_D = "M4 3 L4 18.5 L7.3 16.9 L9.4 19.9 A1.3 1.3 0 0 0 11.75 19 L11.5 15 L15 13.95 Z";
   const PFEIL = `<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
 <path class="rand" d="${PFEIL_D}"/><path class="koerper" d="${PFEIL_D}"/></svg>`;
   /** Wo die Spitze im gezeichneten Pfeil liegt (26 px für 24er Raster). */
-  const SPITZE = { x: 4 * 26 / 24, y: 3.2 * 26 / 24 };
+  const SPITZE = { x: 4 * 26 / 24, y: 3 * 26 / 24 };
 
   /** @type {null | ReturnType<typeof bauen>} */
   let teile = null;

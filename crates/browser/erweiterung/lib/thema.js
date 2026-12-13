@@ -18,7 +18,8 @@
     "--qv-akzent-weich": "rgba(46, 230, 200, 0.35)",
     "--qv-akzent-hell": "#7CF0DC", // tuerkis.300
     "--qv-akzent-tief": "#0B8478", // tuerkis.600
-    "--qv-rand": "#FFFDF8", // neutral.0 – Rand des Zeigers
+    "--qv-rand": "#FFFFFF", // Rand des Zeigers – reines Weiß wie der Systemzeiger
+    "--qv-zeiger": "#05070A", // neutral.1000 – Körper des Zeigers
     "--qv-flaeche": "#0E1319", // color.bg.panel (neutral.900)
     "--qv-text": "#E9E5DC", // color.text.default (neutral.100)
     "--qv-text-leise": "#98A3AF", // neutral.300
@@ -31,7 +32,8 @@
     "--qv-akzent-weich": "rgba(10, 110, 99, 0.28)",
     "--qv-akzent-hell": "#16B7A5", // tuerkis.500
     "--qv-akzent-tief": "#062B27", // tuerkis.900
-    "--qv-rand": "#FFFDF8", // neutral.0 – Rand des Zeigers
+    "--qv-rand": "#FFFFFF", // Rand des Zeigers – reines Weiß wie der Systemzeiger
+    "--qv-zeiger": "#05070A", // neutral.1000 – Körper des Zeigers
     "--qv-flaeche": "#FFFDF8", // color.bg.panel (neutral.0)
     "--qv-text": "#0E1319", // color.text.default (neutral.900)
     "--qv-text-leise": "#3E4C5A", // neutral.500

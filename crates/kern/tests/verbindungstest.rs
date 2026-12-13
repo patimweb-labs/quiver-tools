@@ -52,6 +52,11 @@ fn programme() -> Vec<Programm> {
             "Confluence meldet sich mit Token an einer Site an",
         ),
         bau(
+            &quiver_browser::BrowserWerkzeug,
+            false,
+            "der Browser hat keinen Zugang; „Einrichten“ und „Status“ hängen am Knopf (anmeldung)",
+        ),
+        bau(
             &quiver_devops::Devops,
             true,
             "DevOps prüft den PAT an einer Organisation",

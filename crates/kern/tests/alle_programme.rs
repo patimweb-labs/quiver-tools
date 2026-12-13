@@ -82,6 +82,14 @@ fn programme() -> Vec<Programm> {
             felder: zephyr.felder(),
             werkzeuge: quiver_zephyr::ZephyrServer::neu(ohne_zugang(&zephyr)).werkzeuge(),
         },
+        Programm {
+            titel: "Browser",
+            felder: quiver_browser::BrowserWerkzeug.felder(),
+            werkzeuge: quiver_browser::BrowserServer::neu(ohne_zugang(
+                &quiver_browser::BrowserWerkzeug,
+            ))
+            .werkzeuge(),
+        },
     ]
 }
 

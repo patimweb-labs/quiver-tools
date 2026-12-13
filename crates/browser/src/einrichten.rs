@@ -263,6 +263,18 @@ pub fn einrichten(
         return e;
     }
 
+    // quiver zeigt die Ausgabe eines erfolgreichen Befehls nicht an – darum
+    // öffnet der Browser neben der Erweiterungsseite eine Anleitung mit dem
+    // Ordner, der beim Laden zu wählen ist.
+    let anleitung = basis.eigener_ordner(plattform).join("anleitung.html");
+    let anleitung_url = std::fs::write(&anleitung, anleitung_html(browser, &erweiterung))
+        .ok()
+        .and_then(|_| url::Url::from_file_path(&anleitung).ok())
+        .map(String::from);
+    if let (Some(url), Some(befehl)) = (&anleitung_url, starten.as_mut()) {
+        befehl.push(url.clone());
+    }
+
     let mut zeilen = vec![
         format!("Eingerichtet für {} – jetzt die Erweiterung einmal laden:", browser.anzeige()),
         format!("  1. {} öffnen (geht gleich auf).", browser.erweiterungsseite()),
@@ -277,15 +289,81 @@ pub fn einrichten(
     e.zeilen = zeilen;
     if oeffnen {
         if let Some(befehl) = starten {
-            if umfeld.starten(&befehl).is_err() {
-                e.und(format!(
-                    "Den Browser bitte selbst öffnen: {}",
-                    browser.erweiterungsseite()
+            if let Err(fehler) = umfeld.starten(&befehl) {
+                // Ein Fehler, damit die Karte in quiver etwas zeigt: die Dateien
+                // liegen, nur das Öffnen ging nicht.
+                e.fehler = Some(format!(
+                    "{} ließ sich nicht öffnen ({fehler}). Bitte selbst öffnen: {}{}",
+                    browser.anzeige(),
+                    browser.erweiterungsseite(),
+                    anleitung_url
+                        .map(|u| format!(" – Anleitung: {u}"))
+                        .unwrap_or_default()
                 ));
             }
         }
     }
     e
+}
+
+/// Die Anleitungsseite, die `einrichten` neben der Erweiterungsseite öffnet.
+pub fn anleitung_html(browser: Browser, erweiterung: &Path) -> String {
+    let maskieren = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let ordner = maskieren(&erweiterung.display().to_string());
+    let seite = browser.erweiterungsseite();
+    format!(
+        r#"<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>quiver – Erweiterung laden</title>
+<style>
+:root {{ color-scheme: light dark; font-family: system-ui, sans-serif; }}
+body {{ max-width: 44rem; margin: 3rem auto; padding: 0 1.5rem; line-height: 1.6; }}
+code {{ font-size: 1.05em; padding: .15em .4em; border: 1px solid #8884; user-select: all; word-break: break-all; }}
+li {{ margin: .6em 0; }}
+</style></head><body>
+<h1>quiver-Erweiterung laden</h1>
+<p>Einmal je Browser – danach steuert quiver {anzeige} über die Tab-Gruppe „quiver“.</p>
+<ol>
+<li>Den Tab <code>{seite}</code> öffnen (liegt daneben).</li>
+<li>Oben rechts <b>Entwicklermodus</b> einschalten.</li>
+<li><b>Entpackte Erweiterung laden</b> und diesen Ordner wählen:<br><code>{ordner}</code></li>
+<li>In quiver beim Browser auf „Erneut prüfen“ – dann steht dort „angemeldet“.</li>
+</ol>
+<p>Nach einem Update von quiver-tools genügt bei der Erweiterung „quiver“ ein Klick auf <b>Neu laden</b>.</p>
+</body></html>
+"#,
+        anzeige = maskieren(browser.anzeige()),
+    )
+}
+
+/// Wie der Browser gestartet wird. Unter Linux gibt quiver einem Werkzeug
+/// weder `DISPLAY` noch `WAYLAND_DISPLAY` mit (Umgebung als Whitelist); ein
+/// Browser ohne beides beendet sich sofort. Dann übernimmt `systemd-run
+/// --user`: der Dienst läuft mit der Umgebung der Sitzung.
+pub fn startbefehl(
+    befehl: &[String],
+    plattform: Plattform,
+    hat_anzeige: bool,
+    systemd_run: Option<&Path>,
+) -> Vec<String> {
+    match (plattform, hat_anzeige, systemd_run) {
+        (Plattform::Linux, false, Some(run)) => {
+            let mut neu = vec![
+                run.to_string_lossy().into_owned(),
+                "--user".into(),
+                "--quiet".into(),
+                "--collect".into(),
+                "--".into(),
+            ];
+            neu.extend(befehl.iter().cloned());
+            neu
+        }
+        _ => befehl.to_vec(),
+    }
 }
 
 /// Den Host für einen nativen Browser eintragen.
@@ -444,16 +522,38 @@ impl Umfeld for System {
     }
 
     fn starten(&self, befehl: &[String]) -> std::io::Result<()> {
+        let hat_anzeige = ["DISPLAY", "WAYLAND_DISPLAY"]
+            .iter()
+            .any(|n| std::env::var_os(n).is_some_and(|w| !w.is_empty()));
+        let befehl = startbefehl(
+            befehl,
+            Plattform::jetzt(),
+            hat_anzeige,
+            self.programm_finden("systemd-run").as_deref(),
+        );
         let (programm, args) = befehl
             .split_first()
             .ok_or_else(|| std::io::Error::other("leerer Befehl"))?;
-        std::process::Command::new(programm)
+        let mut kind = std::process::Command::new(programm)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
+            .spawn()?;
+        // Ein Browser, der nicht starten kann, endet sofort; einer, der läuft
+        // oder an ein offenes Fenster übergibt, endet nicht oder mit 0.
+        let ende = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while std::time::Instant::now() < ende {
+            if let Some(status) = kind.try_wait()? {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::other(format!("endete sofort, {status}")))
+                };
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Ok(())
     }
 
     fn programm_finden(&self, name: &str) -> Option<PathBuf> {
@@ -515,6 +615,7 @@ mod tests {
         programme: Vec<(String, PathBuf)>,
         flatpaks: Vec<String>,
         aufrufe: RefCell<Vec<String>>,
+        start_scheitert: bool,
     }
 
     impl Umfeld for Attrappe {
@@ -532,6 +633,9 @@ mod tests {
             self.aufrufe
                 .borrow_mut()
                 .push(format!("start {}", befehl.join(" ")));
+            if self.start_scheitert {
+                return Err(std::io::Error::other("endete sofort, exit status: 1"));
+            }
             Ok(())
         }
         fn programm_finden(&self, name: &str) -> Option<PathBuf> {
@@ -587,10 +691,17 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
         assert_eq!(wert["path"], "/opt/quiver/quiver-browser");
         assert!(erweiterung_aktuell(&b.erweiterung(Plattform::Linux)));
+        let anleitung = b.eigener_ordner(Plattform::Linux).join("anleitung.html");
+        let url = url::Url::from_file_path(&anleitung).unwrap();
         assert_eq!(
             umfeld.aufrufe.borrow().as_slice(),
-            ["start /usr/bin/chromium-browser chrome://extensions"]
+            [format!(
+                "start /usr/bin/chromium-browser chrome://extensions {url}"
+            )]
         );
+        let seite = std::fs::read_to_string(&anleitung).unwrap();
+        let ordner = b.erweiterung(Plattform::Linux).display().to_string();
+        assert!(seite.contains(&ordner), "Anleitung nennt den Ordner");
         assert!(stand(&b, Plattform::Linux, Browser::Chromium).host_eingetragen);
 
         let e = entfernen(&umfeld, &b, Plattform::Linux);
@@ -793,6 +904,71 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn ohne_anzeige_startet_linux_ueber_systemd_run() {
+        let befehl = vec![
+            "/usr/bin/chromium-browser".to_string(),
+            "chrome://extensions".into(),
+        ];
+        let run = Path::new("/usr/bin/systemd-run");
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Linux, false, Some(run)).join(" "),
+            "/usr/bin/systemd-run --user --quiet --collect -- /usr/bin/chromium-browser chrome://extensions"
+        );
+        // Mit Anzeige, ohne systemd-run oder auf anderen Systemen: unverändert.
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Linux, true, Some(run)),
+            befehl
+        );
+        assert_eq!(startbefehl(&befehl, Plattform::Linux, false, None), befehl);
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Mac, false, Some(run)),
+            befehl
+        );
+        assert_eq!(
+            startbefehl(&befehl, Plattform::Windows, false, Some(run)),
+            befehl
+        );
+    }
+
+    #[test]
+    fn anleitung_maskiert_den_pfad() {
+        let seite = anleitung_html(Browser::Edge, Path::new("/tmp/<a&b>/erweiterung"));
+        assert!(seite.contains("/tmp/&lt;a&amp;b&gt;/erweiterung"));
+        assert!(seite.contains("edge://extensions") && seite.contains("Microsoft Edge"));
+        assert!(!seite.contains("<a&b>"));
+    }
+
+    #[test]
+    fn scheitert_der_start_meldet_einrichten_einen_fehler() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = basis(tmp.path());
+        let umfeld = Attrappe {
+            programme: vec![(
+                "chromium-browser".into(),
+                "/usr/bin/chromium-browser".into(),
+            )],
+            start_scheitert: true,
+            ..Attrappe::default()
+        };
+        let e = einrichten(
+            &umfeld,
+            &b,
+            Plattform::Linux,
+            Browser::Chromium,
+            false,
+            Path::new("/opt/quiver/quiver-browser"),
+            true,
+        );
+        let text = e.fehler.expect("Fehler, damit quiver etwas zeigt");
+        assert!(
+            text.contains("chrome://extensions") && text.contains("anleitung.html"),
+            "{text}"
+        );
+        // Die Dateien liegen trotzdem.
+        assert!(erweiterung_aktuell(&b.erweiterung(Plattform::Linux)));
     }
 }
 

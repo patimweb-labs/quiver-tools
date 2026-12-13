@@ -25,7 +25,12 @@ window.
 1. quiver window → **Tools → Browser**: choose the browser, then press the
    button (the client shows the `anmeldung` contract; it runs `einrichten`).
 2. quiver-browser writes the extension to its own folder, registers the
-   native host and opens the browser's extensions page.
+   native host and opens the browser with two tabs: the extensions page and
+   a short guide (`anleitung.html`) that names the folder to load — quiver
+   does not show the output of a successful command. Without `DISPLAY` and
+   `WAYLAND_DISPLAY` (quiver passes only a whitelist of variables) the
+   browser is started through `systemd-run --user` on Linux; if it still
+   ends at once, the button reports an error with the address to open.
 3. In the browser: switch on **Developer mode**, click **Load unpacked** and
    pick the folder that `einrichten` printed.
 4. `status` (the same button) now says “Verbunden”.

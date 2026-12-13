@@ -78,7 +78,7 @@ Lesend (`read_only_hint`):
 |---|---|
 | `browser_status` | Browser, Erweiterung verbunden?, Version, Schalter |
 | `browser_tabs` | Tabs der Gruppe „quiver“ (ID, Titel, URL, aktiv) |
-| `browser_lesen` | Barrierefreiheitsbaum des Tabs (CDP `Accessibility.getFullAXTree`), gekürzt, mit Referenzen; optional nur sichtbarer Bereich, `max_zeichen` |
+| `browser_lesen` | eigener DOM-Spaziergang im Seitenkontext (`erweiterung/lib/seitenleser.js`): eine Zeile je Element, stabile Marken `r<N>`, verborgene Geheimfelder; `filter` (`alle`/`bedienbar`), `tiefe`, `ref` (Teilbaum), `max_zeichen` |
 | `browser_text` | Seitentext (lesbarer Inhalt), `max_zeichen` |
 | `browser_screenshot` | PNG (MCP-Bildinhalt), optional ein Element |
 | `browser_konsole` (B3) | Konsolenmeldungen seit dem letzten Aufruf, Filter Stufe/Text |
@@ -105,11 +105,46 @@ Verändernd (`destructive_hint`):
 - `hintergrund.js` (Service Worker): Verbindung zum Native Host halten (MV3 beendet Worker:
   `connectNative` hält ihn wach; nach Abbruch neu verbinden mit Rückoff), Anfragen
   ausführen, `chrome.debugger` nur für die Dauer eines Aufrufs + 10 s anhängen.
-- `overlay.js` (Content-Script, Shadow DOM): Rahmen, Zeiger, Statuszeile, Stopp.
+- `overlay.js` (Content-Script, Shadow DOM, **fertig als Prototyp**): Rahmen, Zeiger mit
+  Schild, Klick-Ring, Markierung, Leiste mit Stopp. Der Zeiger fährt **ursächlich**:
+  `overlay.fahren()` erfüllt sich erst bei Ankunft, dann folgt der CDP-Klick.
+  Vorführung ohne Erweiterung: `erweiterung/demo/index.html`.
 - `popup.html`: verbunden ja/nein, Version, „Freigeben“ nach einem Stopp.
 - `lib/*.js`: reine Funktionen (Baum kürzen, Referenzen, Aktion → CDP-Befehle), getestet mit
   `node --test`.
 - Farben und Maße als CSS-Variablen aus `tokens/` (beim Bauen erzeugt, nicht von Hand).
+
+## Stabilität (CDP-Schicht im Service Worker)
+
+Hier liegt der eigentliche Aufwand. Jeder Punkt hat einen Test gegen die Attrappe.
+
+| Problem | Verhalten |
+|---|---|
+| Debugger wird abgehängt (DevTools, andere Erweiterung) | `senden_mit_wiederanhaengen`: erkennt „not attached“/„detached while handling“, hängt **einmal** neu an (parallele Anhänge zusammengefasst), sendet genau einmal erneut |
+| Seite wechselt mitten in der Aktion die Domain | Domain vor und nach jedem Befehl vergleichen; sonst `domain_gewechselt` mit „könnte schon ausgeführt sein“ |
+| Hintergrund-Tab rendert nicht | vor dem Screenshot wecken (`Emulation.setFocusEmulationEnabled`, notfalls Mini-Screenshot), höchstens drei Versuche |
+| Hänger/Absturz | jede CDP-Anfrage mit Frist (5 s), Meldung nennt Befehl und Tab: `cdp_zeitueberschreitung` |
+| `alert`/`confirm`/`prompt` blockiert Eingaben | `Page.javascriptDialogOpening` beobachten; offener Dialog wird gemeldet (`dialog_offen` mit Text) und nur auf Anweisung beantwortet |
+| `beforeunload` | gemeldet wie ein Dialog, Frist, Ergebnis `abgelehnt`/`verlassen` |
+| Element verschwunden | `ref_veraltet` mit „Seite neu lesen“ (Seitenleser, WeakRef) |
+| Seite bewegt sich vor dem Klick | Zeiger fährt, dann Ziel **neu** berechnen (`seitenleser.ziel`), bei Abweichung nachfahren; erst dann `Input.dispatchMouseEvent` |
+| Klick trifft etwas anderes | Treffer-Prüfung mit `elementFromPoint` (durch offene Shadow-Roots, höchstens 20 Ebenen): stimmt das Ziel nicht, `ziel_verdeckt` statt Klick |
+| Koordinaten außerhalb | Koordinaten gelten im Rahmen des **letzten Screenshots**; Umrechnung an genau einer Stelle (`screenshot → viewport`), außerhalb: `koordinate_ausserhalb` |
+
+**Fester Fehlerwortschatz:** `ref_veraltet`, `domain_gewechselt`, `cdp_zeitueberschreitung`,
+`dialog_offen`, `ziel_verdeckt`, `koordinate_ausserhalb`, `seite_gesperrt`,
+`schreiben_aus`, `angehalten`, `erweiterung_fehlt`. Jede Antwort mit Fehler beginnt mit dem
+Code; der Agent kann darauf reagieren, statt zu raten.
+
+**Nach jeder Aktion warten statt schlafen:** bis die Navigation steht oder 300 ms keine
+DOM-Änderung (MutationObserver), höchstens 5 s; die Antwort sagt, was passiert ist
+(`navigiert`, `geaendert`, `unveraendert`).
+
+**Screenshots:** JPEG, Güte 75, verkleinert auf höchstens 1568 px Kantenlänge; der Rahmen
+(`viewport` und `screenshot`-Größe, `dpr`) wird je Tab gemerkt.
+
+**`browser_stapel`:** mehrere Aufrufe in einem, nacheinander, Abbruch beim ersten Fehler;
+Koordinaten beziehen sich auf den Screenshot **vor** dem Stapel.
 
 ## Sicherheit
 

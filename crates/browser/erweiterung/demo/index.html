@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vorführung – quiver steuert</title>
+<!-- Eine beliebige Website als Bühne. Ihre Farben gehören zur „fremden“
+     Seite, nicht zu quiver; das Overlay bringt seine eigenen mit. -->
+<style>
+  body { margin: 0; font: 15px/1.5 Georgia, serif; background: #f4f1ea; color: #222; }
+  header { padding: 14px 32px; background: #fff; border-bottom: 1px solid #ddd; display: flex; gap: 24px; align-items: center; }
+  header strong { font-size: 18px; margin-right: auto; }
+  header a { color: #335; }
+  main { max-width: 760px; margin: 32px auto; padding: 0 24px; }
+  form { background: #fff; padding: 24px; border: 1px solid #ddd; display: grid; gap: 14px; }
+  label { display: grid; gap: 4px; font-size: 14px; }
+  input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid #bbb; background: #fff; }
+  button { font: inherit; padding: 9px 18px; background: #2d3a8c; color: #fff; border: 0; cursor: pointer; justify-self: start; }
+  .ergebnis { margin-top: 18px; padding: 12px 16px; background: #e6f4ea; border: 1px solid #b7dfc2; display: none; }
+  .ergebnis.da { display: block; }
+  pre { background: #fff; border: 1px solid #ddd; padding: 12px; font: 12px/1.4 ui-monospace, monospace; overflow: auto; max-height: 260px; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Kleine Reisebüro GmbH</strong>
+  <a href="#angebote">Angebote</a>
+  <a href="#kontakt">Kontakt</a>
+</header>
+<main>
+  <h1>Anfrage stellen</h1>
+  <p>Sagen Sie uns, wohin es gehen soll – wir melden uns innerhalb eines Tages.</p>
+  <form id="anfrage" onsubmit="event.preventDefault(); document.querySelector('.ergebnis').classList.add('da');">
+    <label>Name <input id="name" name="name" autocomplete="name" placeholder="Vor- und Nachname"></label>
+    <label>E-Mail <input id="mail" type="email" name="mail" placeholder="name@beispiel.de"></label>
+    <label>Passwort fürs Kundenkonto <input id="pw" type="password" value="geheim123"></label>
+    <label>Reiseziel
+      <select id="ziel"><option>bitte wählen</option><option>Lissabon</option><option>Kopenhagen</option><option>Triest</option></select>
+    </label>
+    <label>Wünsche <textarea id="wunsch" rows="2" placeholder="Zeitraum, Budget …"></textarea></label>
+    <label><span><input id="agb" type="checkbox"> Ich habe die Datenschutzhinweise gelesen</span></label>
+    <button id="senden" type="submit">Anfrage senden</button>
+  </form>
+  <div class="ergebnis">Danke! Ihre Anfrage ist eingegangen.</div>
+  <h2>Was der Agent liest</h2>
+  <pre id="baum">…</pre>
+</main>
+<script src="../lib/thema.js"></script>
+<script src="../lib/bewegung.js"></script>
+<script src="../lib/seitenleser.js"></script>
+<script src="../overlay.js"></script>
+<script src="regie.js"></script>
+</body>
+</html>

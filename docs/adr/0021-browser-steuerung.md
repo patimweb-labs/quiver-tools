@@ -31,7 +31,12 @@ Vier Fragen:
   Users, und genau die sind der Grund für das Tool.
 - **Die Erweiterung (Manifest V3)** steuert über `chrome.debugger` (Chrome DevTools
   Protocol je Tab): echte Maus- und Tastaturereignisse (`Input.dispatch*`, `isTrusted`),
-  Screenshots, Barrierefreiheitsbaum, Konsole, Netzwerk. Dazu `tabs`, `tabGroups`,
+  Screenshots, Konsole, Netzwerk.
+- **Gelesen wird mit einem eigenen DOM-Spaziergang**, nicht mit
+  `Accessibility.getFullAXTree`: schneller, in allen Chromium-Browsern gleich, und mit
+  **stabilen Marken** je Element (WeakMap/WeakRef), sodass `r7` über mehrere Lesevorgänge
+  derselbe Knopf bleibt. Preis: was nur im AXTree steht (Live-Regionen, berechnete Rollen
+  von Web-Components), sieht der Leser nicht. Dazu `tabs`, `tabGroups`,
   `scripting`, `nativeMessaging`, `storage`.
 
 Eine Erweiterung für alle Chromium-Browser – dieselben APIs. Firefox und Safari sind nicht

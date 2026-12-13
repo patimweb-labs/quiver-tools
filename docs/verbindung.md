@@ -45,6 +45,7 @@ dort fällt auf.
 | `quiver-dynamics` | an | fragt `WhoAmI` mit der Anmeldung; öffnet **keinen** Browser, ohne Anmeldung kommt der Hinweis auf „Anmelden“ |
 | `quiver-tonfeder` | an | `initialize` und `tools/list` an der laufenden Tonfeder-App (Adresse, Token) |
 | `quiver-blender` | an | fragt das Add-on im laufenden Blender (Host, Port) |
+| `quiver-browser` | **aus** | kein Zugang; „Einrichten“ und „Status“ hängen am Knopf (`anmeldung`), `status` prüft die Verbindung zur Erweiterung |
 | `quiver-drawio` | **aus** | Dateien in einem Ordner dieses Geräts, keine Verbindung |
 | `quiver-excalidraw` | **aus** | dito |
 | `quiver-skills` | **aus** | die Skills sind einbettet; keine Adresse, kein Konto |

@@ -29,12 +29,12 @@ Genau ein Zugang, kein Geheimnis.
 | Feld | Art | Standard | Quelle | Zweck |
 |---|---|---|---|---|
 | `browser` | Auswahl: `chrome`, `edge`, `brave`, `chromium`, `vivaldi` | `chrome` | `client` | welcher Browser eingerichtet und geöffnet wird |
-| `schreiben` | Schalter | aus | `client` | klicken, tippen, Formulare; ohne ihn nur lesen und navigieren |
-| `sperrliste` | Text (Domains, Komma) | leer | `server` | Seiten, auf denen das Tool nichts tut (z. B. Bank, Admin-Konsolen) |
+| `write` (Eintrag: `schreiben`) | Schalter | aus | `client` | klicken, tippen, Formulare; ohne ihn nur lesen und navigieren |
+| `blocklist` | Text (Domains, Komma) | leer | `server` | Seiten, auf denen das Tool nichts tut (z. B. Bank, Admin-Konsolen) |
 | `javascript` | Schalter | aus | `client` | `browser_js` (B3) |
-| `aufzeichnen` | Schalter | an | `client` | Schritte der Sitzung im Speicher mitschreiben (B4) |
-| `skript_ordner` | Ordner | leer | `client` | wohin `browser_als_skript` schreibt; leer = Code nur als Antwort |
-| `flatpak_freigeben` | Schalter | aus | `client` | Flatpak-Browser einrichten (ADR §3a): Manifest im Flatpak-Ordner, Startskript mit `flatpak-spawn --host`, `flatpak override --user --talk-name=org.freedesktop.Flatpak <app-id>` |
+| `record` | Schalter | an | `client` | Schritte der Sitzung im Speicher mitschreiben (B4) |
+| `script_folder` | Ordner | leer | `client` | wohin `browser_skript_speichern` schreibt; `browser_als_skript` gibt den Code immer als Antwort |
+| `flatpak` | Schalter | aus | `client` | Flatpak-Browser einrichten (ADR §3a): Manifest im Flatpak-Ordner, Startskript mit `flatpak-spawn --host`, `flatpak override --user --talk-name=org.freedesktop.Flatpak <app-id>` |
 
 Eintrag mit `anmeldung = { anmelden: ["einrichten"], status: ["status"], abmelden: ["entfernen"] }`
 und `verbindungstest = false`.
@@ -237,9 +237,19 @@ Koordinaten beziehen sich auf den Screenshot **vor** dem Stapel.
 - **Rauchtest (CI, später):** Chromium (nicht Marken-Chrome) mit `--load-extension` headless,
   eine lokale Testseite, `navigieren` → `lesen` → `klicken`.
 
+## Stand (2026-12-13)
+
+B1–B4 sind gebaut (`crates/browser`). Abweichungen vom Plan: ADR 0021, „Nachtrag“.
+Geprüft: Prüfbefehl, `node --test`, Integration (echter Host als Prozess mit einer Attrappe
+der Erweiterung; Server mit Attrappen-Kanal) und ein Durchlauf von Hand mit Chromium 158
+headless, geladener Erweiterung und echtem Native Host: öffnen, lesen, tippen (auch
+Passwort), auswählen, anhaken, Screenshot, klicken, prüfen, Playwright- und Selenium-Code,
+Abspielen. Nicht geprüft: Windows, macOS, Flatpak, sichtbares Fenster mit Stopp – siehe
+unten und `docs/offen.md`.
+
 ## Abnahmekriterien
 
-- [ ] Prüfbefehl grün, dazu `node --test` für die Erweiterung.
+- [x] Prüfbefehl grün, dazu `node --test` für die Erweiterung.
 - [ ] Am echten Gerät: Knopf im quiver-Fenster → Browser öffnet die Erweiterungsseite, Pfad
       liegt in der Zwischenablage, nach „Entpackte Erweiterung laden“ zeigt quiver
       „verbunden“.
@@ -249,9 +259,11 @@ Koordinaten beziehen sich auf den Screenshot **vor** dem Stapel.
       `entfernen` nimmt die Freigabe wieder zurück.
 - [ ] B4: Ein Agent füllt die Vorführseite aus, setzt eine Prüfung und gibt einen
       Playwright-Test aus, der ohne Änderung grün läuft; dasselbe als Selenium-Skript mit
-      Parametern. Kein Passwort im erzeugten Code.
+      Parametern. Kein Passwort im erzeugten Code. *(Code erzeugt und auf Syntax geprüft,
+      kein Passwort darin; ein Lauf mit installiertem Playwright/Selenium steht aus.)*
 - [ ] Nach einem Update von quiver-tools meldet `status` „Erweiterung neu laden“, und ein
       Klick auf „Neu laden“ genügt.
-- [ ] Kein Cookie, Token oder Passwort in Antwort, Log oder Testausgabe.
-- [ ] `docs/tools/browser.md`, `README.md` (Tabelle), `docs/offen.md` (Flatpak/Snap,
+- [x] Kein Cookie, Token oder Passwort in Antwort, Log oder Testausgabe (Tests prüfen das
+      Passwort in Aufzeichnung, Code und Abspielbericht).
+- [x] `docs/tools/browser.md`, `README.md` (Tabelle), `docs/offen.md` (Flatpak/Snap,
       Brave/Vivaldi unter Windows) angepasst.

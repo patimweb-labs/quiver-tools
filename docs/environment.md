@@ -41,6 +41,7 @@ uses the old name (right column) – see the section above.
 | --- | --- |
 | `QUIVER_ACCESS` | `QUIVER_ZUGAENGE` |
 | `QUIVER_SSH_DATA` | `QUIVER_SSH_DATEN` |
+| `BROWSER_WRITE` | `BROWSER_SCHREIBEN` |
 | `M365_WRITE` | `M365_SCHREIBEN` |
 | `M365_WRITE_MAIL` | `M365_SCHREIBEN_MAIL` |
 | `M365_WRITE_CALENDAR` | `M365_SCHREIBEN_KALENDER` |

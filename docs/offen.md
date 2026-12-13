@@ -118,3 +118,22 @@
 - [ ] rea: **kein Test für Windows und Linux lokal.** Der Rauchtest läuft in der CI auf jedem Läufer; geprüft ist er bisher nur auf macOS arm64. Der Windows-Ablauf (`%LOCALAPPDATA%`, `rename` über ein vorhandenes Verzeichnis) ist ungeprüft.
 - [ ] Skills: SEP-2640 (`io.modelcontextprotocol/skills`, `skills/list`, `skill://`-Resources) fehlt; der quiver-Client reicht noch keine Resources und Erweiterungen durch (ADR 0017).
 - [ ] Skills: `codex` ist kein Installationsziel, weil sein Skill-Ordner nicht geprüft ist. Sobald geprüft, in `Agent` aufnehmen.
+- [ ] Browser: am echten Gerät prüfen – Windows (Registry, Named Pipe, `reg.exe`), macOS
+  (Manifest unter `Application Support`, Socket unter `Library/Caches`), Flatpak-Chrome mit
+  „Flatpak-Browser freigeben“ und dessen Rücknahme. Bisher nur Linux mit nativem Chromium.
+- [ ] Browser: Registry-Schlüssel von Brave und Vivaldi unter Windows nicht verifiziert
+  (geschrieben werden der eigene und der von Chrome).
+- [ ] Browser: sichtbares Fenster von Hand prüfen – Rahmen, Zeiger, Leiste, **Stopp** und
+  „Wieder erlauben“ im Popup; Abbrechen im Debugger-Balken zählt als Stopp.
+- [ ] Browser: der Knopf heißt im quiver-Fenster „Anmelden“ (Vertrag `anmeldung`); eine
+  eigene Beschriftung („Einrichten“) braucht eine Änderung im Client.
+- [ ] Browser: ist die Erweiterung nicht verbunden, startet `quiver-browser` den Browser nicht
+  selbst – der Agent bekommt `[erweiterung_fehlt]` und den Hinweis.
+- [ ] Browser: `browser_tab_uebernehmen` (einen Tab des Users in die Gruppe holen) fehlt.
+- [ ] Browser: iframes – Inhaltsskripte laufen nur im obersten Dokument; Inhalte in iframes
+  sind nicht lesbar und nicht über Marken klickbar (Klick per x/y geht).
+- [ ] Browser: `file://`-Seiten brauchen in der Erweiterung „Zugriff auf Datei-URLs“.
+- [ ] Browser: Snap-Browser (Ubuntu) werden nicht eingerichtet.
+- [ ] Browser: erzeugten Playwright-Test und Selenium-Skript einmal mit installiertem
+  Playwright bzw. Selenium laufen lassen (heute nur Syntaxprüfung) – ein Rauchtest in der CI
+  mit Chromium wäre der nächste Schritt.

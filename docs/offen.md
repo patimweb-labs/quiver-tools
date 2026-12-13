@@ -137,3 +137,6 @@
 - [ ] Browser: erzeugten Playwright-Test und Selenium-Skript einmal mit installiertem
   Playwright bzw. Selenium laufen lassen (heute nur Syntaxprüfung) – ein Rauchtest in der CI
   mit Chromium wäre der nächste Schritt.
+- [ ] Browser: Passwortmanager (Bitwarden) – fremde Rahmen werden entfernt, solange quiver steuert;
+  sonst greift der Ersatz ohne Debugger. Mit 1Password, LastPass und anderen ungeprüft; bei Seiten,
+  die `isTrusted` prüfen, wirkt der Ersatz nicht.

@@ -207,12 +207,18 @@
   /** Bedienelemente, deren Text nicht zum Namen eines Labels gehört. */
   const STEUER = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON"]);
 
-  /** Text eines Elements ohne den Text darin liegender Bedienelemente. @param {Node} knoten */
+  /**
+   * Text eines Elements ohne den Text darin liegender Bedienelemente und ohne
+   * Verborgenes. `aria-hidden="true"` zählt nicht zum Namen – so wie im
+   * accname-Algorithmus, der verborgene Teilbäume überspringt.
+   * @param {Node} knoten
+   */
   function textOhneSteuer(knoten) {
     if (knoten.nodeType === 3) return knoten.textContent || "";
     if (knoten.nodeType !== 1) return "";
     const el = /** @type {Element} */ (knoten);
     if (STEUER.has(el.tagName) || UEBERSPRINGEN.has(el.tagName)) return "";
+    if (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("hidden")) return "";
     let text = "";
     for (const kind of Array.from(el.childNodes)) text += " " + textOhneSteuer(kind);
     return text;

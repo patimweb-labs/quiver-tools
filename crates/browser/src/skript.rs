@@ -1001,6 +1001,40 @@ mod tests {
     }
 
     #[test]
+    fn pruefung_wert_nimmt_den_wert_der_auswahlliste() {
+        // Aufgezeichnet wird der beobachtete DOM-Wert ("prt"), nicht die
+        // Beschriftung ("Porto") – `toHaveValue` vergleicht den Wert.
+        let combobox = Ziel {
+            rolle: "combobox".into(),
+            name: "Reiseziel".into(),
+            tag: "select".into(),
+            selektoren: vec![Selektor::Label {
+                wert: "Reiseziel".into(),
+                eindeutig: true,
+            }],
+            ..Ziel::default()
+        };
+        let a = erzeugen(
+            Format::Playwright,
+            Art::Test,
+            "Ziel geprüft",
+            &[Schritt::Pruefen {
+                pruefung: Pruefung::Wert {
+                    ziel: combobox,
+                    wert: "prt".into(),
+                },
+            }],
+        );
+        assert!(
+            a.code.contains(
+                "await expect(page.getByLabel(\"Reiseziel\", { exact: true })).toHaveValue(\"prt\");"
+            ),
+            "{}",
+            a.code
+        );
+    }
+
+    #[test]
     fn playwright_test() {
         let a = erzeugen(Format::Playwright, Art::Test, "Anmelden klappt", &ablauf());
         assert_eq!(a.dateiname, "anmelden-klappt.spec.ts");

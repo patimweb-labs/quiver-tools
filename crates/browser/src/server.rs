@@ -711,6 +711,14 @@ impl BrowserServer {
         }
         let antwort = self.kanal.rufen(befehl, args).await?;
         if e.aufzeichnen {
+            // Die Erweiterung darf den getippten Text berichtigen (ein
+            // Datumsfeld bekommt "2026-03-14" statt "14.03.2026"); ins Skript
+            // gehört der Wert, den das Feld wirklich hat.
+            let getippt = antwort
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or(getippt);
             if let Some(schritt) = aufzeichnung::schritt_aus(&antwort, getippt.as_deref()) {
                 self.aufzeichnung
                     .lock()
@@ -1138,11 +1146,19 @@ fn darstellen(befehl: &str, a: &Value) -> Ergebnis {
     let seite = || {
         let titel = s("titel");
         let url = s("url");
-        if titel.is_empty() && url.is_empty() {
+        let mut zeile = if titel.is_empty() && url.is_empty() {
             String::new()
         } else {
             format!("\nSeite: {titel} – {url}")
+        };
+        if a.get("ohne_debugger").and_then(Value::as_bool) == Some(true) {
+            zeile.push_str(
+                "\nHinweis: ohne Debugger ausgeführt – eine andere Erweiterung (z. B. ein \
+                 Passwortmanager) blendet sich in die Seite ein. Eingaben kamen per Skript; \
+                 prüfen, ob die Seite sie angenommen hat.",
+            );
         }
+        zeile
     };
     let ziel = |a: &Value| {
         a.get("ziel")

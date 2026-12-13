@@ -8,6 +8,23 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.14.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.13.0...v0.14.0) (2026-12-13)
+
+
+### Neu
+
+* **browser:** quiver-browser – sichtbare Browser-Steuerung mit Aufzeichnung (B1–B4) ([#59](https://github.com/patimweb-labs/quiver-tools/issues/59)) ([be091f2](https://github.com/patimweb-labs/quiver-tools/commit/be091f29065d9321af84a900ef24d1368ec7bbbd))
+
+
+### Behoben
+
+* **rea:** Node-Laufzeit vor jedem Start ausführbar halten ([#57](https://github.com/patimweb-labs/quiver-tools/issues/57)) ([b294005](https://github.com/patimweb-labs/quiver-tools/commit/b2940058410074a833b1068ae83c88d6dec1eb15))
+
+
+### Dokumentation
+
+* ADR 0021 und Aufgabe 40 – quiver-browser ([#58](https://github.com/patimweb-labs/quiver-tools/issues/58)) ([b412960](https://github.com/patimweb-labs/quiver-tools/commit/b4129608eab2aea3700ee427f99df88d314441e6))
+
 ## [0.13.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.12.1...v0.13.0) (2026-12-10)
 
 

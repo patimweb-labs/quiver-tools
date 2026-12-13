@@ -179,6 +179,19 @@ ${q.thema.css()}
       if (teile) teile.buehne.hidden = true;
     },
 
+    /**
+     * Für einen Screenshot kurz unsichtbar machen: der Agent soll die Seite
+     * sehen, nicht unseren Rahmen. @param {boolean} an
+     */
+    verbergen(an) {
+      if (teile) teile.host.style.visibility = an ? "hidden" : "";
+    },
+
+    /** Ist die Bühne gerade zu sehen? */
+    aktiv() {
+      return !!teile && !teile.buehne.hidden;
+    },
+
     /** Den laufenden Schritt in die Leiste schreiben. @param {string} text */
     status(text) {
       sicher().schritt.textContent = text;

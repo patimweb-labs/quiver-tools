@@ -51,10 +51,13 @@
     return Object.entries(werte).map(([k, v]) => `${k}: ${v};`).join(" ");
   }
 
-  /** CSS für `:host` – hell oder dunkel nach dem System. */
-  function css() {
-    return `:host { ${block(dunkel)} ${block(zeiten)} }
-@media (prefers-color-scheme: light) { :host { ${block(hell)} } }`;
+  /**
+   * CSS für `:host` (Overlay) oder `:root` (Popup) – hell oder dunkel nach
+   * dem System. @param {string} [wurzel]
+   */
+  function css(wurzel = ":host") {
+    return `${wurzel} { ${block(dunkel)} ${block(zeiten)} }
+@media (prefers-color-scheme: light) { ${wurzel} { ${block(hell)} } }`;
   }
 
   global.quiver = global.quiver || {};

@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>quiver</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<main class="karte">
+  <header><span class="punkt" id="punkt"></span><strong>quiver</strong></header>
+  <p id="stand" role="status">…</p>
+  <p id="hinweis" class="leise"></p>
+  <div class="knoepfe">
+    <button id="freigeben" type="button" hidden>Wieder erlauben</button>
+    <button id="neu" type="button">Neu verbinden</button>
+  </div>
+  <p class="leise">Der Agent arbeitet nur in der Tab-Gruppe „quiver“.</p>
+</main>
+<script src="lib/thema.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

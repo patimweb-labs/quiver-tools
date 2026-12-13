@@ -1,0 +1,15 @@
+/* SPDX-License-Identifier: MIT */
+/* Farben kommen aus lib/thema.js (Token von mcp-quiver), hier nur Struktur. */
+body { margin: 0; background: var(--qv-flaeche); color: var(--qv-text);
+  font: 13px/1.4 system-ui, sans-serif; min-width: 260px; }
+.karte { padding: 12px 14px; display: grid; gap: 8px; }
+header { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.punkt { width: 8px; height: 8px; background: var(--qv-text-leise); }
+.punkt[data-stand="verbunden"] { background: var(--qv-akzent); }
+.punkt[data-stand="angehalten"], .punkt[data-stand="host_fehlt"] { background: var(--qv-text); }
+p { margin: 0; }
+.leise { color: var(--qv-text-leise); font-size: 12px; }
+.knoepfe { display: flex; gap: 8px; }
+button { cursor: pointer; border: 1px solid var(--qv-linie); background: transparent;
+  color: var(--qv-text); padding: 4px 10px; font: inherit; }
+button#freigeben { background: var(--qv-akzent); color: var(--qv-auf-akzent); border-color: var(--qv-akzent); }

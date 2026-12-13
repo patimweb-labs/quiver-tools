@@ -247,6 +247,10 @@
       const text = umgebend && kuerzen(textOhneSteuer(umgebend));
       if (text) return text;
     }
+    if (el.tagName === "INPUT" && r === "button") {
+      const wert = attr("value") || attr("alt");
+      if (wert) return kuerzen(wert);
+    }
     for (const n of ["title", "placeholder", "alt"]) {
       const wert = attr(n);
       if (wert) return kuerzen(wert);
@@ -390,5 +394,6 @@
   global.quiver = global.quiver || {};
   global.quiver.seitenleser = {
     rolle, kuerzen, geheim, zeile, zusammenfuegen, lesen, element, ziel, GESPERRT,
+    name, markeFuer, sichtbar, textOhneSteuer,
   };
 })(globalThis);

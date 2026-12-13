@@ -29,19 +29,40 @@ ${q.thema.css()}
   font: 13px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
 .buehne[hidden] { display: none; }
 
-/* Leuchtrahmen: atmet langsam, solange gearbeitet wird. */
+/* Leuchtrahmen: ein Verlauf fließt ringsum, innen atmet ein Schein –
+   „hier hat gerade der Computer übernommen“. */
 .rahmen { position: absolute; inset: 0;
-  box-shadow: inset 0 0 0 2px var(--qv-akzent), inset 0 0 32px 4px var(--qv-akzent-weich);
+  box-shadow: inset 0 0 40px 6px var(--qv-akzent-weich);
   animation: atmen 2.4s ease-in-out infinite; }
-@keyframes atmen { 50% { box-shadow: inset 0 0 0 2px var(--qv-akzent), inset 0 0 52px 10px var(--qv-akzent-weich); } }
+@keyframes atmen { 50% { box-shadow: inset 0 0 72px 16px var(--qv-akzent-weich); } }
+.kante { position: absolute; inset: 0; padding: 3px;
+  background: linear-gradient(90deg, var(--qv-akzent), var(--qv-akzent-hell), var(--qv-akzent-tief),
+    var(--qv-akzent), var(--qv-akzent-hell), var(--qv-akzent));
+  background-size: 300% 100%;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  filter: drop-shadow(0 0 6px var(--qv-akzent));
+  animation: fliessen 3.2s linear infinite; }
+@keyframes fliessen { to { background-position: 300% 0; } }
 
-/* Zeiger: Pfeil + Schild. Gesetzt wird nur transform. */
-.zeiger { position: absolute; left: 0; top: 0; will-change: transform;
-  transition: opacity var(--qv-normal); filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
-.zeiger svg { display: block; transition: transform var(--qv-schnell) ease-out; transform-origin: 3px 3px; }
+/* Schild oben: wer gerade steuert. */
+.uebernahme { position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 5px 14px 6px;
+  background: var(--qv-akzent); color: var(--qv-auf-akzent);
+  font-weight: 600; font-size: 12px; letter-spacing: .02em; white-space: nowrap;
+  box-shadow: 0 0 18px var(--qv-akzent-weich); }
+.uebernahme::before { content: ""; width: 7px; height: 7px; background: var(--qv-auf-akzent);
+  animation: puls 1.2s ease-in-out infinite; }
+
+/* Zeiger: abgerundeter Pfeil mit hellem Rand und weichem Schatten, dazu
+   das Schild. Gesetzt wird nur transform. */
+.zeiger { position: absolute; left: 0; top: 0; will-change: transform; transition: opacity var(--qv-normal); }
+.zeiger svg { display: block; overflow: visible; transition: transform var(--qv-schnell) ease-out;
+  transform-origin: 4px 3px; filter: drop-shadow(0 1.5px 2px rgba(0,0,0,.4)); }
 .zeiger.drueckt svg { transform: scale(.86); }
-.zeiger .pfeil { fill: var(--qv-akzent); stroke: var(--qv-flaeche); stroke-width: 1.5; stroke-linejoin: round; }
-.schild { position: absolute; left: 20px; top: 20px; padding: 2px 7px; white-space: nowrap;
+.zeiger .rand { fill: var(--qv-rand); stroke: var(--qv-rand); stroke-width: 3; stroke-linejoin: round; }
+.zeiger .koerper { fill: var(--qv-akzent); stroke: var(--qv-akzent-tief); stroke-width: .5; stroke-linejoin: round; }
+.schild { position: absolute; left: 22px; top: 25px; padding: 2px 7px; white-space: nowrap;
   background: var(--qv-akzent); color: var(--qv-auf-akzent); font-weight: 600; font-size: 11px;
   letter-spacing: .02em; }
 
@@ -73,12 +94,17 @@ ${q.thema.css()}
 .leiste.angehalten .punkt { animation: none; opacity: .4; }
 
 @media (prefers-reduced-motion: reduce) {
-  .rahmen, .punkt { animation: none; }
+  .rahmen, .punkt, .kante, .uebernahme::before { animation: none; }
   .ring { animation-duration: 1ms; }
 }`;
 
-  const PFEIL = `<svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true">
-<path class="pfeil" d="M3 2.5 L3 19.5 L7.6 15.4 L10.6 22 L13.7 20.6 L10.8 14.1 L17 13.6 Z"/></svg>`;
+  /** Eigener Pfeil (24er Raster, Spitze bei 4/3.2), abgerundet über Kurven und `round`-Ecken. */
+  const PFEIL_D = "M4 3.2 L4 18.4 Q4 19.5 4.9 18.9 L8 16 L10.4 21 Q10.9 22 11.9 21.6 L12.8 21.2 " +
+    "Q13.8 20.7 13.3 19.8 L10.9 14.9 L15.2 14.6 Q16.3 14.5 15.6 13.7 L5.1 2.6 Q4 1.9 4 3.2 Z";
+  const PFEIL = `<svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+<path class="rand" d="${PFEIL_D}"/><path class="koerper" d="${PFEIL_D}"/></svg>`;
+  /** Wo die Spitze im gezeichneten Pfeil liegt (26 px für 24er Raster). */
+  const SPITZE = { x: 4 * 26 / 24, y: 3.2 * 26 / 24 };
 
   /** @type {null | ReturnType<typeof bauen>} */
   let teile = null;
@@ -94,6 +120,8 @@ ${q.thema.css()}
     wurzel.innerHTML = `<style>${STIL}</style>
 <div class="buehne" hidden>
   <div class="rahmen"></div>
+  <div class="kante"></div>
+  <div class="uebernahme">quiver steuert diesen Tab</div>
   <div class="markierung"></div>
   <div class="zeiger">${PFEIL}<span class="schild">quiver</span></div>
   <div class="leiste" role="status" aria-live="polite">
@@ -125,8 +153,7 @@ ${q.thema.css()}
 
   /** @param {ReturnType<typeof bauen>} t @param {{x:number,y:number}} p */
   function setzen(t, p) {
-    // Die Pfeilspitze liegt bei (3, 2.5) im SVG.
-    t.zeiger.style.transform = `translate(${p.x - 3}px, ${p.y - 2.5}px)`;
+    t.zeiger.style.transform = `translate(${p.x - SPITZE.x}px, ${p.y - SPITZE.y}px)`;
   }
 
   function wenigBewegung() {

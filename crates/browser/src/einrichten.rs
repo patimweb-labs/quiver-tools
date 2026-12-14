@@ -357,24 +357,36 @@ pub fn einrichten(
     // öffnet der Browser neben der Erweiterungsseite eine Anleitung mit dem
     // Ordner, der beim Laden zu wählen ist.
     let anleitung = basis.eigener_ordner(plattform).join("anleitung.html");
-    let anleitung_url = std::fs::write(&anleitung, anleitung_html(browser, &erweiterung))
-        .ok()
-        .and_then(|_| url::Url::from_file_path(&anleitung).ok())
-        .map(String::from);
+    let anleitung_url =
+        std::fs::write(&anleitung, anleitung_html(browser, plattform, &erweiterung))
+            .ok()
+            .and_then(|_| url::Url::from_file_path(&anleitung).ok())
+            .map(String::from);
     if let (Some(url), Some(befehl)) = (&anleitung_url, starten.as_mut()) {
         befehl.push(url.clone());
     }
 
     let mut zeilen = vec![
-        format!("Eingerichtet für {} – jetzt die Erweiterung einmal laden:", browser.anzeige()),
-        format!("  1. {} öffnen (geht gleich auf).", browser.erweiterungsseite()),
+        format!(
+            "Eingerichtet für {} – jetzt die Erweiterung einmal laden:",
+            browser.anzeige()
+        ),
+        format!(
+            "  1. {} öffnen (geht gleich auf).",
+            browser.erweiterungsseite()
+        ),
         "  2. Oben rechts „Entwicklermodus“ einschalten.".to_string(),
         "  3. „Entpackte Erweiterung laden“ und diesen Ordner wählen:".to_string(),
         format!("     {}", erweiterung.display()),
+    ];
+    if let Some(hinweis) = ordner_hinweis(plattform) {
+        zeilen.push(format!("     {hinweis}"));
+    }
+    zeilen.push(
         "  Danach zeigt „Status“ hier „verbunden“. Nach einem Update von quiver-tools genügt bei der \
          Erweiterung „Neu laden“."
             .to_string(),
-    ];
+    );
     zeilen.append(&mut e.zeilen);
     e.zeilen = zeilen;
     if oeffnen {
@@ -396,8 +408,17 @@ pub fn einrichten(
     e
 }
 
+/// Hinweis zum Auswahlfenster: macOS blendet `~/Library` dort aus, der
+/// Ordner der Erweiterung ist ohne diesen Griff nicht zu sehen.
+pub fn ordner_hinweis(plattform: Plattform) -> Option<&'static str> {
+    (plattform == Plattform::Mac).then_some(
+        "macOS blendet „Library“ im Auswahlfenster aus: dort ⌘ + ⇧ + . drücken, dann sind \
+         versteckte Ordner zu sehen – oder ⌘ + ⇧ + G drücken und den Pfad einfügen.",
+    )
+}
+
 /// Die Anleitungsseite, die `einrichten` neben der Erweiterungsseite öffnet.
-pub fn anleitung_html(browser: Browser, erweiterung: &Path) -> String {
+pub fn anleitung_html(browser: Browser, plattform: Plattform, erweiterung: &Path) -> String {
     let maskieren = |s: &str| {
         s.replace('&', "&amp;")
             .replace('<', "&lt;")
@@ -406,6 +427,9 @@ pub fn anleitung_html(browser: Browser, erweiterung: &Path) -> String {
     };
     let ordner = maskieren(&erweiterung.display().to_string());
     let seite = browser.erweiterungsseite();
+    let hinweis = ordner_hinweis(plattform)
+        .map(|h| format!("<br><small>{}</small>", maskieren(h)))
+        .unwrap_or_default();
     format!(
         r#"<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><title>quiver – Erweiterung laden</title>
@@ -420,7 +444,7 @@ li {{ margin: .6em 0; }}
 <ol>
 <li>Den Tab <code>{seite}</code> öffnen (liegt daneben).</li>
 <li>Oben rechts <b>Entwicklermodus</b> einschalten.</li>
-<li><b>Entpackte Erweiterung laden</b> und diesen Ordner wählen:<br><code>{ordner}</code></li>
+<li><b>Entpackte Erweiterung laden</b> und diesen Ordner wählen:<br><code>{ordner}</code>{hinweis}</li>
 <li>In quiver beim Browser auf „Erneut prüfen“ – dann steht dort „angemeldet“.</li>
 </ol>
 <p>Nach einem Update von quiver-tools genügt bei der Erweiterung „quiver“ ein Klick auf <b>Neu laden</b>.</p>
@@ -1050,10 +1074,25 @@ mod tests {
 
     #[test]
     fn anleitung_maskiert_den_pfad() {
-        let seite = anleitung_html(Browser::Edge, Path::new("/tmp/<a&b>/erweiterung"));
+        let seite = anleitung_html(
+            Browser::Edge,
+            Plattform::Linux,
+            Path::new("/tmp/<a&b>/erweiterung"),
+        );
         assert!(seite.contains("/tmp/&lt;a&amp;b&gt;/erweiterung"));
         assert!(seite.contains("edge://extensions") && seite.contains("Microsoft Edge"));
         assert!(!seite.contains("<a&b>"));
+    }
+
+    #[test]
+    fn anleitung_nennt_versteckte_ordner_nur_unter_macos() {
+        let ordner = Path::new("/Users/x/Library/Application Support/quiver-browser/erweiterung");
+        let mac = anleitung_html(Browser::Brave, Plattform::Mac, ordner);
+        assert!(mac.contains("⌘ + ⇧ + .") && mac.contains("⌘ + ⇧ + G"));
+        for plattform in [Plattform::Linux, Plattform::Windows] {
+            assert!(!anleitung_html(Browser::Brave, plattform, ordner).contains("⌘"));
+            assert!(ordner_hinweis(plattform).is_none());
+        }
     }
 
     #[test]

@@ -33,7 +33,9 @@ window.
    browser is started through `systemd-run --user` on Linux; if it still
    ends at once, the button reports an error with the address to open.
 3. In the browser: switch on **Developer mode**, click **Load unpacked** and
-   pick the folder that `einrichten` printed.
+   pick the folder that `einrichten` printed. On macOS the file dialog hides
+   `~/Library`: press **⌘ + ⇧ + .** to show hidden folders, or **⌘ + ⇧ + G**
+   and paste the path. Guide and output say so on macOS only.
 4. `status` (the same button) now says “Verbunden”.
 
 After an update of quiver-tools, quiver-browser refreshes the folder and the

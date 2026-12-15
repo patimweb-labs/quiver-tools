@@ -44,6 +44,7 @@ dort fällt auf.
 | `quiver-zephyr` | an | prüft das API-Token an der Basisadresse |
 | `quiver-dynamics` | an | fragt `WhoAmI` mit der Anmeldung; öffnet **keinen** Browser, ohne Anmeldung kommt der Hinweis auf „Anmelden“ |
 | `quiver-tonfeder` | an | `initialize` und `tools/list` an der laufenden Tonfeder-App (Adresse, Token) |
+| `quiver-web` | an | sucht einmal über die eingestellte Suche (SearXNG oder Brave); ist keine eingerichtet, meldet er nur „Lesen bereit“ |
 | `quiver-blender` | an | fragt das Add-on im laufenden Blender (Host, Port) |
 | `quiver-browser` | **aus** | kein Zugang; „Einrichten“ und „Status“ hängen am Knopf (`anmeldung`), `status` prüft die Verbindung zur Erweiterung |
 | `quiver-drawio` | **aus** | Dateien in einem Ordner dieses Geräts, keine Verbindung |

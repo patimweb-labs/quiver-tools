@@ -1,0 +1,36 @@
+[package]
+name = "quiver-web"
+description = "Webzugang über MCP: Seiten als Markdown lesen, Links auflisten, im Web suchen – nur lesend, mit Schutz vor internen Adressen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-web"
+path = "src/main.rs"
+
+[dependencies]
+quiver-tools-kern = { path = "../kern" }
+anyhow.workspace = true
+# Hauptinhalt einer Seite (Readability, wie Firefox' Leseansicht) und die
+# Abfragen auf dem DOM (Links, Titel).
+dom_smoothie = "0.13"
+dom_query = "0.23"
+encoding_rs = "0.8"
+# HTML → Markdown.
+htmd = "0.5"
+pdf-extract = "0.10"
+reqwest.workspace = true
+rmcp = { version = "3.11", features = ["server", "transport-io", "macros", "schemars"] }
+schemars = "1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url = "2"
+
+[dev-dependencies]
+axum = "0.8"

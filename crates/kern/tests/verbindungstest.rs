@@ -106,6 +106,11 @@ fn programme() -> Vec<Programm> {
             true,
             "Tonfeder fragt initialize und tools/list an der laufenden App (Adresse, Token)",
         ),
+        bau(
+            &quiver_web::Web,
+            true,
+            "Web probiert die eingestellte Suche (SearXNG oder Brave) einmal aus",
+        ),
         // Der Eintrag von ZEP entsteht in seinem eigenen Modul (Anmeldevertrag
         // `anmeldung`); `connectionTest` kommt aus dem Kern.
         Programm {

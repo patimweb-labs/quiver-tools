@@ -49,6 +49,7 @@ quiver-m365 = { path = "../m365" }
 quiver-dynamics = { path = "../dynamics" }
 quiver-tonfeder = { path = "../tonfeder" }
 quiver-browser = { path = "../browser" }
+quiver-web = { path = "../web" }
 serde_json = "1"
 tokio = { version = "1", features = [
   "rt-multi-thread",

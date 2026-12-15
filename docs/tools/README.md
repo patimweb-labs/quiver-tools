@@ -22,6 +22,7 @@ allows writing, and what is special about that tool.
 | rea | `quiver-rea` | [rea.md](rea.md) — reverse engineering: native binaries, bundles, JavaScript, Android packages, disk images, all local |
 | Blender | `quiver-blender` | [blender.md](blender.md) — scene, screenshots, Python and the bundled API and manual; port of the official Blender Lab server |
 | Browser | `quiver-browser` | [browser.md](browser.md) — your own Chromium browser, visibly driven; recording as Playwright/Selenium code |
+| Web | `quiver-web` | [web.md](web.md) — read pages as Markdown, list links, search via SearXNG or Brave; public web only |
 | Tonfeder | `quiver-tonfeder` | [tonfeder.md](tonfeder.md) — conversations transcribed by the local Tonfeder app, read-only |
 | Skills | `quiver-skills` | [skills.md](skills.md) — agent skills from embedded sources, read and installed on request |
 

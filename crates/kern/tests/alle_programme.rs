@@ -90,6 +90,15 @@ fn programme() -> Vec<Programm> {
             ))
             .werkzeuge(),
         },
+        Programm {
+            titel: "Web",
+            felder: quiver_web::Web.felder(),
+            // Mit Suche, damit auch web_suchen geprüft wird.
+            werkzeuge: quiver_web::WebServer::neu(Zugang::mit_umgebung(&quiver_web::Web, |name| {
+                (name == "WEB_SEARXNG_URL").then(|| "https://suche.example.de".to_string())
+            }))
+            .werkzeuge(),
+        },
     ]
 }
 
@@ -205,6 +214,11 @@ fn die_bekannten_lesenden_werkzeuge_sind_wirklich_lesend() {
         ("E-Mail", "email_list_mailboxes"),
         ("SSH", "ssh_status"),
         ("SSH", "ssh_list"),
+        // Web holt nur (GET) und sucht; es sendet keine Formulare, keine
+        // Cookies und keine Anmeldung.
+        ("Web", "web_lesen"),
+        ("Web", "web_links"),
+        ("Web", "web_suchen"),
     ];
 
     for programm in programme() {

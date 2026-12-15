@@ -23,6 +23,7 @@ members = [
   "crates/dynamics",
   "crates/tonfeder",
   "crates/browser",
+  "crates/web",
 ]
 
 [workspace.package]

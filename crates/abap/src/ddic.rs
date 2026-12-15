@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Patrick Weppelmann
 
-//! DDIC-Objekte als XML: Domänen und Datenelemente (Paket A3, Vorgabe 6).
+//! DDIC-Objekte als XML: Domänen, Datenelemente und Tabellentypen (Vorgabe 6, 8).
 //!
 //! Die Quelltext-Werkzeuge helfen hier nicht: eine Domäne und ein Datenelement
 //! sind keine Quelltext-Objekte, `abap_write` bekommt auf ihrer Adresse ein
@@ -11,13 +11,12 @@
 //! |---|---|---|
 //! | `DOMA/DD` | `/sap/bc/adt/ddic/domains/<n>` | `application/vnd.sap.adt.domains.v2+xml` |
 //! | `DTEL/DE` | `/sap/bc/adt/ddic/dataelements/<n>` | `application/vnd.sap.adt.dataelements.v2+xml` |
-//! | `TTYP/DA` | `/sap/bc/adt/ddic/tabletypes/<n>` | **ungeprüft** – darum nicht im Angebot |
+//! | `TTYP/DA` | `/sap/bc/adt/ddic/tabletypes/<n>` | `application/vnd.sap.adt.tabletype.v1+xml` |
 //!
-//! Tabellentypen (`TTYP/DA`) bleiben offen: ihren Medientyp konnte die Vorgabe
-//! nicht sicher bestimmen („per GET eines Standardobjekts ermitteln,
-//! ungeprüft“). Ein geratener Medientyp schreibt im Zweifel am Objekt vorbei,
-//! statt es zu ändern – darum lehnt dieses Modul die Art mit Begründung ab,
-//! statt zu raten ([`unbekannte_art`]).
+//! Den Medientyp der Tabellentypen nennt die Discovery des Systems
+//! (`/sap/bc/adt/discovery`, gelesen an einem S/4HANA 816). Beim Anlegen
+//! übernimmt SAP ihren Inhalt nicht; erst dieses `PUT` setzt Zeilentyp, Zugriff
+//! und Schlüssel.
 //!
 //! Zwei Prüfungen laufen **vor** dem `PUT`, weil SAP sonst still abschneidet
 //! (Vorgabe 6): Festwerte höchstens 10 Zeichen, Feldbezeichner 10/20/40/55.
@@ -48,10 +47,16 @@ pub enum Art {
     Domaene,
     /// Ein Datenelement (`DTEL/DE`).
     Datenelement,
+    /// Ein Tabellentyp (`TTYP/DA`).
+    Tabellentyp,
 }
 
 /// Die Arten mit ihrer ADT-Kennung – mehr kann dieses Werkzeug nicht.
-pub const ARTEN: [(&str, Art); 2] = [("DOMA/DD", Art::Domaene), ("DTEL/DE", Art::Datenelement)];
+pub const ARTEN: [(&str, Art); 3] = [
+    ("DOMA/DD", Art::Domaene),
+    ("DTEL/DE", Art::Datenelement),
+    ("TTYP/DA", Art::Tabellentyp),
+];
 
 impl Art {
     /// Die Art aus dem Parameter `objectType` (`DOMA/DD`, auch `doma/dd`).
@@ -77,14 +82,16 @@ impl Art {
         match self {
             Art::Domaene => "ddic/domains",
             Art::Datenelement => "ddic/dataelements",
+            Art::Tabellentyp => "ddic/tabletypes",
         }
     }
 
-    /// Der Medientyp, den ADT für diese Art liest **und** schreibt (v2).
+    /// Der Medientyp, den ADT für diese Art liest **und** schreibt.
     pub fn medientyp(&self) -> &'static str {
         match self {
             Art::Domaene => "application/vnd.sap.adt.domains.v2+xml",
             Art::Datenelement => "application/vnd.sap.adt.dataelements.v2+xml",
+            Art::Tabellentyp => "application/vnd.sap.adt.tabletype.v1+xml",
         }
     }
 
@@ -108,19 +115,7 @@ pub fn arten() -> String {
 }
 
 /// Die Meldung zu einer Art, die dieses Werkzeug nicht anfasst.
-///
-/// Tabellentypen bekommen einen eigenen Satz: sie sind nicht „unbekannt“,
-/// sondern **offen** – der Medientyp ist ungeprüft.
 pub fn unbekannte_art(typ: &str) -> String {
-    if typ.trim().to_ascii_uppercase().starts_with("TTYP") {
-        return format!(
-            "Tabellentypen (TTYP/DA) bleiben offen: ihr Medientyp ließ sich nicht sicher \
-             bestimmen (die Vorgabe nennt nur „per GET eines Standardobjekts ermitteln, \
-             ungeprüft“). Ein geratener Medientyp schreibt im Zweifel am Objekt vorbei, darum \
-             wurde nichts geschrieben. Möglich sind {}.",
-            arten()
-        );
-    }
     format!(
         "Die Art „{typ}“ liest und schreibt dieses Werkzeug nicht; möglich sind {}.",
         arten()
@@ -260,25 +255,22 @@ mod tests {
 </blue:wbobj>"#;
 
     #[test]
-    fn nur_domaene_und_datenelement_gehen() {
+    fn nur_die_drei_xml_arten_gehen() {
         assert_eq!(Art::aus_text("DOMA/DD"), Some(Art::Domaene));
         assert_eq!(Art::aus_text("doma/dd"), Some(Art::Domaene));
         assert_eq!(Art::aus_text(" DTEL/DE "), Some(Art::Datenelement));
         assert_eq!(Art::aus_text("dtel/de"), Some(Art::Datenelement));
-        // Tabellentypen sind offen, alles andere unbekannt.
-        assert_eq!(Art::aus_text("TTYP/DA"), None);
+        assert_eq!(Art::aus_text("ttyp/da"), Some(Art::Tabellentyp));
+        assert_eq!(
+            Art::Tabellentyp.url("ZTTYP"),
+            "/sap/bc/adt/ddic/tabletypes/zttyp"
+        );
         assert_eq!(Art::aus_text("TABL/DT"), None);
         assert_eq!(Art::aus_text(""), None);
         assert_eq!(Art::Domaene.typ(), "DOMA/DD");
         assert_eq!(Art::Datenelement.typ(), "DTEL/DE");
-        assert_eq!(arten(), "DOMA/DD, DTEL/DE");
+        assert_eq!(arten(), "DOMA/DD, DTEL/DE, TTYP/DA");
         assert!(unbekannte_art("TABL/DT").contains("DOMA/DD"));
-        // Eine offene Art wird als offen gemeldet, nicht als „unbekannt“.
-        let offen = unbekannte_art("TTYP/DA");
-        assert!(offen.contains("bleiben offen"), "{offen}");
-        assert!(offen.contains("Medientyp"), "{offen}");
-        assert!(offen.contains("DOMA/DD"), "{offen}");
-        assert!(!unbekannte_art("TABL/DT").contains("bleiben offen"));
     }
 
     #[test]

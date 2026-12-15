@@ -83,15 +83,15 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
 | `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n`. The source comes from `source` **or** from a file in the work folder (`sourceFile`) — exactly one of the two | `source`, `sourceFile`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
 | `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
-| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `TABL/DT`, `TABL/DS`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `FUGR/I`, `TABL/DT`, `TABL/DS`, `TTYP/DA`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package; an include `L<group>F01` (`FUGR/I`) goes under the group its name gives | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
-| `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup` | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
+| `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup`. Local packages (`$…`, except `$TMP`) can be deleted too | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
 | `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
 | `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in a local package (`$…`) or a customer package and returns its address. Runs in its own session, which is ended afterwards (else SAP keeps it “currently editing”) | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
 | `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
-| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise) and ends it afterwards; with a `lockHandle` in the session that holds the lock. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
+| `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise) and ends it afterwards; with a `lockHandle` in the session that holds the lock. A class that does not exist is an error. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
 ## Running a class
 
@@ -170,7 +170,8 @@ ENDCLASS.
    draft carries one). If the answer holds no `newPackage` at all, it stops
    before the next request — a guessed draft would write past the object.
 3. `?step=preview` with that draft, then `?step=execute` with the preview's
-   answer, exactly as SAP returns it.
+   answer, exactly as SAP returns it. `rel` goes with **every** step; without it
+   SAP answers “Parameter rel could not be found”.
 4. **TADIR decides.** Only `DEVCLASS` = the target package counts as moved; a
    `200` alone does not. Anything else is reported as a failure, naming the
    package TADIR still holds. Like the delete check, the query is a full
@@ -386,12 +387,13 @@ for a table. The limits are SAP's: a structure with data behind it and a
 maintenance view on it behave like they do for a table (SE14, „VIEW …
 inconsistent“), and the messages come through unchanged.
 
-Table types (`TTYP/DA`) are still **not** offered for creating or writing: their
-media type could not be determined safely (see *DDIC as XML*).
+A table type (`TTYP/DA`) is created the same way, but SAP ignores its content on
+creation (the row type becomes CHAR1). Row type, access type and key are set
+afterwards with `abap_ddic_get`/`abap_ddic_put` (see *DDIC as XML*).
 
 ## DDIC as XML
 
-A domain and a data element are not source objects: `abap_write` gets a `404` on
+A domain, a data element and a table type are not source objects: `abap_write` gets a `404` on
 their address. ADT speaks them as **XML**, and that is what
 `abap_ddic_get`/`abap_ddic_put` use:
 
@@ -399,6 +401,7 @@ their address. ADT speaks them as **XML**, and that is what
 | --- | --- | --- |
 | `DOMA/DD` | `/sap/bc/adt/ddic/domains/<n>` | `application/vnd.sap.adt.domains.v2+xml` |
 | `DTEL/DE` | `/sap/bc/adt/ddic/dataelements/<n>` | `application/vnd.sap.adt.dataelements.v2+xml` |
+| `TTYP/DA` | `/sap/bc/adt/ddic/tabletypes/<n>` | `application/vnd.sap.adt.tabletype.v1+xml` |
 
 The way in is always a real object: `abap_ddic_get` returns its XML, the XML is
 changed, `abap_ddic_put` writes it. The order is lock on the **object** URL →
@@ -413,10 +416,8 @@ does not fit and nobody would see it:
 - the field labels **10** (short), **20** (medium), **40** (long) and **55**
   characters (heading).
 
-Table types (`TTYP/DA`) are **not** offered: their media type could not be
-determined safely (the specification only says “find it out with a GET of a
-standard object — untested”). A guessed media type writes past the object instead
-of changing it, so the tool refuses the kind with that reason instead of guessing.
+The media type of table types comes from the discovery document of an S/4HANA 816
+(`/sap/bc/adt/discovery`).
 
 ## Message classes
 

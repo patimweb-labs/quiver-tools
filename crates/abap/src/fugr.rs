@@ -58,7 +58,7 @@ impl Fund {
 
 /// Ist dieses Objekt ein Include einer Funktionsgruppe – und wenn ja, welche?
 ///
-/// Nur Includes (`PROG/I`) kommen in Frage; eine Klasse, ein Report oder eine
+/// Nur Includes (`PROG/I`, über die Gruppe gelesen `FUGR/I`) kommen in Frage; eine Klasse, ein Report oder eine
 /// Tabelle gehen unverändert ihren Weg.
 pub fn fund(objekt: &Objekt) -> Option<Fund> {
     if !ist_include(objekt) {
@@ -86,11 +86,26 @@ pub fn fund(objekt: &Objekt) -> Option<Fund> {
 
 /// Ist das Objekt ein Programm-Include?
 fn ist_include(objekt: &Objekt) -> bool {
-    objekt.typ.to_ascii_uppercase().starts_with("PROG/I")
-        || objekt
-            .objekt_url
-            .to_ascii_lowercase()
-            .contains("/programs/includes/")
+    let typ = objekt.typ.to_ascii_uppercase();
+    let url = objekt.objekt_url.to_ascii_lowercase();
+    typ.starts_with("PROG/I")
+        || typ == "FUGR/I"
+        || url.contains("/programs/includes/")
+        || (url.contains("/functions/groups/") && url.contains("/includes/"))
+}
+
+/// Die Adresse eines FUGR-Includes allein aus seinem Namen.
+///
+/// Für Includes, die die Suche (noch) nicht kennt. `None`, wenn der Name nicht
+/// wie ein FUGR-Include aussieht.
+pub fn url_aus_name(name: &str) -> Option<String> {
+    gruppe_aus_name(name).map(|gruppe| {
+        Fund {
+            gruppe: gruppe.to_string(),
+            include: name.trim().to_string(),
+        }
+        .sperr_url()
+    })
 }
 
 /// `SAPLZDEMO_FG` → `ZDEMO_FG`; alles andere → `None`.
@@ -225,6 +240,21 @@ mod tests {
         assert_eq!(fund(&include("LZDEMO_", None)), None);
         assert_eq!(fund(&include("LF01", None)), None);
         assert_eq!(fund(&include("ZDEMOF01", None)), None);
+    }
+
+    /// So meldet SAP das Include über die Gruppe (S/4HANA 816).
+    #[test]
+    fn ein_include_der_art_fugr_i_wird_erkannt() {
+        let mut objekt = include("LZDEMO_FGF01", Some(("ZDEMO_FG", "FUGR/F")));
+        objekt.typ = "FUGR/I".to_string();
+        objekt.objekt_url =
+            "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf01".to_string();
+        assert_eq!(fund(&objekt).unwrap().sperr_url(), objekt.objekt_url);
+        assert_eq!(
+            url_aus_name("LZDEMO_FGF01").as_deref(),
+            Some(objekt.objekt_url.as_str())
+        );
+        assert_eq!(url_aus_name("ZREPORT_TOP"), None);
     }
 
     #[test]

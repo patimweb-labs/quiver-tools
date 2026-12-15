@@ -1582,16 +1582,54 @@ pub fn tabelleneinstellungen(xml: &str, tabelle: &str) -> Result<Tabelleneinstel
                 name.to_uppercase()
             }
         },
-        datenart: feld(&["dataClass", "tabClass", "datenart", "tableClass"]),
-        groessenkategorie: feld(&["sizeCategory", "sizeCat", "groessenkategorie", "sizeClass"]),
-        pufferung: feld(&[
-            "buffering",
-            "bufferKind",
-            "pufferung",
-            "bufferType",
-            "buffered",
+        datenart: feld(&[
+            "dataClassCategory",
+            "dataClass",
+            "tabClass",
+            "datenart",
+            "tableClass",
         ]),
+        groessenkategorie: feld(&["sizeCategory", "sizeCat", "groessenkategorie", "sizeClass"]),
+        pufferung: pufferung(wurzel).unwrap_or_else(|| {
+            feld(&[
+                "buffering",
+                "bufferKind",
+                "pufferung",
+                "bufferType",
+                "buffered",
+            ])
+        }),
     })
+}
+
+/// Die Pufferung aus `<ts:buffering><ts:allowed/><ts:type/>…</ts:buffering>`.
+///
+/// Dieselben Werte wie `DD09L-BUFALLOW` und `DD09L-PUFFERUNG`. Ein Wert, den
+/// dieser Leser nicht kennt, steht unverändert da. `None`: andere Form.
+fn pufferung(wurzel: &Knoten) -> Option<String> {
+    let knoten = wurzel.alle("buffering").into_iter().next()?;
+    let erlaubt = knoten.kind_text("allowed")?.trim();
+    let art = knoten.kind_text("type").unwrap_or_default().trim();
+    let mut text = match erlaubt {
+        "X" => "eingeschaltet".to_string(),
+        "A" => "erlaubt, aber ausgeschaltet".to_string(),
+        "N" => "nicht erlaubt".to_string(),
+        "" => "keine Angabe zur Erlaubnis".to_string(),
+        sonst => format!("allowed={sonst}"),
+    };
+    match art {
+        "" => {}
+        "X" => text.push_str(", vollständig"),
+        "P" => text.push_str(", Einzelsätze"),
+        "G" => {
+            text.push_str(", generischer Bereich");
+            if let Some(felder) = knoten.kind_text("areaKeyFields") {
+                text.push_str(&format!(" ({} Schlüsselfelder)", felder.trim()));
+            }
+        }
+        sonst => text.push_str(&format!(", type={sonst}")),
+    }
+    Some(text)
 }
 
 /// Die Einträge einer Ordnerliste im UI5-BSP-Ablage (Paket C, Punkt 17).
@@ -2654,6 +2692,23 @@ mod tests {
         assert_eq!(daten.groessenkategorie, "0");
         assert_eq!(daten.pufferung, "full");
         assert!(!daten.unbekannt());
+
+        // So antwortet ein echtes S/4HANA 816 (T000, MARA; gegen DD09L geprüft).
+        let echt = |klasse: &str, erlaubt: &str, art: &str, felder: &str| {
+            let xml = format!(
+                r#"<ts:tableSettings adtcore:name="T000" xmlns:ts="t" xmlns:adtcore="a"><ts:dataClassCategory>{klasse}</ts:dataClassCategory><ts:sizeCategory>4</ts:sizeCategory><ts:buffering><ts:allowed>{erlaubt}</ts:allowed><ts:type>{art}</ts:type><ts:areaKeyFields>{felder}</ts:areaKeyFields></ts:buffering></ts:tableSettings>"#
+            );
+            tabelleneinstellungen(&xml, "T000").unwrap()
+        };
+        let t000 = echt("APPL2", "X", "X", "0");
+        assert_eq!(t000.datenart, "APPL2");
+        assert_eq!(t000.groessenkategorie, "4");
+        assert_eq!(t000.pufferung, "eingeschaltet, vollständig");
+        assert_eq!(echt("APPL0", "N", "", "0").pufferung, "nicht erlaubt");
+        assert_eq!(
+            echt("APPL0", "A", "G", "2").pufferung,
+            "erlaubt, aber ausgeschaltet, generischer Bereich (2 Schlüsselfelder)"
+        );
 
         // Eine fremde Form: leere Felder, kein Fehler – der Aufrufer gibt den
         // Rohtext aus.

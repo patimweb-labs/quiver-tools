@@ -28,8 +28,10 @@ use tokio::sync::Mutex;
 
 use crate::orte::{Socket, Treffpunkt};
 
-/// So lange wartet ein Aufruf höchstens auf den Browser.
-pub const FRIST: Duration = Duration::from_secs(90);
+/// So lange wartet ein Aufruf höchstens auf den Browser. Kürzer als die 60 s,
+/// nach denen quiver einen Aufruf abbricht: sonst sieht der Agent nur „abgebrochen“,
+/// und der verlassene Aufruf hält die Verbindung weiter besetzt.
+pub const FRIST: Duration = Duration::from_secs(50);
 
 /// Was in `bruecke.json` steht.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,7 +150,20 @@ impl Verbindung {
         Ok(verbindung)
     }
 
-    /// Eine Zeile senden, eine lesen.
+    /// Steht die Verbindung noch? Ohne Aufruf schickt der Host nichts; ist
+    /// etwas zu lesen, dann das Ende (Host weg) oder ein Rest, der zu keinem
+    /// Aufruf gehört – beides heißt: neu verbinden. Läuft gerade ein Aufruf,
+    /// gilt sie als lebendig.
+    pub async fn lebt(&self) -> bool {
+        let Ok(mut teile) = self.teile.try_lock() else {
+            return true;
+        };
+        tokio::time::timeout(Duration::from_millis(5), teile.0.fill_buf())
+            .await
+            .is_err()
+    }
+
+    /// Eine Zeile senden, die Antwort mit derselben `id` lesen.
     async fn zeile(
         &self,
         nachricht: serde_json::Value,
@@ -161,23 +176,31 @@ impl Verbindung {
         daten.push(b'\n');
         let getrennt = |_| Fehler::neu("verbindung", "Die Verbindung zum Browser ist abgerissen.");
         schreiben.write_all(&daten).await.map_err(getrennt)?;
-        let mut zeile = String::new();
-        let gelesen = tokio::time::timeout(frist, lesen.read_line(&mut zeile))
-            .await
-            .map_err(|_| {
-                Fehler::neu(
-                    "zeitueberschreitung",
-                    "Der Browser hat nicht rechtzeitig geantwortet.",
-                )
-            })?
-            .map_err(getrennt)?;
-        if gelesen == 0 {
-            return Err(Fehler::neu(
-                "verbindung",
-                "Die Verbindung zum Browser ist abgerissen.",
-            ));
+        let ende = tokio::time::Instant::now() + frist;
+        loop {
+            let mut zeile = String::new();
+            let gelesen = tokio::time::timeout_at(ende, lesen.read_line(&mut zeile))
+                .await
+                .map_err(|_| {
+                    Fehler::neu(
+                        "zeitueberschreitung",
+                        "Der Browser hat nicht rechtzeitig geantwortet.",
+                    )
+                })?
+                .map_err(getrennt)?;
+            if gelesen == 0 {
+                return Err(Fehler::neu(
+                    "verbindung",
+                    "Die Verbindung zum Browser ist abgerissen.",
+                ));
+            }
+            let antwort: serde_json::Value =
+                serde_json::from_str(&zeile).map_err(|e| Fehler::neu("intern", e.to_string()))?;
+            // Die späte Antwort eines abgebrochenen Aufrufs überspringen.
+            if antwort.get("id") == nachricht.get("id") {
+                return Ok(antwort);
+            }
         }
-        serde_json::from_str(&zeile).map_err(|e| Fehler::neu("intern", e.to_string()))
     }
 
     /// Einen Befehl an die Erweiterung schicken.
@@ -238,6 +261,13 @@ mod tests {
             r#"{"pipe":"quiver-browser-kim-42","token":"ab","version":"0.13.0","pid":42}"#
         );
         assert_eq!(serde_json::from_str::<Info>(&text).unwrap(), info);
+    }
+
+    /// quiver bricht einen Aufruf nach 60 s ab; unsere Meldung muss vorher da
+    /// sein, und das längste `browser_warten` (30 s) muss hineinpassen.
+    #[test]
+    fn die_frist_liegt_zwischen_warten_und_abbruch() {
+        assert!(FRIST > Duration::from_secs(35) && FRIST < Duration::from_secs(60));
     }
 
     #[test]

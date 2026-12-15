@@ -11,6 +11,7 @@ use std::time::Duration;
 use quiver_browser::bruecke::{info_lesen, Verbindung};
 use quiver_browser::nachricht;
 use quiver_browser::orte::{Treffpunkt, ERWEITERUNGS_ID, TREFFPUNKT_TEST};
+use quiver_browser::server::{EchterKanal, Kanal};
 use serde_json::{json, Value};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
@@ -153,4 +154,90 @@ async fn ohne_host_meldet_die_bruecke_erweiterung_fehlt() {
         .err()
         .unwrap();
     assert_eq!(f.code, "erweiterung_fehlt");
+}
+
+/// Host samt Attrappe starten, wie der Browser es nach „Neu laden“ tut.
+async fn host_mit_erweiterung(ordner: &std::path::Path) -> (Child, tokio::task::JoinHandle<()>) {
+    let mut kind = host(ordner, &format!("chrome-extension://{ERWEITERUNGS_ID}/"));
+    let (ein, aus) = (kind.stdout.take().unwrap(), kind.stdin.take().unwrap());
+    let attrappe = tokio::spawn(erweiterung(ein, aus));
+    warten_auf_info(&Treffpunkt::im_ordner(ordner)).await;
+    (kind, attrappe)
+}
+
+async fn browser_weg(mut kind: Child, attrappe: tokio::task::JoinHandle<()>) {
+    attrappe.abort();
+    let _ = attrappe.await;
+    tokio::time::timeout(Duration::from_secs(10), kind.wait())
+        .await
+        .expect("Host endet")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn nach_einem_neustart_des_hosts_geht_der_naechste_aufruf_durch() {
+    let ordner = tempfile::tempdir().unwrap();
+    let kanal = EchterKanal::am(Treffpunkt::im_ordner(ordner.path()));
+    let (kind, attrappe) = host_mit_erweiterung(ordner.path()).await;
+    kanal.rufen("lesen", json!({"filter": "a"})).await.unwrap();
+
+    // Erweiterung neu geladen, der neue Host steht schon.
+    browser_weg(kind, attrappe).await;
+    let (kind, attrappe) = host_mit_erweiterung(ordner.path()).await;
+    kanal
+        .rufen("lesen", json!({"filter": "b"}))
+        .await
+        .expect("ohne Fehler weiter");
+
+    // Diesmal kommt der neue Host erst, während der Aufruf schon wartet.
+    browser_weg(kind, attrappe).await;
+    let spaeter = async {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        host_mit_erweiterung(ordner.path()).await
+    };
+    let (antwort, _host) = tokio::join!(kanal.rufen("lesen", json!({"filter": "c"})), spaeter);
+    assert_eq!(
+        antwort.expect("wartet auf den Host")["text"],
+        "gelesen: \"c\""
+    );
+}
+
+#[tokio::test]
+async fn war_nie_etwas_verbunden_kommt_der_fehler_sofort() {
+    let ordner = tempfile::tempdir().unwrap();
+    let kanal = EchterKanal::am(Treffpunkt::im_ordner(ordner.path()));
+    let start = std::time::Instant::now();
+    let f = kanal.rufen("tabs", json!({})).await.unwrap_err();
+    assert_eq!(f.code, "erweiterung_fehlt");
+    assert!(start.elapsed() < Duration::from_secs(4));
+}
+
+/// Wer einen Aufruf abbricht, lässt dessen Antwort im Socket liegen. Der
+/// nächste Aufruf darf sie nicht für seine eigene halten.
+#[tokio::test]
+async fn die_antwort_eines_abgebrochenen_aufrufs_wird_uebersprungen() {
+    let ordner = tempfile::tempdir().unwrap();
+    let mut kind = host(
+        ordner.path(),
+        &format!("chrome-extension://{ERWEITERUNGS_ID}/"),
+    );
+    let (mut ein, mut aus) = (kind.stdout.take().unwrap(), kind.stdin.take().unwrap());
+    let treffpunkt = Treffpunkt::im_ordner(ordner.path());
+    warten_auf_info(&treffpunkt).await;
+    let v = Verbindung::verbinden(&treffpunkt).await.unwrap();
+
+    let abgebrochen =
+        tokio::time::timeout(Duration::from_millis(300), v.rufen("langsam", json!({}))).await;
+    assert!(abgebrochen.is_err());
+    let browser = async {
+        let erste = nachricht::lesen(&mut ein).await.unwrap().unwrap();
+        let zweite = nachricht::lesen(&mut ein).await.unwrap().unwrap();
+        for (n, text) in [(erste, "alt"), (zweite, "neu")] {
+            nachricht::schreiben(&mut aus, &json!({"id": n["id"], "ok": text}))
+                .await
+                .unwrap();
+        }
+    };
+    let (antwort, ()) = tokio::join!(v.rufen("schnell", json!({})), browser);
+    assert_eq!(antwort.unwrap(), "neu");
 }

@@ -8,6 +8,18 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.15.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.14.2...v0.15.0) (2026-12-15)
+
+
+### Neu
+
+* **web:** quiver-web – Seiten als Markdown lesen, Links, Suche über SearXNG oder Brave ([#67](https://github.com/patimweb-labs/quiver-tools/issues/67)) ([da02aba](https://github.com/patimweb-labs/quiver-tools/commit/da02aba4064f897a6a1e3e45910cadd8dc8df48d))
+
+
+### Behoben
+
+* **browser:** Anleitung nennt unter macOS ⌘+⇧+. für den versteckten Library-Ordner ([#65](https://github.com/patimweb-labs/quiver-tools/issues/65)) ([d7a3e13](https://github.com/patimweb-labs/quiver-tools/commit/d7a3e137372ca81f143dc0b739df9a08a7fd12df))
+
 ## [0.14.2](https://github.com/patimweb-labs/quiver-tools/compare/v0.14.1...v0.14.2) (2026-12-13)
 
 

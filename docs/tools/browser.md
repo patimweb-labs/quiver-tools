@@ -153,6 +153,20 @@ open before the extension get the content scripts injected on demand, and if a
 tab still answers “unknown command” the content script is injected again once
 before the agent sees an error.
 
+### When the connection drops
+
+- After a drop (extension reloaded, browser restarted) the extension reconnects
+  on its own after 0.5 s, then 1, 2, 5 and 10 s. A call that arrives meanwhile
+  waits up to 8 s instead of failing.
+- `[verbindung]` means the connection broke **during** the call. It is not
+  repeated automatically, because the action may already have taken effect;
+  read the page first.
+- A call waits at most 50 s for the browser – less than the 60 s after which
+  quiver cancels it – so a page that hangs gives a clear error and does not
+  block the calls after it.
+- `[erweiterung_fehlt]` that stays: run **Status** in the quiver window. “Not set
+  up” means the browser registration is gone; click **Sign in** again.
+
 ## Recording, tests and scripts
 
 Every successful action becomes a step in memory (at most 500 per session,

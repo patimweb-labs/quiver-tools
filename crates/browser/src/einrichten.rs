@@ -52,6 +52,10 @@ pub const DATEIEN: &[(&str, &[u8])] = &[
         "lib/eingabe.js",
         include_bytes!("../erweiterung/lib/eingabe.js"),
     ),
+    (
+        "lib/verbindung.js",
+        include_bytes!("../erweiterung/lib/verbindung.js"),
+    ),
 ];
 
 /// Was das System tun soll – echt ([`System`]) oder in Tests eine Attrappe.

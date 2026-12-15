@@ -26,6 +26,7 @@
 
 use std::any::Any;
 use std::sync::Arc;
+use std::time::Duration;
 
 use quiver_tools_kern::mcp::{profile_antwort, profile_tool, profile_tool_name};
 use quiver_tools_kern::schutz::{schreibschutz, TITEL_SCHREIBEN};
@@ -62,28 +63,76 @@ pub trait Kanal: Send + Sync {
     fn rufen<'a>(&'a self, befehl: &'a str, args: Value) -> Zukunft<'a>;
 }
 
+/// So lange wartet ein Aufruf nach einem Abriss darauf, dass die Erweiterung
+/// wiederkommt (sie versucht es nach 0,5 s, 1 s, 2 s …).
+const WIEDER_FRIST: Duration = Duration::from_secs(8);
+
 /// Die echte Brücke: verbindet sich bei Bedarf (wieder).
 pub struct EchterKanal {
-    verbindung: Mutex<Option<Arc<Verbindung>>>,
+    platz: Mutex<Platz>,
+    /// Fester Treffpunkt (Tests); sonst der aus der Umgebung.
+    treffpunkt: Option<Treffpunkt>,
+}
+
+/// Wo die Verbindung gerade steht.
+enum Platz {
+    /// Nie verbunden oder vergeblich gewartet: ein Versuch, dann der Fehler.
+    Getrennt,
+    Verbunden(Arc<Verbindung>),
+    /// War verbunden und riss ab: die Erweiterung kommt meist gleich wieder.
+    Abgerissen,
 }
 
 impl EchterKanal {
     pub fn neu() -> EchterKanal {
         EchterKanal {
-            verbindung: Mutex::new(None),
+            platz: Mutex::new(Platz::Getrennt),
+            treffpunkt: None,
+        }
+    }
+
+    /// An einem festen Treffpunkt.
+    pub fn am(treffpunkt: Treffpunkt) -> EchterKanal {
+        EchterKanal {
+            treffpunkt: Some(treffpunkt),
+            ..EchterKanal::neu()
         }
     }
 
     async fn holen(&self) -> Result<Arc<Verbindung>, Fehler> {
-        let mut platz = self.verbindung.lock().await;
-        if let Some(v) = platz.as_ref() {
-            return Ok(v.clone());
+        let mut platz = self.platz.lock().await;
+        if let Platz::Verbunden(v) = &*platz {
+            // Vor dem Senden prüfen: so geht kein Befehl verloren, und keiner
+            // wird doppelt ausgeführt.
+            if v.lebt().await {
+                return Ok(v.clone());
+            }
+            *platz = Platz::Abgerissen;
         }
-        let treffpunkt =
-            Treffpunkt::aus_umgebung().map_err(|e| Fehler::neu("intern", e.to_string()))?;
-        let v = Arc::new(Verbindung::verbinden(&treffpunkt).await?);
-        *platz = Some(v.clone());
-        Ok(v)
+        let treffpunkt = match &self.treffpunkt {
+            Some(t) => t.clone(),
+            None => Treffpunkt::aus_umgebung().map_err(|e| Fehler::neu("intern", e.to_string()))?,
+        };
+        let ende = tokio::time::Instant::now() + WIEDER_FRIST;
+        loop {
+            match Verbindung::verbinden(&treffpunkt).await {
+                Ok(v) => {
+                    let v = Arc::new(v);
+                    *platz = Platz::Verbunden(v.clone());
+                    return Ok(v);
+                }
+                Err(_)
+                    if matches!(*platz, Platz::Abgerissen)
+                        && tokio::time::Instant::now() < ende =>
+                {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                Err(f) => {
+                    *platz = Platz::Getrennt;
+                    return Err(f);
+                }
+            }
+        }
     }
 }
 
@@ -100,8 +149,13 @@ impl Kanal for EchterKanal {
             let ergebnis = v.rufen(befehl, args).await;
             if matches!(&ergebnis, Err(f) if f.code == "verbindung" || f.code == "zeitueberschreitung")
             {
-                // Beim nächsten Aufruf neu verbinden (Browser neu gestartet).
-                *self.verbindung.lock().await = None;
+                // Beim nächsten Aufruf neu verbinden. Nicht selbst wiederholen:
+                // der Befehl kann im Browser schon gewirkt haben.
+                let mut platz = self.platz.lock().await;
+                // Nur die eigene Verbindung verwerfen, nicht eine neuere.
+                if matches!(&*platz, Platz::Verbunden(jetzt) if Arc::ptr_eq(jetzt, &v)) {
+                    *platz = Platz::Abgerissen;
+                }
             }
             ergebnis
         })

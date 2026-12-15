@@ -11,9 +11,10 @@
  * `{ id, fehler: { code, text } }`. Fehlercodes sind ein fester Wortschatz
  * (Aufgabe 40, „Stabilität“), damit der Agent sinnvoll reagieren kann.
  */
-importScripts("lib/eingabe.js");
+importScripts("lib/eingabe.js", "lib/verbindung.js");
 
 const E = /** @type {any} */ (globalThis).quiver.eingabe;
+const V = /** @type {any} */ (globalThis).quiver.verbindung;
 const HOST = "quiver_browser";
 const GRUPPE = "quiver";
 const CDP_VERSION = "1.3";
@@ -26,6 +27,8 @@ const INHALT_DATEIEN = [
 
 /** @type {chrome.runtime.Port | null} */
 let port = null;
+/** Wie oft das Verbinden in Folge gescheitert ist (bestimmt die Wartezeit). */
+let versuche = 0;
 /** Zustand für das Popup. */
 let verbindung = { stand: "getrennt", text: "" };
 /** Der Mensch hat „Stopp“ gedrückt: bis zur Freigabe im Popup gilt nichts. */
@@ -82,32 +85,45 @@ function mitFrist(versprechen, ms, code, text) {
 
 function verbinden() {
   if (port) return;
+  /** @type {chrome.runtime.Port} */
+  let eigener;
   try {
-    port = chrome.runtime.connectNative(HOST);
+    eigener = chrome.runtime.connectNative(HOST);
   } catch (f) {
     verbindung = { stand: "host_fehlt", text: String(f) };
-    port = null;
     return;
   }
+  port = eigener;
   verbindung = { stand: "verbinde", text: "" };
-  port.onMessage.addListener(empfangen);
-  port.onDisconnect.addListener(() => {
+  eigener.onMessage.addListener((nachricht) => empfangen(nachricht, eigener));
+  eigener.onDisconnect.addListener(() => {
     const grund = chrome.runtime.lastError?.message || "";
+    if (port !== eigener) return; // schon durch einen neuen Port ersetzt
     port = null;
     verbindung = /not found|nicht gefunden/i.test(grund)
       ? { stand: "host_fehlt", text: grund }
       : { stand: "getrennt", text: grund };
+    // Gleich wieder verbinden; der Wecker (30 s) bleibt als Netz, falls der
+    // Service Worker vorher einschläft.
+    setTimeout(verbinden, V.wartezeit(versuche++));
   });
-  port.postMessage({
+  eigener.postMessage({
     art: "hallo",
     version: chrome.runtime.getManifest().version,
     browser: navigator.userAgent,
   });
 }
 
-/** @param {any} nachricht */
-async function empfangen(nachricht) {
+/**
+ * Die Antwort geht an den Port, von dem der Befehl kam: ein neuer Host kennt
+ * die IDs des alten nicht und vergibt dieselben Nummern neu.
+ * @param {any} nachricht @param {chrome.runtime.Port} von
+ */
+async function empfangen(nachricht, von) {
+  /** @param {any} antwort */
+  const antworten = (antwort) => { if (port === von) von.postMessage(antwort); };
   if (nachricht?.art === "willkommen") {
+    versuche = 0;
     verbindung = { stand: "verbunden", text: nachricht.version || "" };
     return;
   }
@@ -116,10 +132,10 @@ async function empfangen(nachricht) {
   try {
     if (args?.regeln) regeln = { sperrliste: args.regeln.sperrliste || [] };
     const ok = await ausfuehren(befehl, args || {});
-    port?.postMessage({ id, ok });
+    antworten({ id, ok });
   } catch (f) {
     const e = /** @type {any} */ (f);
-    port?.postMessage({ id, fehler: { code: e.code || "browser", text: String(e.message || e) } });
+    antworten({ id, fehler: { code: e.code || "browser", text: String(e.message || e) } });
   }
 }
 
@@ -245,7 +261,10 @@ async function anhaengen(tabId) {
   if (text) throw fehler("cdp", `Debugger nicht angehängt: ${text}`);
   z.angehaengt = true;
   for (const domain of ["Page.enable", "Runtime.enable", "Network.enable"]) {
-    await chrome.debugger.sendCommand({ tabId }, domain, {}).catch(() => {});
+    await mitFrist(
+      /** @type {Promise<any>} */ (chrome.debugger.sendCommand({ tabId }, domain, {})),
+      CDP_FRIST_MS, "cdp_zeitueberschreitung", `${domain} ohne Antwort.`,
+    ).catch(() => {});
   }
 }
 
@@ -260,10 +279,22 @@ async function sicherAnhaengen(tabId) {
   const z = zustand(tabId);
   if (z.angehaengt) return;
   try {
-    await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", { expression: "1", returnByValue: true });
+    // Mit Frist: steht die Seite (offener Dialog, Dauerschleife), antwortet die
+    // Probe nie und blockierte sonst jeden weiteren Aufruf.
+    await mitFrist(
+      /** @type {Promise<any>} */ (chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", { expression: "1", returnByValue: true })),
+      CDP_FRIST_MS, "cdp_zeitueberschreitung", "Die Seite antwortet dem Debugger nicht.",
+    );
     z.angehaengt = true;
     return;
-  } catch {
+  } catch (f) {
+    // Keine Antwort heißt: angehängt, aber die Seite steht (sonst käme sofort
+    // „not attached“). Der eigentliche Befehl hat seine eigene Frist – und
+    // `browser_dialog` muss gerade dann durchkommen.
+    if (/** @type {any} */ (f).code === "cdp_zeitueberschreitung") {
+      z.angehaengt = true;
+      return;
+    }
     // Nicht angehängt – oder aus einem anderen Grund nicht nutzbar. `anhaengen`
     // entscheidet und übersetzt eine fremde Erweiterung in `fremde_erweiterung`.
   }

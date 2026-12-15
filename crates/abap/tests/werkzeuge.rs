@@ -2938,7 +2938,7 @@ async fn die_beschreibungen_nennen_die_grenzen() {
     assert!(ddic_put.contains("lockHandle"), "{ddic_put}");
     let ddic_get = beschreibung("abap_ddic_get");
     assert!(ddic_get.contains("TTYP/DA"), "{ddic_get}");
-    assert!(ddic_get.contains("media type"), "{ddic_get}");
+    assert!(ddic_get.contains("row type"), "{ddic_get}");
     assert!(ddic_get.contains("max_chars"), "{ddic_get}");
 
     // Punkt 9: Nachrichtenklassen – und was sie nicht können.
@@ -3131,23 +3131,9 @@ async fn ddic_get_kuerzt_mit_hinweis_vorn_und_meldet_unbekanntes() {
 }
 
 #[tokio::test]
-async fn ddic_lehnt_tabellentypen_und_fremde_arten_ohne_anfrage_ab() {
+async fn ddic_lehnt_fremde_arten_ohne_anfrage_ab() {
     let attrappe = Attrappe::starte().await;
     let server = server(&attrappe.adresse);
-
-    // TTYP/DA ist offen: der Medientyp ist ungeprüft, also wird nicht geraten.
-    for werkzeug in ["abap_ddic_get", "abap_ddic_put"] {
-        let fehler = aufruf(
-            &server,
-            werkzeug,
-            json!({ "name": "ZTTYP", "objectType": "TTYP/DA", "xml": DOMAENE_XML }),
-        )
-        .await
-        .unwrap_err();
-        assert!(fehler.message.contains("offen"), "{}", fehler.message);
-        assert!(fehler.message.contains("Medientyp"), "{}", fehler.message);
-        assert!(fehler.message.contains("DOMA/DD"), "{}", fehler.message);
-    }
 
     // Eine Art, die es gar nicht gibt.
     let fehler = aufruf(
@@ -3438,7 +3424,10 @@ async fn table_settings_zeigt_datenart_groesse_und_pufferung() {
     );
     assert!(ausgabe.contains("Datenart: APPL0"), "{ausgabe}");
     assert!(ausgabe.contains("Größenkategorie: 0"), "{ausgabe}");
-    assert!(ausgabe.contains("Pufferung: full"), "{ausgabe}");
+    assert!(
+        ausgabe.contains("Pufferung: eingeschaltet, vollständig"),
+        "{ausgabe}"
+    );
     assert!(!ausgabe.contains("Rohtext"), "{ausgabe}");
 
     let gelesen = attrappe
@@ -4066,15 +4055,33 @@ async fn messages_set_sagt_wenn_es_die_klasse_nicht_gibt() {
     let attrappe = Attrappe::starte().await;
     let server = server(&attrappe.adresse);
 
-    let ausgabe = antwort(
+    let fehler = aufruf(
         &server,
         "abap_messages_set",
         json!({ "name": "ZGIBTSNICHT", "messages": [{ "number": "001", "text": "x" }] }),
     )
-    .await;
+    .await
+    .unwrap_err();
     assert!(
-        ausgabe.contains("gibt es in diesem System nicht"),
-        "{ausgabe}"
+        fehler.message.contains("gibt es in diesem System nicht")
+            && fehler.message.contains("nichts geschrieben"),
+        "{}",
+        fehler.message
+    );
+    // Die eigene Sitzung bleibt nicht offen.
+    let gelesen = attrappe
+        .aufzeichnung
+        .erster("/sap/bc/adt/messageclass/zgibtsnicht")
+        .expect("kein GET auf die Klasse");
+    let sitzung = gelesen.cookie.expect("keine Sitzung");
+    assert!(
+        attrappe
+            .aufzeichnung
+            .alle()
+            .iter()
+            .any(|aufruf| aufruf.cookie.as_deref() == Some(sitzung.as_str())
+                && aufruf.sessiontype.as_deref() == Some("stateless")),
+        "die Sitzung wurde nicht beendet"
     );
     // Ohne Klasse wird nicht gesperrt.
     assert_eq!(attrappe.offene_locks(), 0);
@@ -4269,6 +4276,174 @@ async fn ein_fugr_include_wird_ueber_seinen_namen_gefunden_und_gesperrt() {
     assert!(text.contains("ist freigegeben"), "{text}");
     assert_eq!(attrappe.offene_locks(), 0);
     assert_eq!(attrappe.unlocks(), 1);
+}
+
+/// Anlegen, schreiben und aktivieren – alles nur mit dem Namen, obwohl die
+/// Suche das frische Include nicht kennt (Rückmeldung vom echten System).
+#[tokio::test]
+async fn ein_neues_fugr_include_geht_vom_anlegen_bis_zum_aktivieren() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    let gruppe = "/sap/bc/adt/functions/groups/zdemo_fg/includes";
+    let include = format!("{gruppe}/lzdemo_fgf02");
+
+    // `PROG/I` meint bei diesem Namen dasselbe wie `FUGR/I`.
+    for art in ["FUGR/I", "PROG/I"] {
+        let text = antwort(
+            &server,
+            "abap_create_object",
+            json!({ "objectType": art, "name": "LZDEMO_FGF02", "description": "Formen" }),
+        )
+        .await;
+        assert!(
+            text.contains("FUGR/I LZDEMO_FGF02 in der Funktionsgruppe ZDEMO_FG angelegt"),
+            "{text}"
+        );
+        assert!(text.contains(&include), "{text}");
+    }
+
+    for zusatz in [json!({}), json!({ "type": "PROG" })] {
+        let mut argumente = json!({ "name": "LZDEMO_FGF02", "source": FUGR_INCLUDE_NEU });
+        argumente
+            .as_object_mut()
+            .unwrap()
+            .extend(zusatz.as_object().unwrap().clone());
+        let text = antwort(&server, "abap_write", argumente).await;
+        assert!(
+            text.contains("Quelltext geschrieben: LZDEMO_FGF02"),
+            "{text}"
+        );
+    }
+    let put = attrappe.aufzeichnung.zu_mit(&include, "PUT").pop().unwrap();
+    assert_eq!(put.pfad, format!("{include}/source/main"));
+    assert_eq!(attrappe.offene_locks(), 0);
+
+    antwort(&server, "abap_activate", json!({ "name": "LZDEMO_FGF02" })).await;
+    let aktiviert = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/activation", "POST")
+        .pop()
+        .unwrap();
+    // Das Include selbst, nicht die Gruppe.
+    assert!(
+        aktiviert
+            .rumpf
+            .contains(&format!("adtcore:uri=\"{include}\"")),
+        "{}",
+        aktiviert.rumpf
+    );
+}
+
+#[tokio::test]
+async fn ein_fugr_include_bleibt_bei_seiner_gruppe_und_im_kundennamensraum() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    for (argumente, grund) in [
+        (
+            json!({ "objectType": "FUGR/I", "name": "LSCALF01", "description": "x" }),
+            "Kundennamensraum",
+        ),
+        (
+            json!({ "objectType": "FUGR/I", "name": "ZIRGENDWAS", "description": "x" }),
+            "kein Name für ein Include",
+        ),
+        (
+            json!({ "objectType": "FUGR/I", "name": "LZDEMO_FGF02", "description": "x",
+                    "functionGroup": "ZANDERE" }),
+            "gehört dem Namen nach",
+        ),
+    ] {
+        let fehler = aufruf(&server, "abap_create_object", argumente)
+            .await
+            .unwrap_err();
+        assert!(fehler.message.contains(grund), "{}", fehler.message);
+    }
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("/includes", "POST"), 0);
+}
+
+/// Anlegen setzt nur die Hülle; der Inhalt kommt mit `abap_ddic_put`.
+#[tokio::test]
+async fn ein_tabellentyp_wird_angelegt_geschrieben_und_gelesen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    let url = "/sap/bc/adt/ddic/tabletypes/zttyp";
+
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({ "objectType": "TTYP/DA", "name": "ZTTYP", "parentName": "$TMP",
+                "description": "Demo" }),
+    )
+    .await;
+    assert!(
+        text.contains(url) && text.contains("abap_ddic_put"),
+        "{text}"
+    );
+
+    let xml = r#"<ttyp:tableType xmlns:ttyp="http://www.sap.com/dictionary/tabletype"><ttyp:accessType>sorted</ttyp:accessType></ttyp:tableType>"#;
+    antwort(
+        &server,
+        "abap_ddic_put",
+        json!({ "name": "ZTTYP", "objectType": "TTYP/DA", "xml": xml }),
+    )
+    .await;
+    let put = attrappe.aufzeichnung.zu_mit(url, "PUT").pop().unwrap();
+    assert_eq!(
+        put.content_type.as_deref(),
+        Some("application/vnd.sap.adt.tabletype.v1+xml")
+    );
+    let gelesen = antwort(
+        &server,
+        "abap_ddic_get",
+        json!({ "name": "ZTTYP", "objectType": "TTYP/DA" }),
+    )
+    .await;
+    assert!(gelesen.contains("sorted"), "{gelesen}");
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+#[tokio::test]
+async fn ein_lokales_paket_laesst_sich_loeschen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    let text = antwort(&server, "abap_delete", json!({ "name": "$zdemo_pkg" })).await;
+    assert!(text.contains("$ZDEMO_PKG (DEVC/K) ist gelöscht"), "{text}");
+    assert!(attrappe.ist_geloescht("$ZDEMO_PKG"));
+}
+
+#[tokio::test]
+async fn tmp_und_widerspruechliche_angaben_werden_nicht_geloescht() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    for argumente in [
+        json!({ "name": "$TMP" }),
+        json!({ "objectUrl": "/sap/bc/adt/packages/%24tmp" }),
+        json!({ "name": "$ZDEMO_PKG", "objectUrl": "/sap/bc/adt/oo/classes/zcl_demo" }),
+        json!({ "name": "$ZDEMO_PKG", "type": "CLAS/OC" }),
+        json!({ "objectUrl": "/sap/bc/adt/oo/classes/$zdemo_pkg" }),
+    ] {
+        let fehler = aufruf(&server, "abap_delete", argumente.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            fehler.message.contains("gelöscht"),
+            "{argumente}: {}",
+            fehler.message
+        );
+    }
+    // Außerhalb von abap_delete bleibt `$…` kein Objektname.
+    aufruf(&server, "abap_lock", json!({ "name": "$ZDEMO_PKG" }))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        attrappe
+            .aufzeichnung
+            .alle()
+            .iter()
+            .filter(|aufruf| aufruf.methode == "DELETE")
+            .count(),
+        0
+    );
 }
 
 #[tokio::test]
@@ -4878,7 +5053,11 @@ async fn ein_objekt_wechselt_in_ein_anderes_paket() {
 
     // Ziel und Auftrag stehen im Entwurf für `preview` – zweimal das Paket.
     let vorschau = &schritte[1];
-    assert_eq!(vorschau.feld("rel"), None);
+    assert_eq!(vorschau.feld("uri"), None);
+    // Die Relation verlangt SAP in jedem Schritt.
+    for schritt in &schritte {
+        assert_eq!(schritt.feld("rel"), bewerten.feld("rel"));
+    }
     assert_eq!(vorschau.rumpf.matches("newPackage=\"ZDEMO\"").count(), 2);
     assert!(
         vorschau.rumpf.contains("generic:transport=\"DEVK900123\""),

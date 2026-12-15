@@ -371,11 +371,10 @@ impl AbapServer {
             lesend::<DdicParam>(
                 "abap_ddic_get",
                 "Read DDIC XML",
-                "Reads a DDIC object as XML: a domain (`DOMA/DD`) or a data element (`DTEL/DE`). \
-                 This is the template for abap_ddic_put – a domain's fixed values, type and output \
-                 length, a data element's type and its four field labels. Table types (`TTYP/DA`) \
-                 are not offered: their media type could not be determined safely, and a guessed \
-                 one writes past the object. Shortened with `max_chars` (default 20000), the cut \
+                "Reads a DDIC object as XML: a domain (`DOMA/DD`), a data element (`DTEL/DE`) or \
+                 a table type (`TTYP/DA`). This is the template for abap_ddic_put – a domain's fixed values, type and output \
+                 length, a data element's type and its four field labels, a table type's \
+                 row type, access type and key. Shortened with `max_chars` (default 20000), the cut \
                  announced at the start.",
             ),
             lesend::<MeldungsklasseParam>(
@@ -485,13 +484,14 @@ impl AbapServer {
                 "abap_activate",
                 "Activate object",
                 "Activates an object after writing and returns the messages with type, line and text \
-                 (at most 50). `preauditRequested` is on by default.",
+                 (at most 50). `preauditRequested` is on by default. Activate a function group \
+                 include by its own name – activating the group leaves the include inactive.",
             ),
             schreibend::<AnlegenParam>(
                 "abap_create_object",
                 "Create object",
-                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, TABL/DT, \
-                 TABL/DS, DTEL/DE, DOMA/DD or DDLS/DF. The package is a local one (`$…`, \
+                "Creates a new object: CLAS/OC, INTF/OI, PROG/P, PROG/I, FUGR/F, FUGR/FF, \
+                 FUGR/I, TABL/DT, TABL/DS, TTYP/DA, DTEL/DE, DOMA/DD or DDLS/DF. The package is a local one (`$…`, \
                  e.g. `$TMP` or a sub-package like `$TMP_DEMO`) or a customer \
                  has to be in the customer namespace. `language` is the original language (default \
                  `EN`) for `adtcore:language` and `adtcore:masterLanguage`. A function module \
@@ -502,7 +502,11 @@ impl AbapServer {
                  abap_write. In the module header `CHANGING` has to stand **before** `TABLES`, \
                  and `STRUCTURE` is refused where `LIKE` works – both are SAP's own rules and the \
                  tool passes the source through unchanged, so it names them here rather than \
-                 guessing what was meant.",
+                 guessing what was meant. A function group include (`FUGR/I`, name \
+                 `L<group>F01`) is created under the group its name gives; `functionGroup` and \
+                 `parentName` are optional. For a table type (`TTYP/DA`) SAP ignores the content \
+                 on creation (row type CHAR1): set row type, access and key afterwards with \
+                 abap_ddic_get and abap_ddic_put.",
             ),
             schreibend::<TextelementeSchreibenParam>(
                 "abap_set_text_elements",
@@ -532,7 +536,7 @@ impl AbapServer {
                  then reads TADIR and reports success only when `DELFLAG = 'X'` or the entry is \
                  gone. The source is read once more before and returned as `backup` (`backup: \
                  false` skips that). Only with `write` switched on and only in the customer \
-                 namespace (Z*, Y*, /…/). ADT cannot do three things, so the tool does not try: a \
+                 namespace (Z*, Y*, /…/) or a local package (`$…`, except `$TMP`). ADT cannot do three things, so the tool does not try: a \
                  class's `testclasses` include (write an empty source instead), a single T100 \
                  message (SE91), and an ENHO BAdI implementation (refused here). Deleting is \
                  final – there is no undo.",
@@ -540,15 +544,15 @@ impl AbapServer {
             schreibend::<DdicPutParam>(
                 "abap_ddic_put",
                 "Write DDIC XML",
-                "Writes a domain (`DOMA/DD`) or a data element (`DTEL/DE`) as XML, then activates it. \
+                "Writes a domain (`DOMA/DD`), a data element (`DTEL/DE`) or a table type \
+                 (`TTYP/DA`) as XML, then activates it. \
                  Take the XML from abap_ddic_get and change it: SAP silently cuts what does not \
                  fit. The tool therefore checks the limits **before** any request and refuses \
                  instead of writing: a fixed value (`low`/`high`) at most 10 characters, the field \
                  labels 10 (short), 20 (medium), 40 (long) and 55 characters (heading). Without \
                  `lockHandle` the object is locked, written and unlocked again (also when the write \
                  fails); with `lockHandle` the lock stays. Only with `write` switched on and only \
-                 in the customer namespace (Z*, Y*, /…/). Table types are not offered (see \
-                 abap_ddic_get).",
+                 in the customer namespace (Z*, Y*, /…/).",
             ),
             schreibend::<MeldungsklasseAnlegenParam>(
                 "abap_messageclass_create",
@@ -565,7 +569,8 @@ impl AbapServer {
                 "abap_messages_set",
                 "Set messages",
                 "Adds or changes messages of a message class: `number` (three digits, padded), \
-                 `text` (at most 73 characters, XML-escaped), `selfExplanatory`. Without a \
+                 `text` (at most 73 characters, XML-escaped), `selfExplanatory`. A class that does \
+                 not exist is an error. Without a \
                  `lockHandle` it runs in a **fresh session** and ends it afterwards: SAP \
                  answers “currently editing” while any other session still holds the class, and \
                  a session that is not ended would keep that state. With a `lockHandle` from \
@@ -1712,22 +1717,48 @@ impl AbapServer {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
-        let objekt_param = p.objekt_param();
-        self.namensraum_pruefen(&objekt_param)?;
+        let mut objekt_param = p.objekt_param();
+        // Ein lokales Paket (`$…`) lässt sich anlegen, also auch löschen. Nur
+        // hier: sonst ist `$…` nie ein Objektname.
+        let lokales_paket = lokales_paket(&objekt_param)?;
+        match &lokales_paket {
+            // Die Adresse steht fest, die Suche braucht es dafür nicht.
+            Some(paket) => objekt_param.object_url = Some(paket_url(paket)),
+            None => self.namensraum_pruefen(&objekt_param)?,
+        }
         // Eine BAdI-Implementierung kann ADT nicht löschen; ein Anlegeversuch
         // hinterlässt sogar einen leeren TADIR-Eintrag. Darum gar nicht erst.
         if ist_enho(&objekt_param) {
             return Err(enho_nicht_loeschbar());
         }
 
-        let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
+        let objekt = match &lokales_paket {
+            Some(paket) => {
+                let objekt = self.aufloesen(&system, &objekt_param).await?;
+                // SAP muss genau dieses Paket melden, nichts anderes.
+                if !objekt.typ.to_ascii_uppercase().starts_with("DEVC")
+                    || !objekt.name.eq_ignore_ascii_case(paket)
+                {
+                    return Err(McpError::invalid_params(
+                        format!(
+                            "Unter „{paket}“ meldet SAP „{}“ ({}) statt dieses Pakets. Es wurde \
+                             nichts gelöscht.",
+                            objekt.name, objekt.typ
+                        ),
+                        None,
+                    ));
+                }
+                objekt
+            }
+            None => self.aufloesen_zum_schreiben(&system, &objekt_param).await?,
+        };
         if ist_enho_url(&objekt.typ, &objekt.objekt_url) {
             return Err(enho_nicht_loeschbar());
         }
 
         // Vor dem Löschen sichern – sonst ist der Quelltext weg.
         let backup = p.backup.unwrap_or(true);
-        let quelle = if backup {
+        let quelle = if backup && lokales_paket.is_none() {
             self.gespeicherte_quelle(&system, &objekt.quelltext_url)
                 .await
         } else {
@@ -1921,8 +1952,16 @@ impl AbapServer {
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
         let sitzung = self.sitzung(&system)?;
-        let rumpf =
-            schreiben::aktivierung_rumpf(&objekt.objekt_url, &objekt.name, &objekt.quelltext_url);
+        // Ein FUGR-Include wird an seiner eigenen Adresse unter der Gruppe
+        // aktiviert; über die Gruppe bliebe es inaktiv.
+        let rumpf = match fugr::fund(&objekt) {
+            Some(fund) => schreiben::aktivierung_rumpf(&fund.sperr_url(), &objekt.name, ""),
+            None => schreiben::aktivierung_rumpf(
+                &objekt.objekt_url,
+                &objekt.name,
+                &objekt.quelltext_url,
+            ),
+        };
         let geantwortet = sitzung
             .anfrage(
                 &Anfrage::senden(Methode::Post, AKTIVIERUNG, rumpf)
@@ -1952,7 +1991,20 @@ impl AbapServer {
             Ok(system) => system,
             Err(ohne) => return ohne.in_ergebnis(),
         };
-        let art = schreiben::anlegbar(&p.object_type).ok_or_else(|| {
+        // `PROG/I` mit dem Namen eines FUGR-Includes (`L<fugr>F01`) entsteht
+        // unter der Gruppe, nicht als freies Include.
+        let include_gruppe = fugr::gruppe_aus_name(&p.name)
+            .filter(|_| !schreiben::im_kundennamensraum(&p.name))
+            .filter(|_| {
+                ["PROG/I", "FUGR/I"]
+                    .iter()
+                    .any(|typ| typ.eq_ignore_ascii_case(p.object_type.trim()))
+            });
+        let gewuenscht = match include_gruppe {
+            Some(_) => "FUGR/I",
+            None => p.object_type.as_str(),
+        };
+        let art = schreiben::anlegbar(gewuenscht).ok_or_else(|| {
             McpError::invalid_params(
                 format!(
                     "Die Objektart „{}“ legt dieses Werkzeug nicht an; möglich sind: {}.",
@@ -1963,15 +2015,44 @@ impl AbapServer {
             )
         })?;
         let name = pflicht(&p.name, "name")?;
-        if !schreiben::im_kundennamensraum(name) {
+        let ist_include = art.typ == "FUGR/I";
+        if ist_include && include_gruppe.is_none() {
+            return Err(McpError::invalid_params(
+                format!(
+                    "„{name}“ ist kein Name für ein Include einer Funktionsgruppe: erwartet wird \
+                     `L<Gruppe>` und ein Zusatz wie `TOP`, `F01`, `O01` oder `I01`, z. B. \
+                     `LZDEMO_FGF01`."
+                ),
+                None,
+            ));
+        }
+        // Bei einem FUGR-Include zählt die Gruppe, nicht das `L` davor.
+        let geprueft = include_gruppe.unwrap_or(name);
+        if !schreiben::im_kundennamensraum(geprueft) {
             return Err(McpError::invalid_params(format::namensraum(name), None));
         }
 
-        // Ein Funktionsbaustein hängt an seiner Gruppe und liegt in deren
-        // Paket; alle anderen Arten brauchen ein Paket.
+        // Ein Funktionsbaustein oder ein FUGR-Include hängt an seiner Gruppe
+        // und liegt in deren Paket; alle anderen Arten brauchen ein Paket.
         let funktionsgruppe = if art.braucht_gruppe {
+            let uebergeben = p
+                .function_group
+                .as_deref()
+                .map(str::trim)
+                .filter(|gruppe| !gruppe.is_empty());
+            if let (Some(uebergeben), Some(aus_name)) = (uebergeben, include_gruppe) {
+                if !uebergeben.eq_ignore_ascii_case(aus_name) {
+                    return Err(McpError::invalid_params(
+                        format!(
+                            "Das Include „{name}“ gehört dem Namen nach zur Funktionsgruppe \
+                             „{aus_name}“, `functionGroup` nennt aber „{uebergeben}“."
+                        ),
+                        None,
+                    ));
+                }
+            }
             let gruppe = pflicht(
-                p.function_group.as_deref().unwrap_or_default(),
+                include_gruppe.or(uebergeben).unwrap_or_default(),
                 "functionGroup",
             )?;
             if !schreiben::im_kundennamensraum(gruppe) {
@@ -1996,6 +2077,9 @@ impl AbapServer {
         let sprache = sprache(p.language.as_deref())?;
 
         let rumpf = match &funktionsgruppe {
+            Some(gruppe) if ist_include => {
+                schreiben::fugr_include_rumpf(name, beschreibung, gruppe)
+            }
             Some(gruppe) => schreiben::funktionsbaustein_rumpf(name, beschreibung, gruppe),
             None => {
                 schreiben::anlege_rumpf(art, name, paket, beschreibung, &sprache, &system.benutzer)
@@ -2024,6 +2108,9 @@ impl AbapServer {
             .filter(|ort| !ort.trim().is_empty())
             .unwrap_or_else(|| schreiben::neue_objekt_url(art, name, funktionsgruppe.as_deref()));
         match &funktionsgruppe {
+            Some(gruppe) if ist_include => {
+                Ok(antwort(format::neues_fugr_include(name, gruppe, &url)))
+            }
             Some(gruppe) => Ok(antwort(format::neuer_funktionsbaustein(name, gruppe, &url))),
             None => Ok(antwort(format::neues_objekt(art.typ, name, paket, &url))),
         }
@@ -2043,9 +2130,8 @@ impl AbapServer {
             Err(fehler) if fehlt_das_ziel(&fehler) => Err(McpError::invalid_params(
                 format!(
                     "Die Funktionsgruppe „{gruppe}“ gibt es in {} nicht (ADT meldet „nicht \
-                     gefunden“). Ein Funktionsbaustein entsteht nur in einer vorhandenen Gruppe – \
-                     erst die Gruppe anlegen (`FUGR/F`), dann den Baustein. Es wurde nichts \
-                     angelegt.",
+                     gefunden“). Bausteine und Includes entstehen nur in einer vorhandenen \
+                     Gruppe – erst die Gruppe anlegen (`FUGR/F`). Es wurde nichts angelegt.",
                     system.name
                 ),
                 None,
@@ -2521,19 +2607,37 @@ impl AbapServer {
         let gelesen = sitzung
             .anfrage(&Anfrage::holen(&url).mit_annahme(meldungen::MEDIENTYP))
             .await;
-        let xml = match gelesen {
-            Ok(geantwortet) => geantwortet.text,
-            Err(fehler) if fehlt_das_ziel(&fehler) => {
-                return Ok(antwort(format::meldungsklasse_fehlt(&name)))
-            }
-            Err(fehler) => return Err(fehler_zu_mcp(&system, fehler)),
+        // Es wurde nichts geschrieben: das ist ein Fehler, kein Hinweis – sonst
+        // hält der Agent die Nachrichten für gesetzt.
+        let vorbereitet = match gelesen {
+            Ok(geantwortet) => meldungen::setzen(&geantwortet.text, &nachrichten)
+                .map_err(|text| McpError::invalid_params(text, None)),
+            Err(fehler) if fehlt_das_ziel(&fehler) => Err(McpError::invalid_params(
+                format!(
+                    "{} Es wurde nichts geschrieben.",
+                    format::meldungsklasse_fehlt(&name)
+                ),
+                None,
+            )),
+            Err(fehler) => Err(fehler_zu_mcp(&system, fehler)),
         };
-        let neu = meldungen::setzen(&xml, &nachrichten)
-            .map_err(|text| McpError::invalid_params(text, None))?;
-
-        let sperrung = self
-            .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
-            .await?;
+        let vorbereitet = match vorbereitet {
+            Ok(neu) => self
+                .handle_besorgen(&sitzung, &system, &objekt, uebergeben)
+                .await
+                .map(|sperrung| (neu, sperrung)),
+            Err(fehler) => Err(fehler),
+        };
+        let (neu, sperrung) = match vorbereitet {
+            Ok(beides) => beides,
+            Err(fehler) => {
+                // Auch ein Abbruch beendet die eigene Sitzung.
+                if eigene {
+                    self.sitzung_beenden(&system, "meldungen", &sitzung).await;
+                }
+                return Err(fehler);
+            }
+        };
         let auftrag = self
             .auftrag(&system, p.transport.as_deref(), sperrung.auftrag.as_deref())
             .await;
@@ -2754,7 +2858,7 @@ impl AbapServer {
         let entwurf = sitzung
             .anfrage(&refactoring_anfrage(
                 "evaluate",
-                Some((refactoring::RELATION, &objekt.objekt_url)),
+                Some(&objekt.objekt_url),
                 rumpf,
             ))
             .await
@@ -3357,8 +3461,12 @@ impl AbapServer {
                 treffer
                     .iter()
                     .find(|treffer| treffer.name.to_lowercase() == gesucht)
-                    .or_else(|| treffer.first())
                     .map(|treffer| treffer.uri.clone())
+                    // Ein frisch angelegtes Include einer Funktionsgruppe kennt
+                    // die Suche noch nicht, und mit `type: PROG` findet sie es
+                    // nie (SAP führt es als `FUGR/I`). Der Name nennt die Gruppe.
+                    .or_else(|| fugr::url_aus_name(name))
+                    .or_else(|| treffer.first().map(|treffer| treffer.uri.clone()))
                     .filter(|uri| !uri.is_empty())
                     .ok_or_else(|| {
                         McpError::invalid_params(
@@ -3494,17 +3602,65 @@ fn enho_nicht_loeschbar() -> McpError {
     )
 }
 
+/// Meint die Angabe ein lokales Paket (`$…`)? Dann sein Name, groß.
+///
+/// Nennen `name` und `objectUrl` Verschiedenes, ist das ein Fehler: gelöscht
+/// würde sonst etwas anderes als genannt. Die Standardpakete `$TMP` und
+/// `$…` ohne Namen bleiben unantastbar.
+fn lokales_paket(p: &ObjektParam) -> Result<Option<String>, McpError> {
+    let namen = namen_ohne_anfrage(p.name.as_deref(), p.object_url.as_deref());
+    let Some(paket) = namen.iter().find(|name| name.starts_with('$')) else {
+        return Ok(None);
+    };
+    let paket = paket.to_uppercase();
+    let ablehnen = |text: String| Err(McpError::invalid_params(text, None));
+    if namen.iter().any(|name| !name.eq_ignore_ascii_case(&paket)) {
+        return ablehnen(format!(
+            "`name` und `objectUrl` nennen verschiedene Objekte ({}). Es wurde nichts gelöscht.",
+            namen.join(", ")
+        ));
+    }
+    if let Some(url) = p.object_url.as_deref().map(str::trim) {
+        if !url.is_empty() && !url.to_ascii_lowercase().contains("/packages/") {
+            return ablehnen(format!(
+                "„{paket}“ ist ein Paketname, `objectUrl` zeigt aber auf kein Paket. Es wurde \
+                 nichts gelöscht."
+            ));
+        }
+    }
+    if let Some(typ) = p.typ.as_deref().map(str::trim) {
+        if !typ.is_empty() && !typ.to_ascii_uppercase().starts_with("DEVC") {
+            return ablehnen(format!(
+                "„{paket}“ ist ein Paketname, `type` nennt aber „{typ}“. Es wurde nichts gelöscht."
+            ));
+        }
+    }
+    if paket == "$" || paket == "$TMP" {
+        return ablehnen(format!(
+            "Das Paket „{paket}“ gehört dem System und wird nicht gelöscht."
+        ));
+    }
+    Ok(Some(paket))
+}
+
+/// Die Adresse eines Pakets.
+fn paket_url(paket: &str) -> String {
+    format!("/sap/bc/adt/packages/{}", schreiben::url_name(paket))
+}
+
 /// Ein Schritt des Paketwechsels (`POST /sap/bc/adt/refactorings`).
 ///
-/// `rel` und `uri` gehören nur zum Schritt `evaluate`; die anderen Schritte
-/// bekommen den Entwurf von SAP als Rumpf.
-fn refactoring_anfrage(step: &str, bezug: Option<(&str, &str)>, rumpf: String) -> Anfrage {
+/// `rel` geht mit **jedem** Schritt: ohne sie antwortet SAP auf `preview` mit
+/// „Parameter rel could not be found“. `uri` gehört nur zu `evaluate`; die
+/// anderen Schritte bekommen den Entwurf von SAP als Rumpf.
+fn refactoring_anfrage(step: &str, uri: Option<&str>, rumpf: String) -> Anfrage {
     let mut anfrage = Anfrage::senden(Methode::Post, refactoring::PFAD, rumpf)
         .mit_annahme("application/*")
         .mit_kopf("Content-Type", "application/*")
-        .mit_abfrage("step", step);
-    if let Some((rel, uri)) = bezug {
-        anfrage = anfrage.mit_abfrage("rel", rel).mit_abfrage("uri", uri);
+        .mit_abfrage("step", step)
+        .mit_abfrage("rel", refactoring::RELATION);
+    if let Some(uri) = uri {
+        anfrage = anfrage.mit_abfrage("uri", uri);
     }
     anfrage
 }

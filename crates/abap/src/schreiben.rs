@@ -105,13 +105,13 @@ pub struct Anlegbar {
     pub wurzel: &'static str,
     /// Die Namensraum-Deklaration dazu.
     pub namensraum: &'static str,
-    /// Hängt die Art an einer Funktionsgruppe (`FUGR/FF`)? Dann braucht sie
+    /// Hängt die Art an einer Funktionsgruppe (`FUGR/FF`, `FUGR/I`)? Dann braucht sie
     /// `functionGroup`, und der Pfad geht über die Gruppe (Vorgabe 5).
     pub braucht_gruppe: bool,
 }
 
 /// Die anlegbaren Objektarten – genau die der Aufgabe samt Funktionsbaustein.
-pub const ANLEGBAR: [Anlegbar; 11] = [
+pub const ANLEGBAR: [Anlegbar; 13] = [
     Anlegbar {
         typ: "CLAS/OC",
         pfad: "oo/classes",
@@ -155,6 +155,13 @@ pub const ANLEGBAR: [Anlegbar; 11] = [
         braucht_gruppe: true,
     },
     Anlegbar {
+        typ: "FUGR/I",
+        pfad: "functions/groups",
+        wurzel: "finclude:abapFunctionGroupInclude",
+        namensraum: "xmlns:finclude=\"http://www.sap.com/adt/functions/fincludes\"",
+        braucht_gruppe: true,
+    },
+    Anlegbar {
         typ: "TABL/DT",
         pfad: "ddic/tables",
         wurzel: "blue:blueSource",
@@ -166,6 +173,13 @@ pub const ANLEGBAR: [Anlegbar; 11] = [
         pfad: "ddic/structures",
         wurzel: "blue:blueSource",
         namensraum: "xmlns:blue=\"http://www.sap.com/wbobj/blue\"",
+        braucht_gruppe: false,
+    },
+    Anlegbar {
+        typ: "TTYP/DA",
+        pfad: "ddic/tabletypes",
+        wurzel: "ttyp:tableType",
+        namensraum: "xmlns:ttyp=\"http://www.sap.com/dictionary/tabletype\"",
         braucht_gruppe: false,
     },
     Anlegbar {
@@ -217,6 +231,7 @@ pub fn anlege_pfad(art: &Anlegbar, funktionsgruppe: Option<&str>) -> String {
         .map(str::trim)
         .filter(|gruppe| art.braucht_gruppe && !gruppe.is_empty())
     {
+        Some(gruppe) if art.typ == "FUGR/I" => format!("{}/includes", gruppe_url(gruppe)),
         Some(gruppe) => format!("{}/fmodules", gruppe_url(gruppe)),
         None => format!("/sap/bc/adt/{}", art.pfad),
     }
@@ -291,6 +306,27 @@ pub fn funktionsbaustein_rumpf(name: &str, beschreibung: &str, funktionsgruppe: 
 </fmodule:abapFunctionModule>",
         beschreibung = attribut_wert(beschreibung),
         name = attribut_wert(name),
+        gruppe = attribut_wert(&gruppe),
+        uri = attribut_wert(&gruppe_url(&gruppe)),
+    )
+}
+
+/// Der Rumpf für ein neues Include einer Funktionsgruppe (`FUGR/I`).
+///
+/// Aufgebaut wie die Antwort, die SAP zu einem vorhandenen Include gibt; das
+/// Paket kommt von der Gruppe.
+pub fn fugr_include_rumpf(name: &str, beschreibung: &str, funktionsgruppe: &str) -> String {
+    let gruppe = funktionsgruppe.trim().to_uppercase();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<finclude:abapFunctionGroupInclude xmlns:finclude=\"http://www.sap.com/adt/functions/fincludes\"
+  xmlns:adtcore=\"http://www.sap.com/adt/core\"
+  adtcore:description=\"{beschreibung}\" adtcore:name=\"{name}\" adtcore:type=\"FUGR/I\">
+  <adtcore:containerRef adtcore:name=\"{gruppe}\" adtcore:type=\"FUGR/F\"
+    adtcore:uri=\"{uri}\"/>
+</finclude:abapFunctionGroupInclude>",
+        beschreibung = attribut_wert(beschreibung),
+        name = attribut_wert(&name.trim().to_uppercase()),
         gruppe = attribut_wert(&gruppe),
         uri = attribut_wert(&gruppe_url(&gruppe)),
     )

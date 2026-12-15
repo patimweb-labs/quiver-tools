@@ -948,6 +948,13 @@ pub fn aktivierung(name: &str, ergebnis: &Aktivierung) -> String {
 
 /// `abap_create_object`: die Adresse des neuen Objekts.
 pub fn neues_objekt(typ: &str, name: &str, paket: &str, url: &str) -> String {
+    if typ == "TTYP/DA" {
+        return format!(
+            "{typ} {name} in {paket} angelegt: {url}\nSAP übernimmt beim Anlegen keinen Inhalt \
+             (der Zeilentyp ist CHAR1). Jetzt mit abap_ddic_get das XML holen, Zeilentyp, \
+             Zugriff und Schlüssel setzen und mit abap_ddic_put schreiben – das aktiviert auch."
+        );
+    }
     format!(
         "{typ} {name} in {paket} angelegt: {url}\nMit abap_write den Quelltext schreiben und \
          danach mit abap_activate aktivieren."
@@ -963,6 +970,15 @@ pub fn neuer_funktionsbaustein(name: &str, gruppe: &str, url: &str) -> String {
          abap_activate. Im FB-Kopf steht `CHANGING` vor `TABLES`, und `LIKE` geht, `STRUCTURE` \
          wird abgelehnt.",
         gruppe.to_lowercase()
+    )
+}
+
+/// `abap_create_object` für ein Include einer Funktionsgruppe.
+pub fn neues_fugr_include(name: &str, gruppe: &str, url: &str) -> String {
+    format!(
+        "FUGR/I {name} in der Funktionsgruppe {gruppe} angelegt: {url}\nDen Quelltext mit \
+         abap_write unter diesem Namen schreiben und das Include danach mit abap_activate \
+         **selbst** aktivieren – über die Gruppe bleibt es inaktiv."
     )
 }
 

@@ -650,6 +650,7 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     //     (`…/source/main`) gehen weiter den generischen Weg.
     if pfad.starts_with("/sap/bc/adt/ddic/domains/")
         || pfad.starts_with("/sap/bc/adt/ddic/dataelements/")
+        || pfad.starts_with("/sap/bc/adt/ddic/tabletypes/")
     {
         if methode == "PUT" {
             return ddic_schreiben(&zustand, &pfad, &abfrage, &rumpf, &sitzung);
@@ -689,6 +690,14 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     //     nur mit der Sperre dieser Sitzung, und danach ist sie weg.
     if methode == "DELETE" {
         return loeschen(&zustand, &pfad, &abfrage, &sitzung);
+    }
+
+    // 9) Ein Include einer Funktionsgruppe anlegen: unter der Gruppe.
+    if methode == "POST" && pfad == "/sap/bc/adt/functions/groups/zdemo_fg/includes" {
+        if !rumpf.contains("adtcore:type=\"FUGR/I\"") {
+            return antwort(StatusCode::BAD_REQUEST, "Der Rumpf nennt kein Include.");
+        }
+        return anlegen(&pfad, &rumpf);
     }
 
     // 9) Ein neues Klassen-Include anlegen (`POST …/includes`). Ein zweiter
@@ -809,6 +818,25 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             StatusCode::OK,
             vec![("content-type", "text/plain; charset=utf-8".to_string())],
             &inhalt,
+        );
+    }
+
+    // 10c) Ein frisch angelegtes Include: die Suche kennt es nicht, es gibt es
+    //      nur über die Gruppe, als `FUGR/I` (Form wie an einem S/4HANA 816).
+    if pfad == FUGR_INCLUDE_FRISCH_PFAD {
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            FUGR_INCLUDE_FRISCH,
+        );
+    }
+
+    // 10d) Ein lokales, leeres Paket.
+    if pfad == "/sap/bc/adt/packages/$zdemo_pkg" {
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            LOKALES_PAKET,
         );
     }
 
@@ -1269,7 +1297,7 @@ fn sitzungs_id(cookie: &str) -> String {
 }
 
 /// Die Anlegepfade, die die Attrappe kennt (`api/objectcreator.js`).
-const ANLEGEPFADE: [&str; 10] = [
+const ANLEGEPFADE: [&str; 11] = [
     "/sap/bc/adt/oo/classes",
     "/sap/bc/adt/oo/interfaces",
     "/sap/bc/adt/programs/programs",
@@ -1277,6 +1305,7 @@ const ANLEGEPFADE: [&str; 10] = [
     "/sap/bc/adt/functions/groups",
     "/sap/bc/adt/ddic/tables",
     "/sap/bc/adt/ddic/structures",
+    "/sap/bc/adt/ddic/tabletypes",
     "/sap/bc/adt/ddic/dataelements",
     "/sap/bc/adt/ddic/domains",
     "/sap/bc/adt/ddic/ddl/sources",
@@ -1482,6 +1511,8 @@ fn ddic_schreiben(
 fn ddic_medientyp(pfad: &str) -> &'static str {
     if pfad.starts_with("/sap/bc/adt/ddic/domains/") {
         "application/vnd.sap.adt.domains.v2+xml"
+    } else if pfad.starts_with("/sap/bc/adt/ddic/tabletypes/") {
+        "application/vnd.sap.adt.tabletype.v1+xml"
     } else {
         "application/vnd.sap.adt.dataelements.v2+xml"
     }
@@ -1554,13 +1585,14 @@ fn refactoring_wechsel(
     _sitzung: &str,
 ) -> Response {
     let step = abfrage.get("step").map(String::as_str).unwrap_or_default();
+    // Die Relation verlangt SAP in jedem Schritt (Rückmeldung vom echten System).
+    if abfrage.get("rel").map(String::as_str)
+        != Some("http://www.sap.com/adt/relations/refactoring/changepackage")
+    {
+        return antwort(StatusCode::BAD_REQUEST, "Parameter rel could not be found.");
+    }
     if step == "evaluate" {
-        // Die Relation und die Objektadresse gehören dazu.
-        if abfrage.get("rel").map(String::as_str)
-            != Some("http://www.sap.com/adt/relations/refactoring/changepackage")
-        {
-            return antwort(StatusCode::BAD_REQUEST, "Falsche Relation.");
-        }
+        // Die Objektadresse gehört dazu.
         if !rumpf.contains("adtcore:objectReference") {
             return antwort(StatusCode::BAD_REQUEST, "Kein Objekt im Rumpf.");
         }
@@ -1905,6 +1937,27 @@ const FUGR_INCLUDE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     adtcore:uri="/sap/bc/adt/programs/programs/saplzdemo_fg"/>
   <include:sourceUri>/sap/bc/adt/programs/includes/lzdemo_fgf01/source/main</include:sourceUri>
 </include:abapInclude>"#;
+
+/// Ein Include, das es nur über die Gruppe gibt.
+const FUGR_INCLUDE_FRISCH_PFAD: &str =
+    "/sap/bc/adt/functions/groups/zdemo_fg/includes/lzdemo_fgf02";
+
+/// So antwortet SAP auf ein Include unter seiner Gruppe: `FUGR/I`, Behälter
+/// ist die Gruppe selbst.
+const FUGR_INCLUDE_FRISCH: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<finclude:abapFunctionGroupInclude abapsource:sourceUri="source/main"
+  adtcore:name="LZDEMO_FGF02" adtcore:type="FUGR/I" adtcore:version="inactive"
+  xmlns:finclude="http://www.sap.com/adt/functions/fincludes"
+  xmlns:abapsource="http://www.sap.com/adt/abapsource"
+  xmlns:adtcore="http://www.sap.com/adt/core">
+  <adtcore:containerRef adtcore:uri="/sap/bc/adt/functions/groups/zdemo_fg"
+    adtcore:type="FUGR/F" adtcore:name="ZDEMO_FG" adtcore:packageName="$TMP"/>
+</finclude:abapFunctionGroupInclude>"#;
+
+/// Ein lokales Paket.
+const LOKALES_PAKET: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<pak:package adtcore:name="$ZDEMO_PKG" adtcore:type="DEVC/K" adtcore:description="Demo"
+  xmlns:pak="http://www.sap.com/adt/packages" xmlns:adtcore="http://www.sap.com/adt/core"/>"#;
 
 /// Die Adresse, unter der das FUGR-Include **über die Gruppe** liegt.
 const FUGR_INCLUDE_QUELLE_PFAD: &str =
@@ -2357,18 +2410,15 @@ const ERWEITERUNG: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 
 /// Die technischen Einstellungen einer Tabelle als XML (`/ddic/db/settings/<tab>`).
 ///
-/// Den Medientyp nennt die Vorgabe nicht gesichert, die Form ebenso wenig;
-/// das Werkzeug sucht die Felder unter mehreren Namen und gibt bei einer
-/// unbekannten Form den Rohtext aus.
+/// Die Form stammt von einem S/4HANA 816; bei einer unbekannten Form gibt das
+/// Werkzeug den Rohtext aus.
 const TABELLENEINSTELLUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
-<dbtab:tableSettings xmlns:dbtab="http://www.sap.com/adt/dictionary/tables"
+<ts:tableSettings xmlns:ts="http://www.sap.com/dictionary/table/settings"
   xmlns:adtcore="http://www.sap.com/adt/core" adtcore:name="ZTABLE">
-  <dbtab:content>
-    <dbtab:dataClass>APPL0</dbtab:dataClass>
-    <dbtab:sizeCategory>0</dbtab:sizeCategory>
-    <dbtab:buffering>full</dbtab:buffering>
-  </dbtab:content>
-</dbtab:tableSettings>"#;
+  <ts:dataClassCategory>APPL0</ts:dataClassCategory>
+  <ts:sizeCategory>0</ts:sizeCategory>
+  <ts:buffering><ts:allowed>X</ts:allowed><ts:type>X</ts:type><ts:areaKeyFields>0</ts:areaKeyFields></ts:buffering>
+</ts:tableSettings>"#;
 
 /// Die Ordnerliste einer UI5-App (`/filestore/ui5-bsp/objects/<app>/content`).
 ///

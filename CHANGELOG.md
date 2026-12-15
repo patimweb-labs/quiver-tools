@@ -8,6 +8,14 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.15.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.15.0...v0.15.1) (2026-12-15)
+
+
+### Behoben
+
+* **abap:** Paketwechsel, FUGR-Includes, Tabellentypen und lokale Pakete ([#68](https://github.com/patimweb-labs/quiver-tools/issues/68)) ([ccf45b2](https://github.com/patimweb-labs/quiver-tools/commit/ccf45b28f07dbd490a5816431459e41b86e195e3))
+* **browser:** nach einem Abriss sofort neu verbinden, hängende Seiten blockieren nicht mehr ([#69](https://github.com/patimweb-labs/quiver-tools/issues/69)) ([e03e0cf](https://github.com/patimweb-labs/quiver-tools/commit/e03e0cf57275d17775c906260f4d07a6cc4e994b))
+
 ## [0.15.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.14.2...v0.15.0) (2026-12-15)
 
 

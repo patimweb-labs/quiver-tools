@@ -208,6 +208,12 @@ const PROGRAMME: &[Programm] = &[
         umgebung: Some(&[]),
     },
     Programm {
+        id: "powerbi",
+        name: "powerbi",
+        felder: &["client_id", "tenant", "schreiben"],
+        umgebung: Some(&[]),
+    },
+    Programm {
         id: "web",
         name: "web",
         felder: &[
@@ -275,6 +281,7 @@ fn eintraege() -> Vec<(&'static str, Value)> {
         bau("ssh", &quiver_ssh::Ssh),
         bau("browser", &quiver_browser::BrowserWerkzeug),
         bau("tonfeder", &quiver_tonfeder::Tonfeder),
+        bau("powerbi", &quiver_powerbi::PowerBi),
         bau("web", &quiver_web::Web),
         // Der Eintrag von zep entsteht in seinem eigenen Modul (Anmeldevertrag
         // `anmeldung` für den Knopf im quiver-Fenster, Aufgabe 21).
@@ -403,7 +410,7 @@ fn der_anmeldevertrag_steht_nur_bei_den_richtigen_werkzeugen() {
     // „Entfernen“ (ADR 0021 §5).
     assert_eq!(
         mit_anmeldung,
-        vec!["dynamics", "microsoft-365", "browser", "zep"]
+        vec!["dynamics", "microsoft-365", "browser", "powerbi", "zep"]
     );
 
     for (id, json) in eintraege() {

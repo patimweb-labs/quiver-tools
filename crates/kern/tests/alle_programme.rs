@@ -91,6 +91,12 @@ fn programme() -> Vec<Programm> {
             .werkzeuge(),
         },
         Programm {
+            titel: "Power BI",
+            felder: quiver_powerbi::PowerBi.felder(),
+            werkzeuge: quiver_powerbi::PowerBiServer::neu(ohne_zugang(&quiver_powerbi::PowerBi))
+                .werkzeuge(),
+        },
+        Programm {
             titel: "Web",
             felder: quiver_web::Web.felder(),
             // Mit Suche, damit auch web_suchen geprüft wird.

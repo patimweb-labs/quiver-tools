@@ -10,6 +10,7 @@
 
 use std::time::Duration;
 
+use quiver_tools_kern::mcp::{durchgereicht, fremdes_werkzeug};
 use rmcp::model::{CallToolResult, JsonObject, Tool};
 use serde_json::{json, Value};
 use url::Url;
@@ -101,7 +102,8 @@ impl Verbindung {
     /// `tools/list`: die Werkzeuge von Tonfeder, wie Tonfeder sie meldet.
     pub async fn werkzeuge(&self) -> Result<Vec<Tool>, TonfederFehler> {
         let mut ergebnis = self.anfrage("tools/list", json!({})).await?;
-        serde_json::from_value(ergebnis["tools"].take())
+        serde_json::from_value::<Vec<Tool>>(ergebnis["tools"].take())
+            .map(|liste| liste.into_iter().map(fremdes_werkzeug).collect())
             .map_err(|fehler| TonfederFehler::Protokoll(format!("Werkzeugliste: {fehler}")))
     }
 
@@ -118,6 +120,7 @@ impl Verbindung {
             )
             .await?;
         serde_json::from_value(ergebnis)
+            .map(durchgereicht)
             .map_err(|fehler| TonfederFehler::Protokoll(format!("Antwort: {fehler}")))
     }
 

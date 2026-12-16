@@ -11,7 +11,7 @@ Every tool that changes something has a switch in the quiver window. It is
 
 | Tool | Switch | Notes |
 | --- | --- | --- |
-| `outline`, `email`, `zep` | `schreiben` | one access, one switch |
+| `outline`, `email`, `zep`, `powerbi` | `schreiben` | one access, one switch |
 | `ssh`, `abap`, `devops`, `jira`, `confluence`, `zephyr` | `schreiben` | per entry of the list (connection, system, organisation, site, access) |
 | `microsoft-365` | `M365_WRITE` plus one per area | mail, calendar, files, Teams, Planner/To Do, contacts, OneNote |
 | `drawio`, `excalidraw` | `schreiben` | **on** by default: these two only write inside the working folder the user chose |
@@ -35,6 +35,11 @@ list of read-only tool names lives in the program (`analyze_report`, `get_ticket
 `whoami`, `zep_profile`, … — see [ZEP](tools/zep.md)). Everything else needs the
 switch. A 401 is retried **only** for those read-only tools — a write is never sent
 twice.
+
+The Power BI broker works the same way for Microsoft's reading server. With the
+switch off, the server that builds models is not contacted at all. There a 401 is
+answered with a fresh token and one repeat, for writes too: a 401 means the request
+was refused, not carried out ([ADR 0023](adr/0023-powerbi.md)).
 
 `<tool>_profile` prints only an explicit allowlist of harmless fields (addresses,
 host, port, project, folder, switches). A typo in a field type can no longer print

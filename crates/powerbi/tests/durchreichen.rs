@@ -100,9 +100,20 @@ async fn pruefen(State(zustand): State<Arc<Zustand>>, anfrage: Request, next: Ne
             .into_response();
     }
     if bauen && zustand.bauen_verboten.load(Ordering::SeqCst) {
-        return (StatusCode::FORBIDDEN, "FeatureNotEnabled").into_response();
+        return (StatusCode::FORBIDDEN, "FeatureNotAvailable").into_response();
     }
-    next.run(anfrage).await
+    // Wie das Original: die neueste Fassung geht nicht über `initialize`.
+    let (kopfteil, koerper) = anfrage.into_parts();
+    let koerper = axum::body::to_bytes(koerper, usize::MAX).await.unwrap();
+    let nachricht: Value = serde_json::from_slice(&koerper).unwrap_or_default();
+    if nachricht["method"] == "initialize" && nachricht["params"]["protocolVersion"] == "2026-07-28"
+    {
+        return Json(json!({ "jsonrpc": "2.0", "id": nachricht["id"], "error": {
+            "code": -32022, "message": "Protocol version is not available" } }))
+        .into_response();
+    }
+    next.run(Request::from_parts(kopfteil, koerper.into()))
+        .await
 }
 
 /// Ein Server je Sitzung: `modell` gehört der Sitzung.

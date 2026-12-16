@@ -16,8 +16,10 @@ Neues Crate `crates/powerbi`, Programm `quiver-powerbi`. Entscheidungen:
 
 ## Offen
 
-- [ ] **Nur gegen die Attrappe geprüft**, noch nicht mit einer echten Anmeldung. Zu prüfen: gilt ein
-      Token für beide Server, und wie kennzeichnet der Authoring-Server seine Werkzeuge?
-- [ ] Rechte in der App-Registrierung, Zustimmung und Mandanteneinstellung
-      ([docs/tools/powerbi.md](../tools/powerbi.md)).
+- [x] Lesen mit echter Anmeldung: Verbindung und Werkzeugliste (2026-12-16). Dabei gefunden: Fabric IQ
+      lehnt die MCP-Fassung `2026-07-28` beim Handschlag ab; der Client nennt jetzt `2025-11-25`.
+- [ ] **Bauen mit echter Anmeldung:** bisher nur `FeatureNotAvailable` (Mandanteneinstellung, siehe
+      [docs/tools/powerbi.md](../tools/powerbi.md)). Danach prüfen, wie der Authoring-Server seine
+      Werkzeuge kennzeichnet.
+- [ ] Eine echte DAX-Abfrage.
 - [ ] Eintrag in der Bibliothek des quiver-Servers.

@@ -327,7 +327,11 @@ impl PowerBiServer {
                 let stand = match &*anschluss.stand() {
                     Stand::Offen => "noch nicht verbunden".to_string(),
                     Stand::Da(liste) => format!("bereit, {} Werkzeuge", liste.len()),
-                    Stand::Fehler(fehler) => format!("nicht bereit – {fehler}"),
+                    Stand::Fehler(fehler) => {
+                        let text = fehler.to_string();
+                        let vorne = format!("{}: ", anschluss.quelle.titel());
+                        format!("nicht bereit – {}", text.trim_start_matches(&vorne))
+                    }
                 };
                 format!("{}: {stand}", anschluss.quelle.titel())
             })

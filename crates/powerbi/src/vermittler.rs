@@ -14,7 +14,8 @@ use std::time::Duration;
 use http::{HeaderName, HeaderValue};
 use m365_anmeldung::{AnmeldeFehler, Anmeldung as _, Token};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation, Tool,
+    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
+    ProtocolVersion, Tool,
 };
 use rmcp::service::{NotificationContext, Peer, RoleClient, RunningService};
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
@@ -50,15 +51,14 @@ impl Quelle {
     fn abhilfe(self) -> &'static str {
         match self {
             Quelle::Lesen => {
-                "Zu prüfen: hat die App-Registrierung die Rechte Item.Read.All und \
+                "Bitte prüfen: hat die App-Registrierung die Rechte Item.Read.All und \
                  Item.Execute.All (Power BI Service), und unterstützt die Heimatregion des \
                  Mandanten Fabric?"
             }
             Quelle::Bauen => {
-                "Zu prüfen: hat die App-Registrierung die Rechte SemanticModel.ReadWrite.All und \
-                 Workspace.Read.All (Power BI Service), und ist im Fabric-Verwaltungsportal die \
-                 Mandanteneinstellung „Users can use the Power BI Model Context Protocol server \
-                 endpoint“ an?"
+                "Bitte prüfen: Mandanteneinstellung „Users can use the Power BI Model Context \
+                 Protocol server endpoint“ im Fabric-Verwaltungsportal an? App-Registrierung mit \
+                 SemanticModel.ReadWrite.All und Workspace.Read.All (Power BI Service)?"
             }
         }
     }
@@ -134,6 +134,17 @@ impl From<AnmeldeFehler> for VermittlerFehler {
     }
 }
 
+/// Die Ursache ohne die Typnamen, die rmcp davorsetzt.
+fn ursache(text: &str) -> String {
+    if text.contains("FeatureNotAvailable") {
+        return "Microsoft meldet, dass die Funktion in diesem Mandanten nicht verfügbar ist \
+                (FeatureNotAvailable)."
+            .to_string();
+    }
+    let kurz = text.rsplit("] error: ").next().unwrap_or(text).trim();
+    format!("{}.", kurz.trim_end_matches('.'))
+}
+
 /// Meldet nur weiter, dass der Server seine Werkzeugliste geändert hat.
 #[derive(Clone)]
 struct Melder(Arc<Notify>);
@@ -144,6 +155,9 @@ impl ClientHandler for Melder {
             ClientCapabilities::builder().build(),
             Implementation::new("quiver-powerbi", env!("CARGO_PKG_VERSION")),
         )
+        // Der Standard von rmcp ist neuer als der Handschlag: Fabric IQ lehnt
+        // ihn mit „not available through the initialize handshake“ ab.
+        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE)
     }
 
     async fn on_tool_list_changed(&self, _context: NotificationContext<RoleClient>) {
@@ -228,7 +242,7 @@ impl Vermittler {
     fn server_fehler(&self, text: impl Into<String>) -> VermittlerFehler {
         VermittlerFehler::Server {
             quelle: self.quelle,
-            text: text.into(),
+            text: ursache(&text.into()),
         }
     }
 
@@ -236,6 +250,39 @@ impl Vermittler {
         match fehler {
             ServiceError::McpError(fehler) => VermittlerFehler::Mcp(fehler),
             sonst => self.server_fehler(sonst.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn die_ursache_nennt_keine_typnamen() {
+        assert_eq!(
+            ursache("Transport [rmcp::a<b>] error: Auth required"),
+            "Auth required."
+        );
+        assert_eq!(
+            ursache("keine Antwort in der Frist."),
+            "keine Antwort in der Frist."
+        );
+        let text = ursache("x] error: HTTP 403: {\"errorCode\":\"FeatureNotAvailable\"}");
+        assert!(text.contains("nicht verfügbar"), "{text}");
+    }
+
+    /// „Verbindung testen“ zeigt den Text, wie er ist (nicht „Zertifikat“).
+    #[test]
+    fn verbindung_testen_zeigt_den_echten_grund() {
+        for quelle in [Quelle::Lesen, Quelle::Bauen] {
+            let fehler = VermittlerFehler::Server {
+                quelle,
+                text: "HTTP 403.".to_string(),
+            };
+            let zeile = quiver_tools_kern::verbindung::fehlerzeile(&anyhow::Error::new(fehler));
+            assert!(zeile.contains("HTTP 403"), "{zeile}");
+            assert!(!zeile.contains("Zertifikat"), "{zeile}");
         }
     }
 }

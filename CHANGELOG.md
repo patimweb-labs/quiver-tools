@@ -8,6 +8,13 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.16.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.16.0...v0.16.1) (2026-12-16)
+
+
+### Behoben
+
+* **abap:** Runde 3 – Aktivierung, Sitzungen, SAPL-Namen, Prüfungen, Einstellungen ([#73](https://github.com/patimweb-labs/quiver-tools/issues/73)) ([4db20aa](https://github.com/patimweb-labs/quiver-tools/commit/4db20aa9a8072aad342d2aa43dd5eb874e644915))
+
 ## [0.16.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.15.1...v0.16.0) (2026-12-16)
 
 

@@ -70,7 +70,7 @@ pub fn fund(objekt: &Objekt) -> Option<Fund> {
             Some(behaelter.name.clone())
         }
         // Das Hauptprogramm einer Funktionsgruppe heißt `SAPL<fugr>`.
-        Some(behaelter) => sapl_name(&behaelter.name).map(str::to_string),
+        Some(behaelter) => sapl_gruppe(&behaelter.name),
         // Ohne Behälter bleibt der Name – die Regel aus der Vorgabe.
         None => gruppe_aus_name(&objekt.name).map(str::to_string),
     }?;
@@ -109,12 +109,25 @@ pub fn url_aus_name(name: &str) -> Option<String> {
 }
 
 /// `SAPLZDEMO_FG` → `ZDEMO_FG`; alles andere → `None`.
-fn sapl_name(name: &str) -> Option<&str> {
+pub fn sapl_name(name: &str) -> Option<&str> {
     let name = name.trim();
     if name.len() > 4 && name.is_char_boundary(4) && name[..4].eq_ignore_ascii_case("SAPL") {
         return Some(name[4..].trim());
     }
     None
+}
+
+/// Das Rahmenprogramm `SAPL<fg>` (auch `/NS/SAPL<fg>`) → seine Funktionsgruppe
+/// (`ZDEMO_FG`, `/NS/ZDEMO_FG`).
+pub fn sapl_gruppe(name: &str) -> Option<String> {
+    let name = name.trim();
+    if let Some(ohne) = name.strip_prefix('/') {
+        if let Some((raum, rest)) = ohne.split_once('/') {
+            return sapl_name(rest).map(|gruppe| format!("/{raum}/{gruppe}"));
+        }
+        return None;
+    }
+    sapl_name(name).map(str::to_string)
 }
 
 /// Die Funktionsgruppe aus einem Include-Namen: `L<fugr>TOP`, `L<fugr>F01`.
@@ -270,6 +283,19 @@ mod tests {
         assert!(fund(&ohne_typ).is_some());
         ohne_typ.objekt_url = "/sap/bc/adt/oo/classes/zcl_demo".to_string();
         assert_eq!(fund(&ohne_typ), None);
+    }
+
+    #[test]
+    fn das_rahmenprogramm_nennt_seine_gruppe() {
+        assert_eq!(sapl_name("SAPLZDEMO_FG"), Some("ZDEMO_FG"));
+        assert_eq!(sapl_name("saplzdemo"), Some("zdemo"));
+        assert_eq!(sapl_name("ZDEMO_FG"), None);
+        assert_eq!(sapl_gruppe("SAPLZDEMO_FG").as_deref(), Some("ZDEMO_FG"));
+        assert_eq!(
+            sapl_gruppe("/NS/SAPLZDEMO_FG").as_deref(),
+            Some("/NS/ZDEMO_FG")
+        );
+        assert_eq!(sapl_gruppe("/NS/ZDEMO_FG"), None);
     }
 
     #[test]

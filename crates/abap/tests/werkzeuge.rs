@@ -629,7 +629,7 @@ async fn der_syntaxcheck_schickt_den_quelltext_base64() {
     assert_eq!(aufruf.feld("reporters"), Some("abapCheckRun"));
     assert!(
         aufruf.rumpf.contains(&BASE64.encode(
-            "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\nENDCLASS.\n\nCLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n    WRITE 'Hallo Attrappe'.\n  ENDMETHOD.\nENDCLASS.\n"
+            "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\n    METHODS pruefen IMPORTING wert TYPE i RETURNING VALUE(ergebnis) TYPE abap_bool.\nENDCLASS.\n\nCLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n    WRITE 'Hallo Attrappe'.\n  ENDMETHOD.\n\n  METHOD pruefen.\n    IF wert > 0.\n      ergebnis = abap_true.\n    ELSE.\n      ergebnis = abap_false.\n    ENDIF.\n  ENDMETHOD.\nENDCLASS.\n"
         )),
         "{}",
         aufruf.rumpf
@@ -1048,7 +1048,7 @@ async fn textelemente_werden_gelesen_und_404_ist_leer() {
 // ------------------------------------------------------------ Schreiben
 
 /// Der Quelltext, den die Tests schreiben.
-const NEUER_QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\nENDCLASS.";
+const NEUER_QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\n    METHODS lesen IMPORTING name TYPE string EXPORTING wert TYPE string.\nENDCLASS.\n\nCLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n    WRITE 'Hallo Attrappe'.\n  ENDMETHOD.\n\n  METHOD lesen.\n    wert = name.\n  ENDMETHOD.\nENDCLASS.";
 
 #[tokio::test]
 async fn sperren_schreiben_und_entsperren_laufen_in_einer_sitzung() {
@@ -2655,7 +2655,7 @@ async fn loeschen_sperrt_loescht_und_prueft_tadir() {
     assert!(
         tadir
             .rumpf
-            .starts_with("SELECT object, obj_name, delflag FROM tadir"),
+            .starts_with("SELECT object, obj_name, delflag, devclass FROM tadir"),
         "{}",
         tadir.rumpf
     );
@@ -2736,21 +2736,26 @@ async fn eine_nicht_moegliche_tadir_pruefung_ist_kein_fehler() {
 }
 
 #[tokio::test]
-async fn ein_paketwechsel_ohne_laufende_pruefung_bleibt_ein_erfolg() {
-    // Dasselbe für den Paketwechsel: `execute` ist durch, nur die Prüfung über
-    // TADIR (`DEVCLASS`) kann nicht laufen.
+async fn ein_paketwechsel_ohne_laufende_pruefung_ist_ein_fehler() {
+    // `execute` ist durch, aber die Prüfung über TADIR (`DEVCLASS`) kann nicht
+    // laufen – ohne Beleg ist der Wechsel kein Erfolg.
     let attrappe = Attrappe::starte().await;
     let server = server(&attrappe.adresse);
     attrappe.vorschau_scheitert();
 
-    let text = antwort(
+    let fehler = aufruf(
         &server,
         "abap_change_package",
         json!({ "name": "ZCL_DEMO", "newPackage": "ZDEMO" }),
     )
-    .await;
-    assert!(text.contains("von $TMP nach ZDEMO gewechselt"), "{text}");
-    assert!(text.contains("Prüfung über TADIR nicht möglich"), "{text}");
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("TADIR"), "{}", fehler.message);
+    assert!(
+        fehler.message.contains("nicht belegt"),
+        "{}",
+        fehler.message
+    );
 }
 
 #[tokio::test]
@@ -3428,6 +3433,8 @@ async fn table_settings_zeigt_datenart_groesse_und_pufferung() {
         ausgabe.contains("Pufferung: eingeschaltet, vollständig"),
         "{ausgabe}"
     );
+    assert!(ausgabe.contains("Speicherart: Column Store"), "{ausgabe}");
+    assert!(ausgabe.contains("Protokollierung: aus"), "{ausgabe}");
     assert!(!ausgabe.contains("Rohtext"), "{ausgabe}");
 
     let gelesen = attrappe
@@ -4300,6 +4307,10 @@ async fn ein_neues_fugr_include_geht_vom_anlegen_bis_zum_aktivieren() {
             "{text}"
         );
         assert!(text.contains(&include), "{text}");
+        // Der Hinweis auf die INCLUDE-Zeile und das inaktive Rahmenprogramm.
+        assert!(text.contains("INCLUDE lzdemo_fgf02."), "{text}");
+        assert!(text.contains("SAPLZDEMO_FG"), "{text}");
+        assert!(text.contains("Rahmenprogramm"), "{text}");
     }
 
     for zusatz in [json!({}), json!({ "type": "PROG" })] {
@@ -4408,6 +4419,8 @@ async fn ein_lokales_paket_laesst_sich_loeschen() {
     let server = server(&attrappe.adresse);
     let text = antwort(&server, "abap_delete", json!({ "name": "$zdemo_pkg" })).await;
     assert!(text.contains("$ZDEMO_PKG (DEVC/K) ist gelöscht"), "{text}");
+    // Ein lokales Paket hat nie einen TADIR-Eintrag – geprüft wird TDEVC.
+    assert!(text.contains("TDEVC bestätigt"), "{text}");
     assert!(attrappe.ist_geloescht("$ZDEMO_PKG"));
 }
 
@@ -5438,4 +5451,575 @@ async fn syntaxcheck_liest_den_quelltext_aus_einer_datei() {
     .unwrap_err();
     assert!(fehler.message.contains("genau eins"), "{}", fehler.message);
     assert_eq!(attrappe.aufzeichnung.alle().len(), vorher);
+}
+
+// ------------------------------- Runde 3: Funktionsgruppe aktivieren (Punkt 1)
+
+/// Legt eine Funktionsgruppe mit Include und Funktionsbaustein an und schreibt
+/// beide Quelltexte. Gibt den Namen der Gruppe zurück.
+async fn fugr_mit_teilen_anlegen(server: &AbapServer, include_quelle: &str) {
+    let gruppe = "YTK_KI_QV_FG";
+    let text = antwort(
+        server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/F",
+            "name": gruppe,
+            "parentName": "$TMP",
+            "description": "Testgruppe"
+        }),
+    )
+    .await;
+    assert!(text.contains("FUGR/F YTK_KI_QV_FG"), "{text}");
+
+    let text = antwort(
+        server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/I",
+            "name": "LYTK_KI_QV_FGF01",
+            "description": "Ereignis"
+        }),
+    )
+    .await;
+    assert!(text.contains("LYTK_KI_QV_FGF01"), "{text}");
+
+    let text = antwort(
+        server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "YTK_KI_QV_FM",
+            "functionGroup": gruppe,
+            "description": "Baustein"
+        }),
+    )
+    .await;
+    assert!(text.contains("YTK_KI_QV_FM"), "{text}");
+
+    let text = antwort(
+        server,
+        "abap_write",
+        json!({ "name": "LYTK_KI_QV_FGF01", "source": include_quelle }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: LYTK_KI_QV_FGF01"),
+        "{text}"
+    );
+
+    let text = antwort(
+        server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/functions/groups/ytk_ki_qv_fg/fmodules/ytk_ki_qv_fm",
+            "source": "FUNCTION ytk_ki_qv_fm.\n  PERFORM qv_test.\nENDFUNCTION.\n"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: YTK_KI_QV_FM"),
+        "{text}"
+    );
+}
+
+#[tokio::test]
+async fn eine_gruppe_wird_mit_include_und_baustein_aktiviert() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    fugr_mit_teilen_anlegen(&server, "INCLUDE lytk_ki_qv_fgf01.\n").await;
+
+    let text = antwort(
+        &server,
+        "abap_activate",
+        json!({ "name": "YTK_KI_QV_FG", "type": "FUGR/F" }),
+    )
+    .await;
+    assert!(text.contains("YTK_KI_QV_FG ist aktiviert"), "{text}");
+    assert!(text.contains("mitaktiviert:"), "{text}");
+    assert!(text.contains("LYTK_KI_QV_FGF01"), "{text}");
+    assert!(text.contains("YTK_KI_QV_FM"), "{text}");
+    assert!(!text.contains("weiter inaktiv"), "{text}");
+
+    // Die Inaktiv-Liste wurde gelesen und in **einem** Aufruf aktiviert.
+    assert!(
+        attrappe
+            .aufzeichnung
+            .zu_mit("/sap/bc/adt/activation/inactiveobjects", "GET")
+            .len()
+            >= 2
+    );
+    let aktivierung = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/activation", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.rumpf.contains("/functions/groups/"))
+        .expect("keine Aktivierung der Gruppe");
+    assert!(
+        aktivierung
+            .rumpf
+            .contains("adtcore:uri=\"/sap/bc/adt/functions/groups/ytk_ki_qv_fg\""),
+        "{}",
+        aktivierung.rumpf
+    );
+    assert!(
+        aktivierung.rumpf.contains("/includes/lytk_ki_qv_fgf01"),
+        "{}",
+        aktivierung.rumpf
+    );
+    assert!(
+        aktivierung.rumpf.contains("/fmodules/ytk_ki_qv_fm"),
+        "{}",
+        aktivierung.rumpf
+    );
+    assert!(
+        aktivierung
+            .rumpf
+            .contains("/sap/bc/adt/functions/groups/ytk_ki_qv_fg/source/main"),
+        "{}",
+        aktivierung.rumpf
+    );
+
+    // Nach dem Aufruf hält Quiver keine SAP-Sperre mehr.
+    assert_eq!(attrappe.sap_sperren(), 0);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+#[tokio::test]
+async fn bleibt_ein_teil_inaktiv_ist_das_ein_fehler() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    fugr_mit_teilen_anlegen(&server, "INCLUDE lytk_ki_qv_fgf01.\nSYNTAXFEHLER.\n").await;
+
+    let fehler = aufruf(
+        &server,
+        "abap_activate",
+        json!({ "name": "YTK_KI_QV_FG", "type": "FUGR/F" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("weiter inaktiv"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("LYTK_KI_QV_FGF01"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        fehler.message.contains("SYNTAXFEHLER"),
+        "{}",
+        fehler.message
+    );
+    assert!(
+        !fehler.message.contains("ist aktiviert"),
+        "{}",
+        fehler.message
+    );
+}
+
+#[tokio::test]
+async fn fremde_inaktive_teile_werden_genannt_nicht_aktiviert() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    fugr_mit_teilen_anlegen(&server, "INCLUDE lytk_ki_qv_fgf01.\n").await;
+    attrappe.fremder_inaktiver_teil("LFILE01", "FUGR/I", "YTK_KI_QV_FG", "ANDERER");
+
+    let text = antwort(
+        &server,
+        "abap_activate",
+        json!({ "name": "YTK_KI_QV_FG", "type": "FUGR/F" }),
+    )
+    .await;
+    assert!(text.contains("YTK_KI_QV_FG ist aktiviert"), "{text}");
+    assert!(text.contains("LFILE01"), "{text}");
+    assert!(text.contains("nicht aktiviert"), "{text}");
+
+    let aktivierung = attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/activation", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.rumpf.contains("/functions/groups/"))
+        .expect("keine Aktivierung der Gruppe");
+    assert!(
+        !aktivierung.rumpf.contains("lfile01"),
+        "{}",
+        aktivierung.rumpf
+    );
+}
+
+#[tokio::test]
+async fn ohne_inaktiv_dienst_hilft_dwinactiv() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+    fugr_mit_teilen_anlegen(&server, "INCLUDE lytk_ki_qv_fgf01.\n").await;
+    attrappe.ohne_inaktivdienst();
+
+    let text = antwort(
+        &server,
+        "abap_activate",
+        json!({ "name": "YTK_KI_QV_FG", "type": "FUGR/F" }),
+    )
+    .await;
+    assert!(text.contains("YTK_KI_QV_FG ist aktiviert"), "{text}");
+    assert!(text.contains("mitaktiviert:"), "{text}");
+    assert!(text.contains("LYTK_KI_QV_FGF01"), "{text}");
+    assert!(text.contains("YTK_KI_QV_FM"), "{text}");
+    assert!(
+        attrappe
+            .aufzeichnung
+            .zu_mit("/datapreview/freestyle", "POST")
+            .iter()
+            .any(|aufruf| aufruf.rumpf.to_ascii_lowercase().contains("dwinactiv")),
+        "DWINACTIV wurde nicht gefragt"
+    );
+}
+
+// ----------------------------- Runde 3: Schreibsitzung schließen (Punkt 2)
+
+#[tokio::test]
+async fn nach_loeschen_und_neu_anlegen_laesst_sich_ein_include_anlegen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/F",
+            "name": "YTK_KI_QV_FG",
+            "parentName": "$TMP",
+            "description": "Gruppe"
+        }),
+    )
+    .await;
+    let text = antwort(
+        &server,
+        "abap_delete",
+        json!({ "name": "YTK_KI_QV_FG", "type": "FUGR/F" }),
+    )
+    .await;
+    assert!(text.contains("ist gelöscht"), "{text}");
+
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/F",
+            "name": "YTK_KI_QV_FG",
+            "parentName": "$TMP",
+            "description": "Gruppe"
+        }),
+    )
+    .await;
+    let text = antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/I",
+            "name": "LYTK_KI_QV_FGF01",
+            "description": "Include"
+        }),
+    )
+    .await;
+    assert!(text.contains("LYTK_KI_QV_FGF01"), "{text}");
+    assert_eq!(attrappe.sap_sperren(), 0);
+}
+
+#[tokio::test]
+async fn nach_jedem_schreibaufruf_haelt_quiver_keine_sap_sperre() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/F",
+            "name": "YTK_KI_QV_FG2",
+            "parentName": "$TMP",
+            "description": "Gruppe"
+        }),
+    )
+    .await;
+    assert_eq!(attrappe.sap_sperren(), 0, "nach dem Anlegen");
+
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/I",
+            "name": "LYTK_KI_QV_FG2F01",
+            "description": "Include"
+        }),
+    )
+    .await;
+    antwort(
+        &server,
+        "abap_write",
+        json!({ "name": "LYTK_KI_QV_FG2F01", "source": "INCLUDE lytk_ki_qv_fg2dat.\n" }),
+    )
+    .await;
+    assert_eq!(attrappe.sap_sperren(), 0, "nach dem Schreiben");
+    assert_eq!(attrappe.offene_locks(), 0, "nach dem Schreiben");
+
+    let text = antwort(
+        &server,
+        "abap_activate",
+        json!({ "name": "YTK_KI_QV_FG2", "type": "FUGR/F" }),
+    )
+    .await;
+    assert!(text.contains("ist aktiviert"), "{text}");
+    assert_eq!(attrappe.sap_sperren(), 0, "nach dem Aktivieren");
+
+    antwort(
+        &server,
+        "abap_delete",
+        json!({ "name": "YTK_KI_QV_FG2", "type": "FUGR/F" }),
+    )
+    .await;
+    assert_eq!(attrappe.sap_sperren(), 0, "nach dem Löschen");
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+#[tokio::test]
+async fn mit_offenem_handle_bleibt_die_sitzung_bis_zum_letzten_unlock() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let erst = antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+    let handle1 = erst
+        .lines()
+        .find_map(|zeile| zeile.strip_prefix("Lock-Handle: "))
+        .expect("kein Handle")
+        .trim()
+        .to_string();
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("zcl_demo", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre");
+    let cookie = sperre.cookie.clone().unwrap_or_default();
+
+    let zweit = antwort(&server, "abap_lock", json!({ "name": "ZREPORT" })).await;
+    let handle2 = zweit
+        .lines()
+        .find_map(|zeile| zeile.strip_prefix("Lock-Handle: "))
+        .expect("kein Handle")
+        .trim()
+        .to_string();
+    let beendet = |cookie: &str| {
+        attrappe.aufzeichnung.alle().iter().any(|aufruf| {
+            aufruf.cookie.as_deref() == Some(cookie)
+                && aufruf.sessiontype.as_deref() == Some("stateless")
+        })
+    };
+    assert!(
+        !beendet(&cookie),
+        "die Sitzung mit offenem Handle wurde beendet"
+    );
+
+    antwort(
+        &server,
+        "abap_unlock",
+        json!({ "name": "ZREPORT", "lockHandle": handle2 }),
+    )
+    .await;
+    assert!(
+        !beendet(&cookie),
+        "die Sitzung ging trotz offenem zweitem Handle zu"
+    );
+
+    antwort(
+        &server,
+        "abap_unlock",
+        json!({ "name": "ZCL_DEMO", "lockHandle": handle1 }),
+    )
+    .await;
+    assert!(
+        beendet(&cookie),
+        "die Sitzung wurde nach dem letzten Unlock nicht beendet"
+    );
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+#[tokio::test]
+async fn eine_abgelaufene_sitzung_wird_vor_dem_verwerfen_beendet() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    // Eine Sperre des Agenten hält die Sitzung offen.
+    antwort(&server, "abap_lock", json!({ "name": "ZCL_DEMO" })).await;
+    let sperre = attrappe
+        .aufzeichnung
+        .zu_mit("zcl_demo", "POST")
+        .into_iter()
+        .find(|aufruf| aufruf.feld("_action") == Some("LOCK"))
+        .expect("keine Sperre");
+    let alte_sitzung = sperre.cookie.clone().unwrap_or_default();
+
+    // Die Sitzung läuft ab; der nächste Schreibaufruf erkennt das.
+    attrappe.sitzung_ablaufen();
+    let fehler = aufruf(
+        &server,
+        "abap_write",
+        json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT }),
+    )
+    .await
+    .unwrap_err();
+    assert!(fehler.message.contains("abgelaufen"), "{}", fehler.message);
+
+    // Die abgelaufene Sitzung wird beendet, nicht nur verworfen: ein
+    // `stateless`-Abschluss geht mit dem alten Keks hinaus.
+    let mut beendet = false;
+    for _ in 0..100 {
+        beendet = attrappe.aufzeichnung.alle().iter().any(|aufruf| {
+            aufruf.cookie.as_deref() == Some(alte_sitzung.as_str())
+                && aufruf.sessiontype.as_deref() == Some("stateless")
+        });
+        if beendet {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(beendet, "die abgelaufene Sitzung wurde nicht beendet");
+}
+
+#[tokio::test]
+async fn zwei_gleichzeitige_schreibaufrufe_laufen_nacheinander() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let (erste, zweite) = tokio::join!(
+        aufruf(
+            &server,
+            "abap_write",
+            json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT }),
+        ),
+        aufruf(
+            &server,
+            "abap_write",
+            json!({ "name": "ZCL_DEMO", "source": NEUER_QUELLTEXT }),
+        ),
+    );
+    // Beide Aufrufe sperren dasselbe Objekt: liefen sie parallel, würde der
+    // zweite an der Sperre des ersten scheitern. Nacheinander gehen beide durch.
+    let erste = erste.expect("erster Schreibaufruf");
+    let zweite = zweite.expect("zweiter Schreibaufruf");
+    assert!(text(erste).contains("Quelltext geschrieben"));
+    assert!(text(zweite).contains("Quelltext geschrieben"));
+    assert_eq!(attrappe.aufzeichnung.anzahl_mit("zcl_demo", "PUT"), 2);
+    assert_eq!(attrappe.offene_locks(), 0);
+}
+
+// ------------------------------ Runde 3: SAPL-Namen (Punkt 3)
+
+#[tokio::test]
+async fn das_rahmenprogramm_einer_gruppe_wird_ueber_seinen_namen_gelesen() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    let ueber_namen = antwort(&server, "abap_read", json!({ "name": "SAPLZDEMO_FG" })).await;
+    let ueber_url = antwort(
+        &server,
+        "abap_read",
+        json!({ "objectUrl": "/sap/bc/adt/functions/groups/zdemo_fg" }),
+    )
+    .await;
+    assert!(
+        ueber_namen.contains("INCLUDE lzdemo_fgf01."),
+        "{ueber_namen}"
+    );
+    assert!(ueber_url.contains("INCLUDE lzdemo_fgf01."), "{ueber_url}");
+
+    // Der Quelltext wurde als Klartext geholt, nicht mit einem XML-Accept.
+    for aufruf in attrappe
+        .aufzeichnung
+        .zu_mit("/sap/bc/adt/functions/groups/zdemo_fg/source/main", "GET")
+    {
+        let annahme = aufruf.annahme().unwrap_or_default();
+        assert!(
+            annahme.contains("text/plain") || annahme == "*/*",
+            "Accept war {annahme}"
+        );
+    }
+}
+
+// ----------------------------- Runde 3: Paket mit Inhalt (Punkt 5)
+
+#[tokio::test]
+async fn ein_paket_mit_inhalt_wird_nicht_geloescht() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(
+        &server,
+        "abap_package_create",
+        json!({
+            "name": "$YTK_KI_QV_PKG",
+            "superPackage": "$TMP",
+            "description": "Paket"
+        }),
+    )
+    .await;
+    let text = antwort(
+        &server,
+        "abap_change_package",
+        json!({ "name": "ZCL_DEMO", "newPackage": "$YTK_KI_QV_PKG" }),
+    )
+    .await;
+    assert!(
+        text.contains("TADIR bestätigt: DEVCLASS = $YTK_KI_QV_PKG"),
+        "{text}"
+    );
+
+    let fehler = aufruf(
+        &server,
+        "abap_delete",
+        json!({ "name": "$YTK_KI_QV_PKG", "type": "DEVC/K" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        fehler.message.contains("enthält Objekte"),
+        "{}",
+        fehler.message
+    );
+    assert!(!attrappe.ist_geloescht("$YTK_KI_QV_PKG"));
+}
+
+// ----------------------- Runde 3: frischer Funktionsbaustein (Punkt 9)
+
+#[tokio::test]
+async fn ein_frischer_funktionsbaustein_laesst_sich_ohne_allow_shrink_schreiben() {
+    let attrappe = Attrappe::starte().await;
+    let server = server(&attrappe.adresse);
+
+    antwort(
+        &server,
+        "abap_create_object",
+        json!({
+            "objectType": "FUGR/FF",
+            "name": "YTK_KI_QV_FM2",
+            "functionGroup": "zdemo_fg",
+            "description": "Baustein"
+        }),
+    )
+    .await;
+    let text = antwort(
+        &server,
+        "abap_write",
+        json!({
+            "objectUrl": "/sap/bc/adt/functions/groups/zdemo_fg/fmodules/ytk_ki_qv_fm2",
+            "source": "FUNCTION ytk_ki_qv_fm2.\n  PERFORM qv_test.\nENDFUNCTION.\n"
+        }),
+    )
+    .await;
+    assert!(
+        text.contains("Quelltext geschrieben: YTK_KI_QV_FM2"),
+        "{text}"
+    );
 }

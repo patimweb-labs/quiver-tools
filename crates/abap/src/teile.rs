@@ -218,17 +218,36 @@ pub fn zeilenenden(quelle: &str) -> String {
 
 /// Ist der neue Quelltext so viel kürzer, dass es ein Unfall ist? (Vorgabe B3)
 ///
-/// Verglichen werden die Zeichen ohne Leerraum: Zeilenenden und Einrückung
-/// sagen nichts über verlorenen Code. Weniger als die Hälfte gilt als Unfall.
+/// Gezählt werden Code-Zeichen ([`code_zeichen`]) – Kommentare und Leerraum
+/// sagen nichts über verlorenen Code. Der Schutz greift erst ab einer
+/// gespeicherten Quelle von 200 Code-Zeichen: ein frisch angelegter
+/// Funktionsbaustein besteht aus SAPs kommentarreichem Rumpf, und das erste
+/// kurze Schreiben darf nicht wie ein Unfall aussehen. Weniger als die Hälfte
+/// gilt als Unfall.
 pub fn zu_kurz(neu: &str, gespeichert: &str) -> bool {
-    let alt = ohne_leerraum(gespeichert);
-    let neu = ohne_leerraum(neu);
-    alt > 0 && neu * 2 < alt
+    let alt = code_zeichen(gespeichert);
+    let neu = code_zeichen(neu);
+    alt >= 200 && neu * 2 < alt
 }
 
 /// Die Zeichen eines Quelltexts ohne Leerraum – die Größe, die zählt.
 pub fn ohne_leerraum(text: &str) -> usize {
     text.chars()
+        .filter(|zeichen| !zeichen.is_whitespace())
+        .count()
+}
+
+/// Die Code-Zeichen eines Quelltexts: ohne Leerraum, ohne Kommentare.
+///
+/// Kommentarzeilen (`*` in Spalte 1) fallen ganz weg, Zeilenkommentare (`"`)
+/// werden ab dem Anführungszeichen abgeschnitten. So zählt der von SAP
+/// erzeugte, kommentarreiche Rumpf eines frisch angelegten Funktionsbausteins
+/// nicht als Code.
+pub fn code_zeichen(text: &str) -> usize {
+    text.lines()
+        .filter(|zeile| !zeile.starts_with('*'))
+        .map(|zeile| zeile.split('"').next().unwrap_or(""))
+        .flat_map(str::chars)
         .filter(|zeichen| !zeichen.is_whitespace())
         .count()
 }
@@ -386,14 +405,32 @@ mod tests {
 
     #[test]
     fn ein_versehentlich_geleerter_quelltext_faellt_auf() {
-        let gespeichert = "CLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n  ENDMETHOD.\nENDCLASS.";
+        // Über 200 Code-Zeichen, damit der Schutz greift.
+        let gespeichert = "CLASS zcl_demo IMPLEMENTATION.\n\
+  METHOD run.\n\
+    DATA ausgabe TYPE string.\n\
+    ausgabe = 'Ein langer Quelltext, der deutlich mehr als zweihundert Zeichen Code hat,\
+\
+      damit die Kürzungsprüfung greift und ein Unfall auffällt: Hallo Welt, hallo Attrappe, \
+      dies ist der Rest des Textes.'\n\
+    WRITE ausgabe.\n\
+  ENDMETHOD.\n\
+ENDCLASS.\n";
+        assert!(
+            code_zeichen(gespeichert) >= 200,
+            "{}",
+            code_zeichen(gespeichert)
+        );
         // Unverändert und Ergänzungen sind kein Unfall.
         assert!(!zu_kurz(gespeichert, gespeichert));
         assert!(!zu_kurz(&format!("{gespeichert}\n\" neu"), gespeichert));
-        // Etwas mehr als die Hälfte bleibt – noch erlaubt (35 von 57 Zeichen).
-        assert!(!zu_kurz(&gespeichert[..40], gespeichert));
-        // Deutlich weniger ist einer (28 von 57 Zeichen).
-        assert!(zu_kurz(&gespeichert[..30], gespeichert));
+        // Etwas mehr als die Hälfte bleibt – noch erlaubt.
+        let haelfte = gespeichert
+            .chars()
+            .take(gespeichert.len() * 3 / 5)
+            .collect::<String>();
+        assert!(!zu_kurz(&haelfte, gespeichert));
+        // Deutlich weniger ist einer.
         assert!(zu_kurz("ENDCLASS.", gespeichert));
         assert!(zu_kurz("", gespeichert));
         // Leerraum zählt nicht mit: Zeilenenden allein sind kein Verlust.
@@ -401,6 +438,21 @@ mod tests {
         // Ohne gespeicherte Quelle gibt es nichts zu verlieren.
         assert!(!zu_kurz("", ""));
         assert!(!zu_kurz("", "   \n\t"));
+    }
+
+    #[test]
+    fn ein_kurzer_quelltext_und_kommentare_loesen_den_schutz_nicht_aus() {
+        let baustein = "FUNCTION ztest.\n*\"----------------------------------------------------------------------\n\"*\"Lokale Schnittstelle:\n\"*\"  IMPORTING\n\"*\"    VALUE(IWERT) TYPE I\n*\"----------------------------------------------------------------------\n  PERFORM test.\nENDFUNCTION.\n";
+        // Der kommentarreiche Rumpf hat weniger als 200 Code-Zeichen.
+        assert!(code_zeichen(baustein) < 200, "{}", code_zeichen(baustein));
+        assert!(!zu_kurz(
+            "FUNCTION ztest.\n  PERFORM qv_test.\nENDFUNCTION.\n",
+            baustein
+        ));
+        // Kommentarzeilen und Zeilenkommentare zählen gar nicht mit.
+        assert_eq!(code_zeichen("* nur Kommentar\n\" auch\nDATA x."), 6);
+        assert_eq!(code_zeichen("DATA x. \" Rest\n"), 6);
+        assert_eq!(code_zeichen("DATA x."), 6);
     }
 
     #[test]

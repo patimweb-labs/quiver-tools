@@ -183,8 +183,8 @@ pub fn tadir_art(adt_typ: &str) -> String {
 /// ein gelungenes Löschen kam dadurch als Fehler zurück.
 pub fn tadir_abfrage(adt_typ: &str, name: &str) -> String {
     format!(
-        "SELECT object, obj_name, delflag FROM tadir WHERE pgmid = 'R3TR' AND object = '{art}' \
-         AND obj_name = '{name}'",
+        "SELECT object, obj_name, delflag, devclass FROM tadir WHERE pgmid = 'R3TR' AND object = \
+         '{art}' AND obj_name = '{name}'",
         art = tadir_art(adt_typ),
         name = name.trim(),
     )
@@ -284,8 +284,8 @@ mod tests {
         let tadir = tadir_abfrage("CLAS/OC", " ZCL_DEMO ");
         assert_eq!(
             tadir,
-            "SELECT object, obj_name, delflag FROM tadir WHERE pgmid = 'R3TR' AND object = \
-             'CLAS' AND obj_name = 'ZCL_DEMO'"
+            "SELECT object, obj_name, delflag, devclass FROM tadir WHERE pgmid = 'R3TR' AND object \
+             = 'CLAS' AND obj_name = 'ZCL_DEMO'"
         );
         // Ein Typ ohne Schrägstrich bleibt, wie er ist; klein wird groß.
         assert_eq!(tadir_art("clas/oc"), "CLAS");

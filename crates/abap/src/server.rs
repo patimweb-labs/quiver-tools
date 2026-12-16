@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 // Nur der SIGTERM-Wächter (unix) braucht ein Merk-Flag.
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -83,6 +83,10 @@ const TRANSPORTE: &str = "/sap/bc/adt/cts/transportrequests";
 const DISCOVERY: &str = "/sap/bc/adt/core/discovery";
 /// Aktivieren (`POST`, `api/activate.js`).
 const AKTIVIERUNG: &str = "/sap/bc/adt/activation";
+/// Die inaktiven Teile des angemeldeten Benutzers.
+const INAKTIVE_OBJEKTE: &str = "/sap/bc/adt/activation/inactiveobjects";
+/// Der Medientyp, den SAP für die Inaktiv-Liste nennt.
+const INAKTIVE_ANNAHME: &str = "application/vnd.sap.adt.inactivectsobjects.v1+xml";
 /// Eigene ABAP-Klasse mit `IF_OO_ADT_CLASSRUN` ausführen (Punkt 1 der Vorgabe).
 const KLASSENLAUF: &str = "/sap/bc/adt/oo/classrun";
 /// BAdI-Implementierungen (`ENHO/XHB`, Paket C, Punkt 14).
@@ -109,6 +113,60 @@ const MAX_ZEILEN_OBEN: u32 = 1_000;
 /// So viele Treffer holt die Suche beim Auflösen eines Namens.
 const AUFLOESEN_TREFFER: u32 = 20;
 
+/// Die Werkzeuge, die in einer stateful Sitzung arbeiten.
+///
+/// Sie laufen je System nacheinander, und danach wird die Sitzung in SAP
+/// beendet ([`AbapServer::aufrufen`]). `abap_classrun` fehlt hier mit Absicht:
+/// der Lauf ist zustandslos und darf andere Aufrufe nicht aufhalten.
+const IN_SITZUNG: [&str; 12] = [
+    "abap_lock",
+    "abap_unlock",
+    "abap_write",
+    "abap_activate",
+    "abap_create_object",
+    "abap_set_text_elements",
+    "abap_ddic_put",
+    "abap_messageclass_create",
+    "abap_messages_set",
+    "abap_package_create",
+    "abap_change_package",
+    "abap_delete",
+];
+
+/// Räumt nach einem verändernden Aufruf auf – auch, wenn er abgebrochen wird.
+///
+/// Das Tor des Systems geht mit: der nächste Aufruf beginnt erst, wenn die
+/// Sitzung beendet ist.
+struct Aufraeumer {
+    sitzungen: Arc<Sitzungen>,
+    system: String,
+    tor: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Aufraeumer {
+    /// Der gewöhnliche Weg: aufräumen und darauf warten.
+    async fn fertig(mut self) {
+        self.sitzungen.aufraeumen(&self.system).await;
+        self.tor = None;
+    }
+}
+
+impl Drop for Aufraeumer {
+    fn drop(&mut self) {
+        // Nach `fertig` ist das Tor schon auf; sonst brach der Aufruf ab.
+        let Some(tor) = self.tor.take() else { return };
+        let Ok(laufzeit) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let sitzungen = self.sitzungen.clone();
+        let system = std::mem::take(&mut self.system);
+        laufzeit.spawn(async move {
+            sitzungen.aufraeumen(&system).await;
+            drop(tor);
+        });
+    }
+}
+
 /// Was ein Werkzeug zurückgibt.
 type Ergebnis = Result<CallToolResult, McpError>;
 
@@ -119,6 +177,8 @@ pub struct AbapServer {
     systeme: Result<Sammlung, SammelFehler>,
     /// Je System eine stateful Sitzung, erst beim ersten Schreibaufruf angelegt.
     sitzungen: Arc<Sitzungen>,
+    /// Je System ein Tor: verändernde Aufrufe laufen nacheinander.
+    tore: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Hängt der SIGTERM-Wächter schon? Nur unix: Windows kennt kein SIGTERM,
     /// dort räumt allein [`Drop`] auf.
     #[cfg(unix)]
@@ -132,6 +192,7 @@ impl AbapServer {
             zugang,
             systeme: Sammlung::aus_umgebung(),
             sitzungen: Arc::new(Sitzungen::default()),
+            tore: Mutex::default(),
             #[cfg(unix)]
             ende_beobachtet: Arc::new(AtomicBool::new(false)),
         }
@@ -143,14 +204,15 @@ impl AbapServer {
             zugang,
             systeme,
             sitzungen: Arc::new(Sitzungen::default()),
+            tore: Mutex::default(),
             #[cfg(unix)]
             ende_beobachtet: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// Beim Ende des Prozesses alle Locks freigeben, höchstens 5 s.
+    /// Beim Ende des Prozesses alle offenen Sitzungen schließen, höchstens 5 s.
     fn ende_aufraeumen(&self) {
-        let sitzungen = self.sitzungen.mit_locks();
+        let sitzungen = self.sitzungen.offene();
         if sitzungen.is_empty() {
             return;
         }
@@ -190,10 +252,10 @@ impl AbapServer {
                 return;
             };
             signal.recv().await;
-            let offene = sitzungen.mit_locks();
+            let offene = sitzungen.offene();
             let _ = tokio::time::timeout(FREIGABE_FRIST, async {
                 for sitzung in &offene {
-                    sitzung.alle_entsperren().await;
+                    sitzung.schliessen().await;
                 }
             })
             .await;
@@ -411,8 +473,8 @@ impl AbapServer {
             lesend::<TabelleneinstellungenParam>(
                 "abap_table_settings",
                 "Table settings",
-                "Reads the technical settings of a DDIC table: data class, size category and \
-                 buffering. A tool of its own, not a parameter of abap_ddic_get: the settings are \
+                "Reads the technical settings of a DDIC table: data class, size category, \
+                 buffering, storage type (Column Store/Row Store) and logging. A tool of its own, not a parameter of abap_ddic_get: the settings are \
                  a different endpoint with a different answer, and abap_ddic_get is the template \
                  for abap_ddic_put (its XML must stay complete). The media type is **not** \
                  verified – the tool asks with `*/*`; an unknown answer shape is passed on as raw \
@@ -463,7 +525,9 @@ impl AbapServer {
                  written and unlocked again; with `lockHandle` the lock stays, so several includes \
                  of one class go under one lock and are activated once. Line endings are normalised \
                  to `\\r\\n`. A source shorter than half of the stored one is refused unless \
-                 `allow_shrink` is set (a shortened abap_read answer must not overwrite the code). \
+                 `allow_shrink` is set (a shortened abap_read answer must not overwrite the \
+                 code) – counted in code characters without whitespace or comments, and only \
+                 when the stored source has at least 200 of them. \
                  An empty source empties an include – ADT cannot delete one. Tables with data may \
                  need a conversion (SE14) when activated, which ADT cannot do, and a maintenance \
                  view on the table blocks removing or renaming fields with „VIEW … inconsistent“; \
@@ -484,8 +548,9 @@ impl AbapServer {
                 "abap_activate",
                 "Activate object",
                 "Activates an object after writing and returns the messages with type, line and text \
-                 (at most 50). `preauditRequested` is on by default. Activate a function group \
-                 include by its own name – activating the group leaves the include inactive.",
+                 (at most 50). `preauditRequested` is on by default. Activating a function group \
+                 activates all its inactive parts (includes, function modules, main program) in one \
+                 go and reports what stays inactive.",
             ),
             schreibend::<AnlegenParam>(
                 "abap_create_object",
@@ -533,8 +598,9 @@ impl AbapServer {
                 "abap_delete",
                 "Delete object",
                 "Deletes an object for good: locks it, sends `DELETE <objectUrl>?lockHandle=…`, \
-                 then reads TADIR and reports success only when `DELFLAG = 'X'` or the entry is \
-                 gone. The source is read once more before and returned as `backup` (`backup: \
+                 then reads TADIR (for a package `DEVC/K`: TDEVC) and reports success only when \
+                 `DELFLAG = 'X'` or the entry is gone. The source is read once more before and \
+                 returned as `backup` (`backup: \
                  false` skips that). Only with `write` switched on and only in the customer \
                  namespace (Z*, Y*, /…/) or a local package (`$…`, except `$TMP`). ADT cannot do three things, so the tool does not try: a \
                  class's `testclasses` include (write an empty source instead), a single T100 \
@@ -610,7 +676,52 @@ impl AbapServer {
     }
 
     /// Ein Werkzeug aufrufen. Auch der Weg, den die Tests nehmen.
+    ///
+    /// Hier, an **einer** Stelle, gilt für alle verändernden Werkzeuge: je
+    /// System nacheinander, und danach endet die Sitzung in SAP – auch nach
+    /// einem Fehler. Sonst sammelt sie Sperren, die kein Handle haben und die
+    /// nur noch SM12 löst.
     pub async fn aufrufen(&self, name: &str, argumente: Option<JsonObject>) -> Ergebnis {
+        let system = argumente
+            .as_ref()
+            .and_then(|argumente| argumente.get("system"))
+            .and_then(Value::as_str);
+        let system = match self.waehlen(system) {
+            Ok(system) if IN_SITZUNG.contains(&name) => system.name,
+            // Ein falscher Systemname: das Werkzeug selbst sagt, was fehlt.
+            _ => return self.verteilen(name, argumente).await,
+        };
+        let aufraeumer = Aufraeumer {
+            tor: Some(self.tor(&system).lock_owned().await),
+            sitzungen: self.sitzungen.clone(),
+            system,
+        };
+        let mut ergebnis = self.verteilen(name, argumente.clone()).await;
+        // Hält unsere eigene Sitzung das Objekt noch? Dann beenden und den
+        // Aufruf **einmal** wiederholen – fremde Sperren bleiben ein Fehler.
+        if let Err(fehler) = &ergebnis {
+            if wird_bearbeitet(&fehler.message)
+                && self.sitzungen.aufraeumen(&aufraeumer.system).await
+            {
+                ergebnis = self.verteilen(name, argumente).await;
+            }
+        }
+        aufraeumer.fertig().await;
+        ergebnis
+    }
+
+    /// Das Tor dieses Systems.
+    fn tor(&self, system: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.tore
+            .lock()
+            .unwrap_or_else(|gift| gift.into_inner())
+            .entry(system.to_string())
+            .or_default()
+            .clone()
+    }
+
+    /// Den Aufruf an sein Werkzeug geben.
+    async fn verteilen(&self, name: &str, argumente: Option<JsonObject>) -> Ergebnis {
         match name {
             "abap_status" => self.status(argumente),
             "abap_test_connection" => self.test_verbindung(argumente).await,
@@ -1553,6 +1664,7 @@ impl AbapServer {
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         sitzung.merken_mit_auftrag(&adresse, &objekt.name, &sperre.handle, &sperre.auftrag);
+        sitzung.dem_agenten_ueberlassen(&adresse);
         Ok(antwort(format::sperre(&objekt.name, &adresse, &sperre)))
     }
 
@@ -1654,11 +1766,12 @@ impl AbapServer {
                     return Err(McpError::invalid_params(
                         format!(
                             "Die neue Quelle ist deutlich kürzer als die gespeicherte ({} statt \
-                             {} Zeichen ohne Leerraum) – wer eine gekürzte Antwort zurückschreibt, \
-                             verliert Code. Bitte die vollständige Quelle schreiben oder \
-                             `allow_shrink: true` setzen, wenn die Kürzung gewollt ist.",
-                            teile::ohne_leerraum(&quelle),
-                            teile::ohne_leerraum(&gespeichert)
+                             {} Code-Zeichen ohne Leerraum und Kommentare) – wer eine gekürzte \
+                             Antwort zurückschreibt, verliert Code. Bitte die vollständige Quelle \
+                             schreiben oder `allow_shrink: true` setzen, wenn die Kürzung gewollt \
+                             ist.",
+                            teile::code_zeichen(&quelle),
+                            teile::code_zeichen(&gespeichert)
                         ),
                         None,
                     ));
@@ -1787,26 +1900,46 @@ impl AbapServer {
         // damit beim Beenden keine Freigabe für ein gelöschtes Objekt läuft.
         sitzung.vergessen(&objekt.objekt_url);
 
-        // Erst TADIR entscheidet, ob das Löschen wirklich passiert ist. Kann die
-        // Prüfung selbst nicht laufen, bleibt das Löschen ein Erfolg – SAP hat
-        // es mit 2xx bestätigt (Abnahme F4): ein Erfolg darf nie als Fehler
-        // zurückkommen.
-        let pruefung = match self.tadir_stand(&system, &objekt).await {
-            TadirStand::Weg => None,
-            TadirStand::Steht => {
-                return Err(McpError::internal_error(
-                    format!(
-                        "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
-                         weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
-                         abap_object_structure und abap_query (`SELECT object, obj_name, delflag \
-                         FROM tadir WHERE obj_name = '{}'`) prüfen (Grund oft: falscher \
-                         Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
-                        system.name, objekt.name, objekt.name
-                    ),
-                    None,
-                ))
+        // Erst TADIR – bei einem Paket TDEVC – entscheidet, ob das Löschen
+        // wirklich passiert ist. Ein lokales Paket hat nie einen TADIR-Eintrag;
+        // „kein Eintrag“ wäre dort auch dann wahr, wenn das Löschen scheitert.
+        // Kann die Prüfung selbst nicht laufen, bleibt das Löschen ein Erfolg –
+        // SAP hat es mit 2xx bestätigt (Abnahme F4): ein Erfolg darf nie als
+        // Fehler zurückkommen.
+        let ist_paket = objekt.typ.to_ascii_uppercase().starts_with("DEVC");
+        let pruefung = if ist_paket {
+            match self.tdevc_stand(&system, &objekt.name).await {
+                Ok(false) => None,
+                Ok(true) => {
+                    return Err(McpError::internal_error(
+                        format!(
+                            "{} hat das Löschen mit HTTP 200 beantwortet, aber TDEVC führt das \
+                             Paket „{}“ weiter – es ist also noch da.",
+                            system.name, objekt.name
+                        ),
+                        None,
+                    ))
+                }
+                Err(grund) => Some(grund),
             }
-            TadirStand::Unbekannt(grund) => Some(grund),
+        } else {
+            match self.tadir_stand(&system, &objekt).await {
+                TadirStand::Weg => None,
+                TadirStand::Steht => {
+                    return Err(McpError::internal_error(
+                        format!(
+                            "{} hat das Löschen mit HTTP 200 beantwortet, aber TADIR führt „{}“ \
+                             weiter ohne DELFLAG = 'X' – das Objekt ist also noch da. Bitte mit \
+                             abap_object_structure und abap_query (`SELECT object, obj_name, \
+                             delflag FROM tadir WHERE obj_name = '{}'`) prüfen (Grund oft: falscher \
+                             Objekttyp oder ein Test-Include, siehe abap_delete-Beschreibung).",
+                            system.name, objekt.name, objekt.name
+                        ),
+                        None,
+                    ))
+                }
+                TadirStand::Unbekannt(grund) => Some(grund),
+            }
         };
         Ok(antwort(format::geloescht(&format::Geloescht {
             name: &objekt.name,
@@ -1817,6 +1950,19 @@ impl AbapServer {
             backup,
             pruefung: pruefung.as_deref(),
         })))
+    }
+
+    /// Steht das Paket nach dem Löschen noch in TDEVC? (`Ok(false)` = weg.)
+    async fn tdevc_stand(&self, system: &System, paket: &str) -> Result<bool, String> {
+        if paket.contains('\'') {
+            return Err(format!(
+                "Der Paketname „{paket}“ enthält ein Hochkomma und lässt sich nicht abfragen."
+            ));
+        }
+        let abfrage = self
+            .freie_abfrage(system, &crate::sql::tdevc_abfrage(paket), 1)
+            .await?;
+        Ok(!abfrage.zeilen.is_empty())
     }
 
     /// Führt TADIR das Objekt nach dem Löschen noch?
@@ -1952,6 +2098,14 @@ impl AbapServer {
 
         let objekt = self.aufloesen_zum_schreiben(&system, &objekt_param).await?;
         let sitzung = self.sitzung(&system)?;
+        // Eine Funktionsgruppe wird mit allen inaktiven Teilen in **einem**
+        // Aufruf aktiviert: Includes und Funktionsbausteine blieben sonst
+        // stillschweigend inaktiv, während die Antwort „ist aktiviert“ meldet.
+        if objekt.typ.eq_ignore_ascii_case("FUGR/F") {
+            return self
+                .gruppe_aktivieren(&system, &sitzung, &objekt, vorpruefung)
+                .await;
+        }
         // Ein FUGR-Include wird an seiner eigenen Adresse unter der Gruppe
         // aktiviert; über die Gruppe bliebe es inaktiv.
         let rumpf = match fugr::fund(&objekt) {
@@ -1978,6 +2132,336 @@ impl AbapServer {
         let ergebnis = daten::aktivierung(&geantwortet.text)
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
         Ok(antwort(format::aktivierung(&objekt.name, &ergebnis)))
+    }
+
+    /// Eine Funktionsgruppe mit allen inaktiven Teilen aktivieren.
+    ///
+    /// Bevorzugt über `GET /sap/bc/adt/activation/inactiveobjects`: SAP nennt
+    /// jeden inaktiven Teil mit Adresse, Typ und Name; alle Teile, die zur
+    /// Gruppe gehören und von diesem Benutzer stammen, gehen 1:1 in **eine**
+    /// Massenaktivierung. Danach wird die Liste erneut gelesen: bleibt ein
+    /// eigener Teil inaktiv, ist das ein Fehler mit Namen und Art.
+    async fn gruppe_aktivieren(
+        &self,
+        system: &System,
+        sitzung: &Sitzung,
+        objekt: &Objekt,
+        vorpruefung: bool,
+    ) -> Ergebnis {
+        let gruppen_url = schreiben::gruppe_url(&objekt.name);
+        let gehoert = |teil: &daten::InaktivesObjekt| {
+            gleiche_adresse(&teil.uri, &gruppen_url)
+                || gleiche_adresse(&teil.eltern_uri, &gruppen_url)
+        };
+        let eigene =
+            |teil: &daten::InaktivesObjekt| teil.benutzer.eq_ignore_ascii_case(&system.benutzer);
+        let liste = match self.inaktive_liste(sitzung).await {
+            Ok(liste) => liste,
+            // Kennt das Release den Dienst nicht, entscheidet DWINACTIV.
+            Err(AdtFehler::Http { status: 404, .. }) | Err(AdtFehler::Http { status: 406, .. }) => {
+                return self
+                    .gruppe_aktivieren_ueber_dwinactiv(
+                        system,
+                        sitzung,
+                        objekt,
+                        vorpruefung,
+                        &gruppen_url,
+                    )
+                    .await
+            }
+            Err(fehler) => return Err(fehler_zu_mcp(system, fehler)),
+        };
+        let eigene_teile: Vec<daten::InaktivesObjekt> = liste
+            .iter()
+            .filter(|teil| gehoert(teil) && eigene(teil))
+            .cloned()
+            .collect();
+        let fremde_teile: Vec<daten::InaktivesObjekt> = liste
+            .iter()
+            .filter(|teil| gehoert(teil) && !eigene(teil))
+            .cloned()
+            .collect();
+
+        let mut verweise: Vec<(String, String, String)> = vec![(
+            gruppen_url.clone(),
+            "FUGR/F".to_string(),
+            objekt.name.clone(),
+        )];
+        for teil in &eigene_teile {
+            if teil.uri.trim().is_empty() {
+                continue;
+            }
+            if verweise
+                .iter()
+                .any(|(uri, _, _)| uri.eq_ignore_ascii_case(teil.uri.trim()))
+            {
+                continue;
+            }
+            verweise.push((
+                teil.uri.trim().to_string(),
+                teil.typ.clone(),
+                teil.name.clone(),
+            ));
+        }
+        let rumpf = schreiben::aktivierung_rumpf_mehrere(
+            verweise
+                .iter()
+                .map(|(uri, typ, name)| (uri.as_str(), typ.as_str(), name.as_str())),
+        );
+        let ergebnis = self
+            .massen_aktivierung(sitzung, system, rumpf, vorpruefung)
+            .await?;
+
+        // Erneut lesen: SAP sagt selbst, ob wirklich alles aktiv ist.
+        let nachher = self
+            .inaktive_liste(sitzung)
+            .await
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        let weiter: Vec<daten::InaktivesObjekt> = nachher
+            .iter()
+            .filter(|teil| gehoert(teil) && eigene(teil))
+            .cloned()
+            .collect();
+        let fremde: Vec<daten::InaktivesObjekt> = nachher
+            .iter()
+            .filter(|teil| gehoert(teil) && !eigene(teil))
+            .cloned()
+            .collect();
+
+        let mitaktiviert: Vec<String> = eigene_teile.iter().map(teil_mit_art).collect();
+        let weiter_namen: Vec<String> = weiter.iter().map(teil_mit_art).collect();
+        let fremde_namen: Vec<String> = if fremde.is_empty() {
+            fremde_teile.iter().map(teil_mit_art).collect()
+        } else {
+            fremde.iter().map(teil_mit_art).collect()
+        };
+        let text = format::aktivierung_mehrere(
+            &objekt.name,
+            &ergebnis,
+            &mitaktiviert,
+            &weiter_namen,
+            &fremde_namen,
+        );
+        if !weiter.is_empty() || !ergebnis.erfolg {
+            return Err(McpError::internal_error(
+                format!("{}: {text}", system.name),
+                None,
+            ));
+        }
+        Ok(antwort(text))
+    }
+
+    /// Die Inaktiv-Liste des angemeldeten Benutzers lesen.
+    async fn inaktive_liste(
+        &self,
+        sitzung: &Sitzung,
+    ) -> Result<Vec<daten::InaktivesObjekt>, AdtFehler> {
+        let geantwortet = sitzung
+            .anfrage(&Anfrage::holen(INAKTIVE_OBJEKTE).mit_annahme(INAKTIVE_ANNAHME))
+            .await?;
+        daten::inaktive_objekte(&geantwortet.text)
+    }
+
+    /// Eine Massenaktivierung (`POST /sap/bc/adt/activation`).
+    async fn massen_aktivierung(
+        &self,
+        sitzung: &Sitzung,
+        system: &System,
+        rumpf: String,
+        vorpruefung: bool,
+    ) -> Result<daten::Aktivierung, McpError> {
+        let geantwortet = sitzung
+            .anfrage(
+                &Anfrage::senden(Methode::Post, AKTIVIERUNG, rumpf)
+                    .mit_annahme("application/*")
+                    .mit_kopf("Content-Type", "application/xml")
+                    .mit_abfrage("method", "activate")
+                    .mit_abfrage(
+                        "preauditRequested",
+                        if vorpruefung { "true" } else { "false" },
+                    ),
+            )
+            .await
+            .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
+        daten::aktivierung(&geantwortet.text).map_err(|fehler| fehler_zu_mcp(system, fehler))
+    }
+
+    /// Rückfallebene, wenn das Release keine Inaktiv-Liste anbietet:
+    /// dieselbe Massenaktivierung, die Teile aber aus `DWINACTIV` und `TFDIR`.
+    async fn gruppe_aktivieren_ueber_dwinactiv(
+        &self,
+        system: &System,
+        sitzung: &Sitzung,
+        objekt: &Objekt,
+        vorpruefung: bool,
+        gruppen_url: &str,
+    ) -> Ergebnis {
+        let eigene_teile = self
+            .dwinactiv_teile(system, objekt, gruppen_url)
+            .await
+            .map_err(|grund| {
+                McpError::internal_error(
+                    format!(
+                        "{}: die Inaktiv-Liste fehlt und DWINACTIV ist nicht lesbar: {grund}",
+                        system.name
+                    ),
+                    None,
+                )
+            })?;
+        let mut verweise: Vec<(String, String, String)> = vec![(
+            gruppen_url.to_string(),
+            "FUGR/F".to_string(),
+            objekt.name.clone(),
+        )];
+        for teil in &eigene_teile {
+            if teil.uri.trim().is_empty()
+                || verweise
+                    .iter()
+                    .any(|(uri, _, _)| uri.eq_ignore_ascii_case(teil.uri.trim()))
+            {
+                continue;
+            }
+            verweise.push((
+                teil.uri.trim().to_string(),
+                teil.typ.clone(),
+                teil.name.clone(),
+            ));
+        }
+        let rumpf = schreiben::aktivierung_rumpf_mehrere(
+            verweise
+                .iter()
+                .map(|(uri, typ, name)| (uri.as_str(), typ.as_str(), name.as_str())),
+        );
+        let ergebnis = self
+            .massen_aktivierung(sitzung, system, rumpf, vorpruefung)
+            .await?;
+        let nachher = self
+            .dwinactiv_teile(system, objekt, gruppen_url)
+            .await
+            .unwrap_or_default();
+        let mitaktiviert: Vec<String> = eigene_teile.iter().map(teil_mit_art).collect();
+        let weiter: Vec<String> = nachher.iter().map(teil_mit_art).collect();
+        let text =
+            format::aktivierung_mehrere(&objekt.name, &ergebnis, &mitaktiviert, &weiter, &[]);
+        if !nachher.is_empty() || !ergebnis.erfolg {
+            return Err(McpError::internal_error(
+                format!("{}: {text}", system.name),
+                None,
+            ));
+        }
+        Ok(antwort(text))
+    }
+
+    /// Die inaktiven Teile einer Funktionsgruppe aus `DWINACTIV` und `TFDIR`.
+    async fn dwinactiv_teile(
+        &self,
+        system: &System,
+        objekt: &Objekt,
+        gruppen_url: &str,
+    ) -> Result<Vec<daten::InaktivesObjekt>, String> {
+        let name = objekt.name.trim().to_uppercase();
+        let (praefix, basis) = match name.strip_prefix('/') {
+            Some(ohne) => match ohne.split_once('/') {
+                Some((raum, rest)) => (format!("/{raum}/"), rest.to_string()),
+                None => (String::new(), name.clone()),
+            },
+            None => (String::new(), name.clone()),
+        };
+        let hauptprogramm = format!("{praefix}SAPL{basis}");
+        let include_anfang = format!("{praefix}L{basis}");
+        let mut teile: Vec<daten::InaktivesObjekt> = Vec::new();
+
+        let reps_sql = format!(
+            "SELECT object, obj_name FROM dwinactiv WHERE object = 'REPS' AND ( obj_name = \
+             '{hauptprogramm}' OR obj_name LIKE '{include_anfang}%' )"
+        );
+        let reps = self.freie_abfrage(system, &reps_sql, 500).await?;
+        if let Some(stelle) = spalte(&reps, "OBJ_NAME") {
+            for zeile in &reps.zeilen {
+                let teile_name = zeile
+                    .get(stelle)
+                    .map(|wert| wert.trim().to_uppercase())
+                    .unwrap_or_default();
+                if teile_name.is_empty() || teile_name == hauptprogramm {
+                    continue;
+                }
+                let Some(zusatz) = teile_name.strip_prefix(&include_anfang) else {
+                    continue;
+                };
+                if zusatz.chars().count() != 3 {
+                    continue;
+                }
+                // Die Includes eines Funktionsbausteins (`U01`, `$01`) werden
+                // mit dem Baustein aktiv und haben keinen eigenen Eintrag.
+                let bytes = zusatz.as_bytes();
+                let ist_baustein_include = matches!(bytes.first(), Some(b'U' | b'$'))
+                    && bytes[1..].iter().all(u8::is_ascii_digit);
+                if ist_baustein_include {
+                    continue;
+                }
+                let url = fugr::Fund {
+                    gruppe: name.clone(),
+                    include: teile_name.clone(),
+                }
+                .sperr_url();
+                teile.push(daten::InaktivesObjekt {
+                    uri: url,
+                    typ: "FUGR/I".to_string(),
+                    name: teile_name,
+                    eltern_uri: gruppen_url.to_string(),
+                    benutzer: system.benutzer.clone(),
+                    geloescht: false,
+                });
+            }
+        }
+
+        let tfdir_sql = format!("SELECT funcname FROM tfdir WHERE pname = '{hauptprogramm}'");
+        let tfdir = self.freie_abfrage(system, &tfdir_sql, 500).await?;
+        let funktionsbausteine: Vec<String> = spalte(&tfdir, "FUNCNAME")
+            .map(|stelle| {
+                tfdir
+                    .zeilen
+                    .iter()
+                    .filter_map(|zeile| zeile.get(stelle))
+                    .map(|wert| wert.trim().to_uppercase())
+                    .filter(|wert| !wert.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !funktionsbausteine.is_empty() {
+            let liste: Vec<String> = funktionsbausteine
+                .iter()
+                .map(|fm| format!("'{fm}'"))
+                .collect();
+            let func_sql = format!(
+                "SELECT object, obj_name FROM dwinactiv WHERE object = 'FUNC' AND obj_name IN (\
+                 {})",
+                liste.join(", ")
+            );
+            if let Ok(func) = self.freie_abfrage(system, &func_sql, 500).await {
+                if let Some(stelle) = spalte(&func, "OBJ_NAME") {
+                    for zeile in &func.zeilen {
+                        let fm = zeile
+                            .get(stelle)
+                            .map(|wert| wert.trim().to_uppercase())
+                            .unwrap_or_default();
+                        if fm.is_empty() {
+                            continue;
+                        }
+                        let url = format!("{}/fmodules/{}", gruppen_url, schreiben::url_name(&fm));
+                        teile.push(daten::InaktivesObjekt {
+                            uri: url,
+                            typ: "FUGR/FF".to_string(),
+                            name: fm,
+                            eltern_uri: gruppen_url.to_string(),
+                            benutzer: system.benutzer.clone(),
+                            geloescht: false,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(teile)
     }
 
     /// `abap_create_object`: ein neues Objekt im Kundenpaket anlegen.
@@ -2877,10 +3361,9 @@ impl AbapServer {
             .await
             .map_err(|fehler| fehler_zu_mcp(&system, fehler))?;
 
-        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist. Kann
-        //    die Prüfung selbst nicht laufen, bleibt der Wechsel ein Erfolg –
-        //    SAP hat `execute` mit 2xx beantwortet (Abnahme F4).
-        let mut pruefung: Option<String> = None;
+        // 5. Erst TADIR entscheidet, ob das Objekt wirklich umgehängt ist.
+        //    Lässt sich die Prüfung nicht ausführen, ist der Wechsel nicht
+        //    belegt – und ein unbelegter Erfolg ist ein Fehler.
         let nachher = match self.tadir_wert(&system, &objekt, "DEVCLASS").await {
             Ok(Some(paket)) if paket.eq_ignore_ascii_case(&neues_paket) => paket,
             Ok(Some(paket)) => {
@@ -2907,8 +3390,14 @@ impl AbapServer {
                 ))
             }
             Err(grund) => {
-                pruefung = Some(grund);
-                neues_paket.clone()
+                return Err(McpError::internal_error(
+                    format!(
+                        "{}: die Prüfung über TADIR ist nach dem Wechsel von „{}“ gescheitert: \
+                         {grund} – ob das Objekt in {neues_paket} liegt, ist damit nicht belegt.",
+                        system.name, objekt.name
+                    ),
+                    None,
+                ))
             }
         };
 
@@ -2921,7 +3410,6 @@ impl AbapServer {
                 auftrag: auftrag.as_deref(),
                 pakete: umgebaut.pakete,
                 transport_gesetzt: umgebaut.transport_gesetzt,
-                pruefung: pruefung.as_deref(),
             },
         )))
     }
@@ -2970,10 +3458,9 @@ impl AbapServer {
     /// Ein Fehler beim Beenden ist **kein** Fehler des Werkzeugs: der Vorgang
     /// ist fertig, das Beenden ist Aufräumen. Der Grund geht ins Log, die
     /// Sitzung bleibt in der Tabelle und gibt ihre Locks beim Prozessende frei.
-    async fn sitzung_beenden(&self, system: &System, rolle: &str, sitzung: &Arc<Sitzung>) {
-        let schluessel = format!("{}#{rolle}", system.name);
+    async fn sitzung_beenden(&self, system: &System, _rolle: &str, sitzung: &Arc<Sitzung>) {
         match sitzung.beenden().await {
-            Ok(()) => self.sitzungen.entlassen(&schluessel),
+            Ok(()) => self.sitzungen.entlassen_sitzung(sitzung),
             Err(fehler) => tracing::warn!(
                 system = %system.name,
                 "Sitzung nach dem Anlegen nicht beendet: {fehler}"
@@ -3442,6 +3929,15 @@ impl AbapServer {
                         ))
                     }
                 };
+                // `SAPL<fg>` und `/NS/SAPL<fg>` sind das Rahmenprogramm einer
+                // Funktionsgruppe. Die Suche nennt dafür eine URI, die schon
+                // auf `/source/main` endet und mit einem XML-`Accept` mit
+                // „not acceptable“ antwortet – direkt zur Gruppe ist stabil.
+                if let Some(gruppe) = fugr::sapl_gruppe(name) {
+                    return self
+                        .objekt_zu_url(system, schreiben::gruppe_url(&gruppe))
+                        .await;
+                }
                 let mut anfrage = Anfrage::holen(SUCHE)
                     .mit_annahme("application/*")
                     .mit_abfrage("operation", "quickSearch")
@@ -3461,12 +3957,19 @@ impl AbapServer {
                 treffer
                     .iter()
                     .find(|treffer| treffer.name.to_lowercase() == gesucht)
-                    .map(|treffer| treffer.uri.clone())
+                    // Die Schnellsuche nennt das Rahmenprogramm als
+                    // `…/<fg>/source/main`; die Objektstruktur liegt am
+                    // Gruppenpfad ohne den Quelltext-Zusatz.
+                    .map(|treffer| ohne_source_main(&treffer.uri))
                     // Ein frisch angelegtes Include einer Funktionsgruppe kennt
                     // die Suche noch nicht, und mit `type: PROG` findet sie es
                     // nie (SAP führt es als `FUGR/I`). Der Name nennt die Gruppe.
                     .or_else(|| fugr::url_aus_name(name))
-                    .or_else(|| treffer.first().map(|treffer| treffer.uri.clone()))
+                    .or_else(|| {
+                        treffer
+                            .first()
+                            .map(|treffer| ohne_source_main(&treffer.uri))
+                    })
                     .filter(|uri| !uri.is_empty())
                     .ok_or_else(|| {
                         McpError::invalid_params(
@@ -3477,11 +3980,31 @@ impl AbapServer {
             }
         };
 
+        self.objekt_zu_url(system, objekt_url).await
+    }
+
+    /// Die Objektstruktur an einer bekannten Adresse lesen.
+    async fn objekt_zu_url(&self, system: &System, objekt_url: String) -> Result<Objekt, McpError> {
+        let client = Self::client(system)?;
+        let objekt_url = ohne_source_main(&objekt_url);
         let xml = client
             .holen(&Anfrage::holen(&objekt_url).mit_annahme("application/*"))
             .await
             .map_err(|fehler| fehler_zu_mcp(system, fehler))?;
         daten::objekt(&xml, &objekt_url).map_err(|fehler| fehler_zu_mcp(system, fehler))
+    }
+}
+
+/// Schneidet ein `/source/main` am Ende einer ADT-Adresse ab.
+///
+/// Die Schnellsuche liefert das Rahmenprogramm einer Funktionsgruppe so; die
+/// Objektstruktur liegt eine Ebene höher, und ein XML-`Accept` auf die
+/// Quelltext-Adresse beantwortet SAP mit „The message content is not acceptable“.
+fn ohne_source_main(url: &str) -> String {
+    let url = url.trim();
+    match url.strip_suffix("/source/main") {
+        Some(basis) if !basis.is_empty() => basis.to_string(),
+        _ => url.to_string(),
     }
 }
 
@@ -3966,9 +4489,52 @@ fn quellordner(system: &System) -> Result<Quellordner, McpError> {
         .map_err(|fehler| McpError::invalid_params(format!("{}: {fehler}", system.name), None))
 }
 
+/// Zwei ADT-Adressen meinen dasselbe Objekt (Groß-/Kleinschreibung und ein
+/// `/source/main` am Ende zählen nicht).
+fn gleiche_adresse(a: &str, b: &str) -> bool {
+    fn norm(wert: &str) -> String {
+        let wert = wert.trim();
+        let wert = wert.strip_suffix("/source/main").unwrap_or(wert);
+        wert.trim_end_matches('/').to_ascii_lowercase()
+    }
+    !a.trim().is_empty() && norm(a) == norm(b)
+}
+
+/// Ein inaktiver Teil für die Antwort: `NAME (TYP)`.
+fn teil_mit_art(teil: &daten::InaktivesObjekt) -> String {
+    if teil.typ.is_empty() {
+        teil.name.clone()
+    } else {
+        format!("{} ({})", teil.name, teil.typ)
+    }
+}
+
+/// Die Stelle einer Spalte in einer Abfrage (Groß-/Kleinschreibung egal).
+fn spalte(abfrage: &daten::Abfrage, name: &str) -> Option<usize> {
+    abfrage
+        .spalten
+        .iter()
+        .position(|gefunden| gefunden.eq_ignore_ascii_case(name))
+}
+
+/// Sagt SAP, dass ein anderer (oder eine alte Sitzung) das Objekt bearbeitet?
+fn wird_bearbeitet(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["currently editing", "editing canceled", "bearbeitet gerade"]
+        .iter()
+        .any(|muster| text.contains(muster))
+}
+
 /// Aus einem ADT-Fehler wird ein MCP-Fehler – mit Systemnamen, nie mit Geheimnis.
 fn fehler_zu_mcp(system: &System, fehler: AdtFehler) -> McpError {
-    let text = format!("{}: {fehler}", system.name);
+    let mut text = format!("{}: {fehler}", system.name);
+    if wird_bearbeitet(&text) {
+        text.push_str(
+            "\nJemand hält das Objekt gesperrt. quiver beendet seine eigene Sitzung nach jedem \
+             Aufruf; offen bleibt nur eine Sperre aus abap_lock (mit abap_unlock zurückgeben). \
+             Wer sonst sperrt, steht in SM12 – dort lässt sich auch eine verwaiste Sperre löschen.",
+        );
+    }
     match fehler {
         AdtFehler::Anmeldung { .. }
         | AdtFehler::Csrf { .. }
@@ -4373,7 +4939,8 @@ pub struct DdicParam {
     pub system: Option<String>,
     /// Name des DDIC-Objekts, z. B. `ZDEMO_DOM`.
     pub name: String,
-    /// Art des Objekts: `DOMA/DD` (Domäne) oder `DTEL/DE` (Datenelement).
+    /// Art des Objekts: `DOMA/DD` (Domäne), `DTEL/DE` (Datenelement) oder
+    /// `TTYP/DA` (Tabellentyp).
     #[serde(rename = "objectType", alias = "object_type")]
     pub object_type: String,
     /// So viele Zeichen des XML höchstens. Standard 20000.
@@ -4579,7 +5146,8 @@ pub struct AnlegenParam {
     #[serde(default)]
     pub system: Option<String>,
     /// Objektart: `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`,
-    /// `TABL/DT`, `TABL/DS` (Struktur), `DTEL/DE`, `DOMA/DD` oder `DDLS/DF`.
+    /// `FUGR/I`, `TABL/DT`, `TABL/DS` (Struktur), `TTYP/DA`, `DTEL/DE`,
+    /// `DOMA/DD` oder `DDLS/DF`.
     #[serde(rename = "objectType")]
     pub object_type: String,
     /// Name des neuen Objekts, z. B. `ZCL_NEU`.
@@ -4588,8 +5156,9 @@ pub struct AnlegenParam {
     /// `FUGR/FF` nicht nötig: der Baustein liegt im Paket der Funktionsgruppe.
     #[serde(default, rename = "parentName")]
     pub parent_name: Option<String>,
-    /// Funktionsgruppe, in der ein Funktionsbaustein entsteht (Pflicht bei
-    /// `FUGR/FF`); sie muss es schon geben.
+    /// Funktionsgruppe, in der ein Funktionsbaustein (`FUGR/FF`) oder ein
+    /// Include (`FUGR/I`) entsteht. Pflicht bei `FUGR/FF`; bei `FUGR/I`
+    /// optional, der Name nennt die Gruppe schon. Die Gruppe muss es geben.
     #[serde(default, rename = "functionGroup")]
     pub function_group: Option<String>,
     /// Beschreibung des Objekts.
@@ -4726,7 +5295,8 @@ pub struct DdicPutParam {
     pub system: Option<String>,
     /// Name des DDIC-Objekts, z. B. `ZDEMO_DOM`.
     pub name: String,
-    /// Art des Objekts: `DOMA/DD` (Domäne) oder `DTEL/DE` (Datenelement).
+    /// Art des Objekts: `DOMA/DD` (Domäne), `DTEL/DE` (Datenelement) oder
+    /// `TTYP/DA` (Tabellentyp).
     #[serde(rename = "objectType", alias = "object_type")]
     pub object_type: String,
     /// Das vollständige XML des Objekts, z. B. aus `abap_ddic_get`.
@@ -5037,6 +5607,43 @@ mod tests {
             "abap_profile",
         ];
         assert_eq!(&namen[ab_lock + 1..], &erwartet[..]);
+    }
+
+    #[test]
+    fn die_parameterbeschreibungen_nennen_alle_objektarten() {
+        let server = ohne_systeme();
+        let werkzeuge = server.werkzeuge();
+        let eigenschaften = |name: &str| {
+            werkzeuge
+                .iter()
+                .find(|werkzeug| werkzeug.name.as_ref() == name)
+                .map(|werkzeug| werkzeug.input_schema["properties"].clone())
+                .unwrap_or_else(|| panic!("{name} fehlt"))
+        };
+        let beschreibung = |werkzeug: &str, feld: &str| -> String {
+            eigenschaften(werkzeug)[feld]["description"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+
+        // Jede anlegbare Objektart steht auch in der Beschreibung von
+        // `objectType` – nicht nur in der Werkzeugbeschreibung.
+        let create = beschreibung("abap_create_object", "objectType");
+        for art in crate::schreiben::ANLEGBAR {
+            assert!(create.contains(art.typ), "{} fehlt in: {create}", art.typ);
+        }
+        let gruppe = beschreibung("abap_create_object", "functionGroup");
+        assert!(gruppe.contains("FUGR/FF"), "{gruppe}");
+        assert!(gruppe.contains("FUGR/I"), "{gruppe}");
+
+        // Und der Tabellentyp `TTYP/DA` bei beiden DDIC-Werkzeugen.
+        for werkzeug in ["abap_ddic_get", "abap_ddic_put"] {
+            let text = beschreibung(werkzeug, "objectType");
+            assert!(text.contains("TTYP/DA"), "{werkzeug}: {text}");
+            assert!(text.contains("DOMA/DD"), "{werkzeug}: {text}");
+            assert!(text.contains("DTEL/DE"), "{werkzeug}: {text}");
+        }
     }
 
     #[test]

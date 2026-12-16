@@ -132,6 +132,36 @@ pub struct Gesperrt {
     pub auftrag: String,
 }
 
+/// Ein angelegtes Objekt der Attrappe (Funktionsgruppe, Include, Baustein).
+#[derive(Debug, Clone)]
+pub struct Angelegt {
+    pub name: String,
+    pub typ: String,
+    /// Der Pfad, unter dem das Objekt liegt (klein geschrieben).
+    pub url: String,
+    /// Die Funktionsgruppe (klein), leer bei einer Gruppe selbst.
+    pub gruppe: String,
+}
+
+/// Ein inaktiver Teil – SAPs Inaktiv-Liste und `DWINACTIV` in einer Form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InaktivTeil {
+    pub uri: String,
+    pub typ: String,
+    pub name: String,
+    pub eltern_uri: String,
+    pub benutzer: String,
+}
+
+/// Eine Sperre, die SAP selbst an die Sitzung hängt (SM12: `TRDIR`,
+/// `E_ABAP_GENPH`). Sie verschwindet nur mit der Sitzung.
+#[derive(Debug, Clone)]
+pub struct SapSperre {
+    pub name: String,
+    pub argument: String,
+    pub sitzung: String,
+}
+
 /// Der veränderliche Teil der Attrappe.
 #[derive(Debug, Default)]
 pub struct Lage {
@@ -172,6 +202,12 @@ pub struct Lage {
     pub pakete: BTreeMap<String, String>,
     /// Objektname → Paket, in dem es nach einem Paketwechsel liegt.
     pub paket_je_objekt: BTreeMap<String, String>,
+    /// Angelegte Objekte: Pfad (klein) → Objekt.
+    pub angelegt: BTreeMap<String, Angelegt>,
+    /// Inaktive Teile (die Inaktiv-Liste und `DWINACTIV`).
+    pub inaktiv: Vec<InaktivTeil>,
+    /// SAP-eigene Sperren je Sitzung (`TRDIR`, `E_ABAP_GENPH`).
+    pub sap_sperren: Vec<SapSperre>,
 }
 
 /// Wie TADIR ein Objekt führt – nach einem `DELETE` und für ein Objekt, an dem
@@ -214,6 +250,8 @@ struct Zustand {
     /// Die nächste freie Abfrage scheitert mit `500` – so sieht eine Prüfung
     /// aus, die nach einem bestätigten Löschen nicht mehr laufen kann.
     vorschau_scheitert: AtomicBool,
+    /// Bietet das System `/sap/bc/adt/activation/inactiveobjects` an?
+    inaktivdienst: AtomicBool,
 }
 
 /// Eine laufende Attrappe.
@@ -247,6 +285,7 @@ impl Attrappe {
             tadir_bleibt: AtomicBool::new(false),
             tadir_weg: AtomicBool::new(false),
             vorschau_scheitert: AtomicBool::new(false),
+            inaktivdienst: AtomicBool::new(true),
         });
 
         let app = Router::new().fallback(adt).with_state(zustand.clone());
@@ -327,6 +366,49 @@ impl Attrappe {
         self.zustand
             .vorschau_scheitert
             .store(true, Ordering::SeqCst);
+    }
+
+    /// Das System kennt `/sap/bc/adt/activation/inactiveobjects` nicht (404):
+    /// so sieht ein Release aus, in dem nur `DWINACTIV` bleibt.
+    pub fn ohne_inaktivdienst(&self) {
+        self.zustand.inaktivdienst.store(false, Ordering::SeqCst);
+    }
+
+    /// Wie viele SAP-eigene Sperren (`TRDIR`, `E_ABAP_GENPH`) gerade offen sind.
+    pub fn sap_sperren(&self) -> usize {
+        griff(&self.zustand.lage).sap_sperren.len()
+    }
+
+    /// Die Kerne der offenen SAP-Sperren als `NAME ARGUMENT`.
+    pub fn sap_sperren_liste(&self) -> Vec<String> {
+        griff(&self.zustand.lage)
+            .sap_sperren
+            .iter()
+            .map(|sperre| format!("{} {}", sperre.name, sperre.argument))
+            .collect()
+    }
+
+    /// Trägt einen fremden inaktiven Teil ein (anderer Benutzer).
+    pub fn fremder_inaktiver_teil(&self, name: &str, typ: &str, gruppe: &str, benutzer: &str) {
+        let gruppen_url = format!("/sap/bc/adt/functions/groups/{}", gruppe.to_lowercase());
+        let (uri, eltern) = if typ == "FUGR/FF" {
+            (
+                format!("{}/fmodules/{}", gruppen_url, name.to_lowercase()),
+                gruppen_url,
+            )
+        } else {
+            (
+                format!("{}/includes/{}", gruppen_url, name.to_lowercase()),
+                gruppen_url,
+            )
+        };
+        griff(&self.zustand.lage).inaktiv.push(InaktivTeil {
+            uri,
+            typ: typ.to_string(),
+            name: name.to_uppercase(),
+            eltern_uri: eltern,
+            benutzer: benutzer.to_string(),
+        });
     }
 
     /// Hat die Attrappe dieses Objekt gelöscht?
@@ -622,6 +704,10 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         let mut lage = griff(&zustand.lage);
         lage.in_bearbeitung.retain(|wer, _| wer != &sitzung);
         lage.token_je_sitzung.remove(&sitzung);
+        // So wie SAP: mit der Sitzung fallen auch die Sperren, die an ihr
+        // hängen – die eigenen (`TRDIR`, `E_ABAP_GENPH`) und die Locks.
+        lage.locks.retain(|_, sperre| sperre.sitzung != sitzung);
+        lage.sap_sperren.retain(|sperre| sperre.sitzung != sitzung);
         if !lage.beendet.contains(&sitzung) {
             lage.beendet.push(sitzung.clone());
         }
@@ -692,12 +778,21 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
         return loeschen(&zustand, &pfad, &abfrage, &sitzung);
     }
 
-    // 9) Ein Include einer Funktionsgruppe anlegen: unter der Gruppe.
-    if methode == "POST" && pfad == "/sap/bc/adt/functions/groups/zdemo_fg/includes" {
-        if !rumpf.contains("adtcore:type=\"FUGR/I\"") {
-            return antwort(StatusCode::BAD_REQUEST, "Der Rumpf nennt kein Include.");
+    // 8f) Funktionsgruppen-Objekte: Struktur, Quelltext und Inhalt.
+    if pfad.starts_with("/sap/bc/adt/functions/groups/") && methode == "GET" {
+        if let Some(antwort) = fugr_lesen(&zustand, &pfad, &kopf) {
+            return antwort;
         }
-        return anlegen(&pfad, &rumpf);
+    }
+
+    // 9) Funktionsgruppe, Include oder Funktionsbaustein anlegen.
+    if methode == "POST"
+        && (pfad == "/sap/bc/adt/functions/groups"
+            || pfad.ends_with("/includes")
+            || pfad.ends_with("/fmodules"))
+        && pfad.starts_with("/sap/bc/adt/functions/groups")
+    {
+        return fugr_anlegen(&zustand, &pfad, &rumpf, &sitzung);
     }
 
     // 9) Ein neues Klassen-Include anlegen (`POST …/includes`). Ein zweiter
@@ -710,6 +805,32 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
     //     einer Sitzung, wie ADT sie verlangt (Vorgabe 11).
     if pfad == "/sap/bc/adt/refactorings" {
         return refactoring_wechsel(&zustand, &abfrage, &rumpf, &sitzung);
+    }
+
+    // 9a2) Ein Paket lesen (`GET /sap/bc/adt/packages/<n>`): angelegte oder das
+    //      feste `$ZDEMO_PKG`.
+    if pfad.starts_with("/sap/bc/adt/packages/") && methode == "GET" {
+        let name = pfad
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        let lage = griff(&zustand.lage);
+        let bekannt = name == "$ZDEMO_PKG" || lage.pakete.contains_key(&name);
+        if !bekannt {
+            return antwort(StatusCode::NOT_FOUND, "Kein solches Paket.");
+        }
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<pak:package adtcore:name=\"{name}\" adtcore:type=\"DEVC/K\" adtcore:description=\"Demo\" \
+  xmlns:pak=\"http://www.sap.com/adt/packages\" \
+  xmlns:adtcore=\"http://www.sap.com/adt/core\"/>"
+        );
+        return mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "application/xml".to_string())],
+            &xml,
+        );
     }
 
     // 9b) Ein Paket anlegen (`POST /sap/bc/adt/packages`) mit dem Medientyp
@@ -771,25 +892,6 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
 
     // 10) Anlegen: `POST` auf einen Anlegepfad, `Location` zurück.
     if methode == "POST" && ANLEGEPFADE.contains(&pfad.as_str()) {
-        return anlegen(&pfad, &rumpf);
-    }
-
-    // 10a) Funktionsbaustein anlegen: unter der Funktionsgruppe. Gibt es die
-    //      Gruppe nicht, antwortet ADT mit `404` – hier wie dort.
-    if methode == "POST" && pfad.ends_with("/fmodules") {
-        let gruppe = pfad
-            .strip_prefix("/sap/bc/adt/functions/groups/")
-            .and_then(|rest| rest.strip_suffix("/fmodules"))
-            .unwrap_or_default();
-        if gruppe != "zdemo_fg" {
-            return antwort(StatusCode::NOT_FOUND, "Keine solche Funktionsgruppe.");
-        }
-        if !rumpf.contains("adtcore:type=\"FUGR/FF\"") {
-            return antwort(
-                StatusCode::BAD_REQUEST,
-                "Der Rumpf nennt keinen Funktionsbaustein.",
-            );
-        }
         return anlegen(&pfad, &rumpf);
     }
 
@@ -865,18 +967,29 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
 
     // 13) Der eigentliche Endpunkt.
     match pfad.as_str() {
+        "/sap/bc/adt/activation/inactiveobjects" => {
+            if !zustand.inaktivdienst.load(Ordering::SeqCst) {
+                return antwort(
+                    StatusCode::NOT_FOUND,
+                    "Kein Dienst /sap/bc/adt/activation/inactiveobjects.",
+                );
+            }
+            let xml = inaktive_xml(&griff(&zustand.lage));
+            mit_kopfzeilen(
+                StatusCode::OK,
+                vec![(
+                    "content-type",
+                    "application/vnd.sap.adt.inactivectsobjects.v1+xml".to_string(),
+                )],
+                &xml,
+            )
+        }
         "/sap/bc/adt/activation" => {
-            // Ein gültiges DDIC-Objekt aktiviert sich ohne Meldung; die
-            // Klassen-Aktivierung der Attrappe hat Warnung und Fehler.
-            let inhalt = if rumpf.contains("/ddic/") {
-                AKTIVIERUNG_OHNE_MELDUNG
-            } else {
-                AKTIVIERUNG
-            };
+            let inhalt = aktivieren(&zustand, &rumpf, &sitzung);
             mit_kopfzeilen(
                 StatusCode::OK,
                 vec![("content-type", "application/xml".to_string())],
-                inhalt,
+                &inhalt,
             )
         }
         "/sap/bc/adt/core/discovery" | "/sap/bc/adt/discovery" => mit_kopfzeilen(
@@ -892,17 +1005,67 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                     AUSNAHME,
                 );
             }
-            let rumpf = if abfrage.get("query").map(String::as_str) == Some("ZNIX") {
-                "<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\"/>"
-            } else if abfrage.get("query").map(String::as_str) == Some("LZDEMO_FGF01") {
-                SUCHE_INCLUDE
+            let suchbegriff = abfrage.get("query").map(String::as_str).unwrap_or_default();
+            let sapl = if suchbegriff.len() > 4
+                && suchbegriff.is_char_boundary(4)
+                && suchbegriff[..4].eq_ignore_ascii_case("SAPL")
+            {
+                Some(suchbegriff[4..].to_lowercase())
             } else {
-                SUCHE
+                None
+            };
+            let rumpf = if suchbegriff == "ZNIX" {
+                "<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\"/>"
+                    .to_string()
+            } else if suchbegriff == "LZDEMO_FGF01" {
+                SUCHE_INCLUDE.to_string()
+            } else if let Some(gruppe) = sapl {
+                // So antwortet ein echtes System: die URI endet schon auf
+                // `/source/main`, der Typ ist `FUGR/I`.
+                let xml = format!(
+                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">\
+<adtcore:objectReference adtcore:uri=\"/sap/bc/adt/functions/groups/{gruppe}/source/main\" \
+adtcore:type=\"FUGR/I\" adtcore:name=\"SAPL{}\" adtcore:packageName=\"$TMP\"/>\
+</adtcore:objectReferences>",
+                    suchbegriff.to_uppercase()
+                );
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    &xml,
+                );
+            } else {
+                // Angelegte Objekte (Gruppen, Includes, Bausteine) findet die
+                // Suche – sonst nur die festen Demo-Objekte.
+                let lage = griff(&zustand.lage);
+                let treffer: Vec<&Angelegt> = lage
+                    .angelegt
+                    .values()
+                    .filter(|objekt| objekt.name.eq_ignore_ascii_case(suchbegriff))
+                    .collect();
+                if treffer.is_empty() {
+                    SUCHE.to_string()
+                } else {
+                    let mut xml = String::from(
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">",
+                    );
+                    for objekt in treffer {
+                        xml.push_str(&format!(
+                            "<adtcore:objectReference adtcore:uri=\"{}\" adtcore:type=\"{}\" \
+adtcore:name=\"{}\" adtcore:packageName=\"$TMP\"/>",
+                            objekt.url, objekt.typ, objekt.name
+                        ));
+                    }
+                    xml.push_str("</adtcore:objectReferences>");
+                    xml
+                }
             };
             mit_kopfzeilen(
                 StatusCode::OK,
                 vec![("content-type", "application/xml".to_string())],
-                rumpf,
+                &rumpf,
             )
         }
         "/sap/bc/adt/oo/classes/zcl_demo" => mit_kopfzeilen(
@@ -1027,29 +1190,40 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
                 );
             }
             let tabelle = from_tabelle(&rumpf);
+            let spalten = select_spalten(&rumpf);
             if tabelle.eq_ignore_ascii_case("tadir") {
                 // Gelöscht: `DELFLAG = 'X'` (oder der Eintrag ist ganz weg, wie
                 // bei lokalen Objekten). Ein Objekt, an dem nichts geschah,
-                // steht ohne Flag da.
+                // steht ohne Flag da. Wie bei SAP stehen **nur** die Spalten
+                // der SELECT-Liste in der Antwort.
                 let name = where_wert(&rumpf)
                     .unwrap_or_default()
                     .trim_matches('\'')
                     .to_ascii_uppercase();
-                let zustand_tadir = griff(&zustand.lage)
-                    .geloescht
-                    .get(&name)
-                    .copied()
-                    .unwrap_or(Tadir::Steht);
-                let paket = griff(&zustand.lage)
+                let lage = griff(&zustand.lage);
+                let zustand_tadir = lage.geloescht.get(&name).copied().unwrap_or(Tadir::Steht);
+                let paket = lage
                     .paket_je_objekt
                     .get(&name)
                     .cloned()
                     .unwrap_or_else(|| "$TMP".to_string());
-                let inhalt = match zustand_tadir {
-                    Tadir::Geloescht => tadir(&name, "X", &paket),
-                    Tadir::EintragWeg => TADIR_OHNE_ZEILE.to_string(),
-                    Tadir::GeloeschtAberSteht | Tadir::Steht => tadir(&name, "", &paket),
+                let objekt = where_feld(&rumpf, "OBJECT").unwrap_or_default();
+                let del: &str = match zustand_tadir {
+                    Tadir::Geloescht => "X",
+                    Tadir::EintragWeg => "",
+                    Tadir::GeloeschtAberSteht | Tadir::Steht => "",
                 };
+                let zeilen: Vec<Vec<(String, String)>> = if zustand_tadir == Tadir::EintragWeg {
+                    Vec::new()
+                } else {
+                    vec![vec![
+                        ("OBJECT".to_string(), objekt),
+                        ("OBJ_NAME".to_string(), name),
+                        ("DELFLAG".to_string(), del.to_string()),
+                        ("DEVCLASS".to_string(), paket),
+                    ]]
+                };
+                let inhalt = vorschau_xml(&spalten, &zeilen);
                 return mit_kopfzeilen(
                     StatusCode::OK,
                     vec![("content-type", "application/xml".to_string())],
@@ -1058,15 +1232,93 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             }
             if tabelle.eq_ignore_ascii_case("tdevc") {
                 let paket = where_feld(&rumpf, "DEVCLASS").unwrap_or_default();
-                let inhalt = if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
-                    TDEVC
+                let lage = griff(&zustand.lage);
+                let weg = lage
+                    .geloescht
+                    .get(&paket.to_ascii_uppercase())
+                    .is_some_and(|stand| *stand != Tadir::Steht);
+                let zeilen: Vec<Vec<(String, String)>> = if weg {
+                    Vec::new()
+                } else if paket.eq_ignore_ascii_case("ZDEMO_OBEN") {
+                    vec![vec![
+                        ("DEVCLASS".to_string(), "ZDEMO_OBEN".to_string()),
+                        ("DLVUNIT".to_string(), "HOME".to_string()),
+                        ("PDEVCLASS".to_string(), "ZA4H".to_string()),
+                    ]]
+                } else if lage.pakete.contains_key(&paket.to_ascii_uppercase()) {
+                    vec![vec![
+                        ("DEVCLASS".to_string(), paket.to_ascii_uppercase()),
+                        ("DLVUNIT".to_string(), "LOCAL".to_string()),
+                        ("PDEVCLASS".to_string(), String::new()),
+                    ]]
                 } else {
-                    TDEVC_OHNE_VORGABE
+                    Vec::new()
                 };
+                let inhalt = vorschau_xml(&spalten, &zeilen);
                 return mit_kopfzeilen(
                     StatusCode::OK,
                     vec![("content-type", "application/xml".to_string())],
-                    inhalt,
+                    &inhalt,
+                );
+            }
+            if tabelle.eq_ignore_ascii_case("dwinactiv") {
+                let art = where_feld(&rumpf, "OBJECT")
+                    .unwrap_or_default()
+                    .to_ascii_uppercase();
+                let in_liste = rumpf.to_ascii_uppercase().contains(" IN (");
+                let lage = griff(&zustand.lage);
+                let mut zeilen: Vec<Vec<(String, String)>> = Vec::new();
+                for teil in &lage.inaktiv {
+                    let objekt_art = if teil.typ == "FUGR/FF" {
+                        "FUNC"
+                    } else {
+                        "REPS"
+                    };
+                    if !art.is_empty() && objekt_art != art {
+                        continue;
+                    }
+                    if objekt_art == "FUNC"
+                        && in_liste
+                        && !rumpf
+                            .to_ascii_uppercase()
+                            .contains(&format!("'{}'", teil.name.to_ascii_uppercase()))
+                    {
+                        continue;
+                    }
+                    zeilen.push(vec![
+                        ("OBJECT".to_string(), objekt_art.to_string()),
+                        ("OBJ_NAME".to_string(), teil.name.clone()),
+                    ]);
+                }
+                let inhalt = vorschau_xml(&spalten, &zeilen);
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    &inhalt,
+                );
+            }
+            if tabelle.eq_ignore_ascii_case("tfdir") {
+                let pname = where_feld(&rumpf, "PNAME").unwrap_or_default();
+                let gruppe = pname
+                    .strip_prefix("SAPL")
+                    .or_else(|| pname.strip_prefix("sapl"))
+                    .unwrap_or_default()
+                    .to_lowercase();
+                let gruppen_url = format!("/sap/bc/adt/functions/groups/{gruppe}");
+                let lage = griff(&zustand.lage);
+                let zeilen: Vec<Vec<(String, String)>> = lage
+                    .inaktiv
+                    .iter()
+                    .filter(|teil| {
+                        teil.typ == "FUGR/FF" && teil.eltern_uri.eq_ignore_ascii_case(&gruppen_url)
+                    })
+                    .map(|teil| vec![("FUNCNAME".to_string(), teil.name.clone())])
+                    .collect();
+                let inhalt = vorschau_xml(&spalten, &zeilen);
+                return mit_kopfzeilen(
+                    StatusCode::OK,
+                    vec![("content-type", "application/xml".to_string())],
+                    &inhalt,
                 );
             }
             let inhalt = if tabelle.eq_ignore_ascii_case("e070") && rumpf.contains("DEVK900124") {
@@ -1205,6 +1457,350 @@ async fn adt(State(zustand): State<Arc<Zustand>>, anfrage: Request) -> Response 
             &format!("Kein ADT-Endpunkt für {sonst}."),
         ),
     }
+}
+
+// ---------------------------------------------- Funktionsgruppen (Runde 3)
+
+/// Ist diese Funktionsgruppe bekannt (angelegt oder die feste `zdemo_fg`)?
+fn gruppe_bekannt(lage: &Lage, gruppe: &str) -> bool {
+    gruppe.eq_ignore_ascii_case("zdemo_fg")
+        || lage
+            .angelegt
+            .values()
+            .any(|objekt| objekt.typ == "FUGR/F" && objekt.name.eq_ignore_ascii_case(gruppe))
+}
+
+/// Hält eine fremde Sitzung eine SAP-eigene Sperre auf diesem Argument?
+fn fremde_sap_sperre(lage: &Lage, argument: &str, sitzung: &str) -> bool {
+    lage.sap_sperren
+        .iter()
+        .any(|sperre| sperre.argument.eq_ignore_ascii_case(argument) && sperre.sitzung != sitzung)
+}
+
+/// Eine Funktionsgruppe, ein Include oder einen Funktionsbaustein anlegen.
+fn fugr_anlegen(zustand: &Zustand, pfad: &str, rumpf: &str, sitzung: &str) -> Response {
+    let name = attribut_wert(rumpf, "adtcore:name")
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let mut lage = griff(&zustand.lage);
+    if pfad == "/sap/bc/adt/functions/groups" {
+        let url = format!("{pfad}/{}", name.to_lowercase());
+        lage.angelegt.insert(
+            url.to_lowercase(),
+            Angelegt {
+                name: name.to_uppercase(),
+                typ: "FUGR/F".to_string(),
+                url: url.clone(),
+                gruppe: String::new(),
+            },
+        );
+        return mit_kopfzeilen(StatusCode::CREATED, vec![("location", url)], "");
+    }
+    let (gruppe_pfad, art) = if let Some(gruppe) = pfad.strip_suffix("/includes") {
+        (gruppe, "FUGR/I")
+    } else if let Some(gruppe) = pfad.strip_suffix("/fmodules") {
+        (gruppe, "FUGR/FF")
+    } else {
+        return antwort(StatusCode::NOT_FOUND, "Kein Anlegepfad.");
+    };
+    let gruppe = gruppe_pfad
+        .strip_prefix("/sap/bc/adt/functions/groups/")
+        .unwrap_or_default();
+    if art == "FUGR/I" && !rumpf.contains("adtcore:type=\"FUGR/I\"") {
+        return antwort(StatusCode::BAD_REQUEST, "Der Rumpf nennt kein Include.");
+    }
+    if art == "FUGR/FF" && !rumpf.contains("adtcore:type=\"FUGR/FF\"") {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            "Der Rumpf nennt keinen Funktionsbaustein.",
+        );
+    }
+    if name.is_empty() {
+        return antwort(StatusCode::BAD_REQUEST, "Der Rumpf nennt keinen Namen.");
+    }
+    let hauptprogramm = format!("SAPL{}", gruppe.to_uppercase());
+    if fremde_sap_sperre(&lage, &hauptprogramm, sitzung) {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            &format!("Editing canceled: User {BENUTZER} is currently editing {hauptprogramm}"),
+        );
+    }
+    if !gruppe_bekannt(&lage, gruppe) {
+        return antwort(StatusCode::NOT_FOUND, "Keine solche Funktionsgruppe.");
+    }
+    let url = format!("{pfad}/{}", name.to_lowercase());
+    lage.angelegt.insert(
+        url.to_lowercase(),
+        Angelegt {
+            name: name.to_uppercase(),
+            typ: art.to_string(),
+            url: url.clone(),
+            gruppe: gruppe.to_lowercase(),
+        },
+    );
+    let gruppen_url = format!("/sap/bc/adt/functions/groups/{}", gruppe.to_lowercase());
+    if art == "FUGR/I" {
+        lage.inaktiv.push(InaktivTeil {
+            uri: url.clone(),
+            typ: "FUGR/I".to_string(),
+            name: name.to_uppercase(),
+            eltern_uri: gruppen_url.clone(),
+            benutzer: BENUTZER.to_string(),
+        });
+        // SAP hängt das `INCLUDE` ans Rahmenprogramm – das ist jetzt inaktiv.
+        lage.inaktiv.push(InaktivTeil {
+            uri: format!("{gruppen_url}/source/main"),
+            typ: "FUGR/I".to_string(),
+            name: hauptprogramm,
+            eltern_uri: gruppen_url,
+            benutzer: BENUTZER.to_string(),
+        });
+    } else {
+        lage.inaktiv.push(InaktivTeil {
+            uri: url.clone(),
+            typ: "FUGR/FF".to_string(),
+            name: name.to_uppercase(),
+            eltern_uri: gruppen_url,
+            benutzer: BENUTZER.to_string(),
+        });
+    }
+    mit_kopfzeilen(StatusCode::CREATED, vec![("location", url)], "")
+}
+
+/// Ein angelegtes Funktionsgruppen-Objekt als XML.
+fn fugr_objekt_xml(objekt: &Angelegt) -> String {
+    let gruppen_url = format!(
+        "/sap/bc/adt/functions/groups/{}",
+        objekt.gruppe.to_lowercase()
+    );
+    let gruppe = objekt.gruppe.to_uppercase();
+    match objekt.typ.as_str() {
+        "FUGR/F" => format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<group:abapFunctionGroup xmlns:group=\"http://www.sap.com/adt/functions/groups\" \
+  xmlns:adtcore=\"http://www.sap.com/adt/core\" \
+  adtcore:name=\"{}\" adtcore:type=\"FUGR/F\" adtcore:description=\"Demo-Gruppe\" \
+  adtcore:responsible=\"{}\" adtcore:language=\"DE\">\
+  <adtcore:packageRef adtcore:name=\"$TMP\"/>\
+</group:abapFunctionGroup>",
+            objekt.name, BENUTZER
+        ),
+        "FUGR/I" => format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<finclude:abapFunctionGroupInclude \
+  xmlns:finclude=\"http://www.sap.com/adt/functions/fincludes\" \
+  xmlns:adtcore=\"http://www.sap.com/adt/core\" \
+  adtcore:name=\"{}\" adtcore:type=\"FUGR/I\" adtcore:description=\"Include\">\
+  <adtcore:containerRef adtcore:name=\"{gruppe}\" adtcore:type=\"FUGR/F\" \
+    adtcore:uri=\"{gruppen_url}\"/>\
+</finclude:abapFunctionGroupInclude>",
+            objekt.name
+        ),
+        _ => format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<fmodule:abapFunctionModule \
+  xmlns:fmodule=\"http://www.sap.com/adt/functions/fmodules\" \
+  xmlns:adtcore=\"http://www.sap.com/adt/core\" \
+  adtcore:name=\"{}\" adtcore:type=\"FUGR/FF\" adtcore:description=\"Baustein\">\
+  <adtcore:containerRef adtcore:name=\"{gruppe}\" adtcore:type=\"FUGR/F\" \
+    adtcore:uri=\"{gruppen_url}\"/>\
+</fmodule:abapFunctionModule>",
+            objekt.name
+        ),
+    }
+}
+
+/// Der kommentarreiche Rumpf, den SAP für einen frisch angelegten
+/// Funktionsbaustein erzeugt (Kurzfassung).
+fn funktionsbaustein_rumpf(name: &str) -> String {
+    format!(
+        "FUNCTION {}.\n\
+*\"----------------------------------------------------------------------\n\
+*\"*\"Lokale Schnittstelle:\n\
+*\"  IMPORTING\n\
+*\"     VALUE(IV_WERT) TYPE  I\n\
+*\"  EXPORTING\n\
+*\"     VALUE(EV_ERGEBNIS) TYPE  I\n\
+*\"----------------------------------------------------------------------\n\
+ENDFUNCTION.\n",
+        name.to_lowercase()
+    )
+}
+
+/// Liest die Adressen aus einer Aktivierungs-Anfrage.
+fn aktivierungs_verweise(rumpf: &str) -> Vec<(String, String, String)> {
+    rumpf
+        .split("<adtcore:objectReference")
+        .skip(1)
+        .filter_map(|teil| {
+            let block = teil.split('>').next().unwrap_or(teil);
+            let uri = attribut_wert(block, "adtcore:uri")?;
+            let typ = attribut_wert(block, "adtcore:type").unwrap_or_default();
+            let name = attribut_wert(block, "adtcore:name").unwrap_or_default();
+            Some((uri, typ, name))
+        })
+        .collect()
+}
+
+/// Die Inaktiv-Liste als XML (`GET /sap/bc/adt/activation/inactiveobjects`).
+fn inaktive_xml(lage: &Lage) -> String {
+    let mut text = String::from(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<ioc:inactiveObjects xmlns:ioc=\"http://www.sap.com/adt/inactivectsobjects\" \
+  xmlns:adtcore=\"http://www.sap.com/adt/core\">",
+    );
+    for teil in &lage.inaktiv {
+        text.push_str(&format!(
+            "<ioc:entry><ioc:object adtcore:name=\"{}\" adtcore:type=\"{}\" ioc:user=\"{}\">\
+<ioc:ref adtcore:uri=\"{}\" adtcore:type=\"{}\" adtcore:name=\"{}\" \
+adtcore:parentUri=\"{}\"/></ioc:object></ioc:entry>",
+            teil.name, teil.typ, teil.benutzer, teil.uri, teil.typ, teil.name, teil.eltern_uri
+        ));
+    }
+    text.push_str("</ioc:inactiveObjects>");
+    text
+}
+
+/// Eine Aktivierung: bei einer Funktionsgruppe fallen die Teile aus der
+/// Inaktiv-Liste (außer sie haben einen Syntaxfehler – dann bleibt der Teil).
+fn aktivieren(zustand: &Zustand, rumpf: &str, sitzung: &str) -> String {
+    let verweise = aktivierungs_verweise(rumpf);
+    let mut lage = griff(&zustand.lage);
+    lage.sap_sperren.push(SapSperre {
+        name: "E_ABAP_GENPH".to_string(),
+        argument: "~CL_KI_QV_ACT".to_string(),
+        sitzung: sitzung.to_string(),
+    });
+    if verweise
+        .iter()
+        .any(|(uri, _, _)| uri.contains("/functions/groups/"))
+    {
+        let uris: Vec<String> = verweise
+            .iter()
+            .map(|(uri, _, _)| uri.trim().to_ascii_lowercase())
+            .collect();
+        let gruppen_urls: Vec<String> = verweise
+            .iter()
+            .filter(|(_, typ, _)| typ == "FUGR/F")
+            .map(|(uri, _, _)| uri.trim().to_ascii_lowercase())
+            .collect();
+        let alt = std::mem::take(&mut lage.inaktiv);
+        let mut uebrig: Vec<InaktivTeil> = Vec::new();
+        let mut fehler: Vec<String> = Vec::new();
+        for teil in alt {
+            let teil_uri = teil.uri.to_ascii_lowercase();
+            let direkt = uris.iter().any(|uri| uri == &teil_uri);
+            // Eine aktivierte Gruppe nimmt ihr Rahmenprogramm mit.
+            let mit_der_gruppe = teil.typ == "FUGR/I"
+                && teil.uri.ends_with("/source/main")
+                && gruppen_urls
+                    .iter()
+                    .any(|uri| uri == &teil.eltern_uri.to_ascii_lowercase());
+            if !direkt && !mit_der_gruppe {
+                uebrig.push(teil);
+                continue;
+            }
+            let quelle = lage
+                .geschrieben
+                .get(&format!("{}/source/main", teil.uri))
+                .cloned()
+                .unwrap_or_default();
+            if quelle.contains("SYNTAXFEHLER") {
+                fehler.push(format!(
+                    "Die Anweisung SYNTAXFEHLER ist unbekannt (in {}).",
+                    teil.name
+                ));
+                uebrig.push(teil);
+            }
+        }
+        lage.inaktiv = uebrig;
+        if fehler.is_empty() {
+            return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<chkl:messages xmlns:chkl=\"http://www.sap.com/abapxml/checklist\">\
+<chkl:properties checkExecuted=\"true\" activationExecuted=\"true\" \
+  generationExecuted=\"true\"/></chkl:messages>"
+                .to_string();
+        }
+        let meldungen: String = fehler
+            .iter()
+            .map(|text| {
+                format!(
+                    "<chkl:msg type=\"E\" line=\"7\" id=\"E01\"><chkl:shortText>\
+                     <chkl:txt>{text}</chkl:txt></chkl:shortText></chkl:msg>"
+                )
+            })
+            .collect();
+        return format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<chkl:messages xmlns:chkl=\"http://www.sap.com/abapxml/checklist\">\
+<chkl:properties checkExecuted=\"true\" activationExecuted=\"false\" \
+  generationExecuted=\"false\"/>{meldungen}</chkl:messages>"
+        );
+    }
+    if rumpf.contains("/ddic/") {
+        AKTIVIERUNG_OHNE_MELDUNG.to_string()
+    } else {
+        AKTIVIERUNG.to_string()
+    }
+}
+
+/// Struktur und Quelltext eines angelegten Funktionsgruppen-Objekts.
+fn fugr_lesen(zustand: &Zustand, pfad: &str, kopf: &HeaderMap) -> Option<Response> {
+    let lage = griff(&zustand.lage);
+    if let Some(basis) = pfad.strip_suffix("/source/main") {
+        let basis_klein = basis.to_lowercase();
+        let objekt = lage.angelegt.get(&basis_klein).cloned();
+        let ist_gruppe = basis.eq_ignore_ascii_case("/sap/bc/adt/functions/groups/zdemo_fg");
+        if objekt.is_none() && !ist_gruppe {
+            return None;
+        }
+        let annahme = abfrage_annahme(kopf).unwrap_or_default();
+        let erlaubt =
+            annahme.contains("text/plain") || annahme.trim() == "*/*" || annahme.trim().is_empty();
+        if !erlaubt {
+            return Some(antwort(
+                StatusCode::NOT_ACCEPTABLE,
+                "The message content is not acceptable. Accepted content types: text/plain",
+            ));
+        }
+        let inhalt = if let Some(geschrieben) = lage.geschrieben.get(pfad) {
+            geschrieben.clone()
+        } else if let Some(objekt) = &objekt {
+            if objekt.typ == "FUGR/FF" {
+                funktionsbaustein_rumpf(&objekt.name)
+            } else {
+                format!("INCLUDE {}.\r\n", objekt.name.to_lowercase())
+            }
+        } else {
+            "INCLUDE lzdemo_fgf01.\r\n".to_string()
+        };
+        return Some(mit_kopfzeilen(
+            StatusCode::OK,
+            vec![("content-type", "text/plain; charset=utf-8".to_string())],
+            &inhalt,
+        ));
+    }
+    let objekt = lage
+        .angelegt
+        .get(&pfad.to_lowercase())
+        .cloned()
+        .or_else(|| {
+            if pfad.starts_with("/sap/bc/adt/programs/includes/") {
+                let name = pfad.rsplit('/').next().unwrap_or_default();
+                lage.angelegt
+                    .values()
+                    .find(|objekt| objekt.typ == "FUGR/I" && objekt.name.eq_ignore_ascii_case(name))
+                    .cloned()
+            } else {
+                None
+            }
+        })?;
+    Some(mit_kopfzeilen(
+        StatusCode::OK,
+        vec![("content-type", "application/xml".to_string())],
+        &fugr_objekt_xml(&objekt),
+    ))
 }
 
 /// Die Wurzel des BSP-Ablagedienstes in der Attrappe.
@@ -1554,13 +2150,37 @@ fn loeschen(
             "Das Objekt ließ sich nicht löschen.",
         );
     }
-    // SAP gibt die Sperre mit dem Löschen frei.
-    lage.locks.remove(pfad);
     let name = pfad
         .rsplit('/')
         .next()
         .unwrap_or_default()
         .to_ascii_uppercase();
+    // Ein Paket mit Inhalt lehnt SAP ab – die Sperre bleibt stehen.
+    if pfad.starts_with("/sap/bc/adt/packages/")
+        && lage
+            .paket_je_objekt
+            .values()
+            .any(|paket| paket.eq_ignore_ascii_case(&name))
+    {
+        return antwort(
+            StatusCode::BAD_REQUEST,
+            &format!("Das Paket {name} enthält Objekte und kann nicht gelöscht werden."),
+        );
+    }
+    // SAP gibt die Sperre mit dem Löschen frei.
+    lage.locks.remove(pfad);
+    // Beim Löschen einer Funktionsgruppe hält die Sitzung danach `TRDIR`
+    // (`SAPL<fg>`) – eine Sperre ohne Lock-Handle, die nur mit der Sitzung geht.
+    if let Some(gruppe) = pfad
+        .strip_prefix("/sap/bc/adt/functions/groups/")
+        .filter(|rest| !rest.contains('/') && !rest.is_empty())
+    {
+        lage.sap_sperren.push(SapSperre {
+            name: "TRDIR".to_string(),
+            argument: format!("SAPL{}", gruppe.to_uppercase()),
+            sitzung: sitzung.to_string(),
+        });
+    }
     let stand = if zustand.tadir_bleibt.load(Ordering::SeqCst) {
         Tadir::GeloeschtAberSteht
     } else if zustand.tadir_weg.load(Ordering::SeqCst) {
@@ -1641,25 +2261,75 @@ fn refactoring_wechsel(
     )
 }
 
-/// Eine TADIR-Zeile für die Datenvorschau: Name, `DELFLAG` und `DEVCLASS`.
-fn tadir(name: &str, delflag: &str, paket: &str) -> String {
-    format!(
+/// Macht Text für XML unschädlich.
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Die Spalten der SELECT-Liste (`SELECT a, b FROM …`). Leer bei `SELECT *`.
+fn select_spalten(rumpf: &str) -> Vec<String> {
+    let gross = rumpf.to_ascii_uppercase();
+    let Some(anfang) = gross.find("SELECT") else {
+        return Vec::new();
+    };
+    let rest = &rumpf[anfang + 6..];
+    let gross_rest = rest.to_ascii_uppercase();
+    let Some(ende) = gross_rest.find(" FROM ") else {
+        return Vec::new();
+    };
+    let liste = rest[..ende].trim();
+    if liste == "*" {
+        return Vec::new();
+    }
+    liste
+        .split(',')
+        .map(|spalte| {
+            let spalte = spalte.trim();
+            let spalte = spalte.split_whitespace().next().unwrap_or(spalte);
+            spalte.to_ascii_uppercase()
+        })
+        .filter(|spalte| !spalte.is_empty())
+        .collect()
+}
+
+/// Eine Datenvorschau-Antwort mit genau den Spalten der SELECT-Liste.
+///
+/// Wie SAP: was nicht im `SELECT` steht, fehlt auch in der Antwort – ein
+/// Werkzeug, das eine andere Spalte erwartet, fällt damit im Test auf.
+fn vorschau_xml(spalten: &[String], zeilen: &[Vec<(String, String)>]) -> String {
+    let namen: Vec<String> = if spalten.is_empty() {
+        zeilen
+            .first()
+            .map(|zeile| zeile.iter().map(|(name, _)| name.clone()).collect())
+            .unwrap_or_default()
+    } else {
+        spalten.to_vec()
+    };
+    let mut text = String::from(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
-<dataPreview:tableData xmlns:dataPreview=\"http://www.sap.com/adt/dataPreview\">\n\
-  <dataPreview:columns>\n\
-    <dataPreview:metadata dataPreview:name=\"OBJ_NAME\" dataPreview:type=\"C\"/>\n\
-    <dataPreview:dataSet><dataPreview:data>{name}</dataPreview:data></dataPreview:dataSet>\n\
-  </dataPreview:columns>\n\
-  <dataPreview:columns>\n\
-    <dataPreview:metadata dataPreview:name=\"DELFLAG\" dataPreview:type=\"C\"/>\n\
-    <dataPreview:dataSet><dataPreview:data>{delflag}</dataPreview:data></dataPreview:dataSet>\n\
-  </dataPreview:columns>\n\
-  <dataPreview:columns>\n\
-    <dataPreview:metadata dataPreview:name=\"DEVCLASS\" dataPreview:type=\"C\"/>\n\
-    <dataPreview:dataSet><dataPreview:data>{paket}</dataPreview:data></dataPreview:dataSet>\n\
-  </dataPreview:columns>\n\
-</dataPreview:tableData>"
-    )
+<dataPreview:tableData xmlns:dataPreview=\"http://www.sap.com/adt/dataPreview\">",
+    );
+    for spalte in &namen {
+        text.push_str("<dataPreview:columns><dataPreview:metadata dataPreview:name=\"");
+        text.push_str(&xml_escape(spalte));
+        text.push_str("\" dataPreview:type=\"C\"/><dataPreview:dataSet>");
+        for zeile in zeilen {
+            let wert = zeile
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(spalte))
+                .map(|(_, wert)| wert.as_str())
+                .unwrap_or_default();
+            text.push_str("<dataPreview:data>");
+            text.push_str(&xml_escape(wert));
+            text.push_str("</dataPreview:data>");
+        }
+        text.push_str("</dataPreview:dataSet></dataPreview:columns>");
+    }
+    text.push_str("</dataPreview:tableData>");
+    text
 }
 
 /// Der Wert hinter `OBJ_NAME = '` aus einem `WHERE` der Datenvorschau.
@@ -1920,7 +2590,7 @@ const KLASSE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </class:include>
 </class:abapClass>"#;
 
-const QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\nENDCLASS.\n\nCLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n    WRITE 'Hallo Attrappe'.\n  ENDMETHOD.\nENDCLASS.\n";
+const QUELLTEXT: &str = "CLASS zcl_demo DEFINITION PUBLIC FINAL CREATE PUBLIC.\n  PUBLIC SECTION.\n    METHODS run.\n    METHODS pruefen IMPORTING wert TYPE i RETURNING VALUE(ergebnis) TYPE abap_bool.\nENDCLASS.\n\nCLASS zcl_demo IMPLEMENTATION.\n  METHOD run.\n    WRITE 'Hallo Attrappe'.\n  ENDMETHOD.\n\n  METHOD pruefen.\n    IF wert > 0.\n      ergebnis = abap_true.\n    ELSE.\n      ergebnis = abap_false.\n    ENDIF.\n  ENDMETHOD.\nENDCLASS.\n";
 
 /// Das Include `definitions` derselben Klasse.
 const DEFINITIONS: &str =
@@ -2024,19 +2694,6 @@ const PROGRAMM: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 
 /// Der Quelltext des Demo-Reports.
 const PROGRAMM_QUELLE: &str = "REPORT zreport.\n\nWRITE: / 'Hallo Attrappe'.\n";
-
-/// TADIR ohne jede Zeile: der Eintrag ist weg (so verschwinden `$TMP`-Objekte).
-const TADIR_OHNE_ZEILE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
-<dataPreview:tableData xmlns:dataPreview="http://www.sap.com/adt/dataPreview">
-  <dataPreview:columns>
-    <dataPreview:metadata dataPreview:name="OBJ_NAME" dataPreview:type="C"/>
-    <dataPreview:dataSet/>
-  </dataPreview:columns>
-  <dataPreview:columns>
-    <dataPreview:metadata dataPreview:name="DELFLAG" dataPreview:type="C"/>
-    <dataPreview:dataSet/>
-  </dataPreview:columns>
-</dataPreview:tableData>"#;
 
 /// So antwortet SAP, wenn ein Include schon da ist und noch einmal angelegt
 /// werden soll – genau dieser Fehler soll nie passieren.
@@ -2418,6 +3075,8 @@ const TABELLENEINSTELLUNGEN: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   <ts:dataClassCategory>APPL0</ts:dataClassCategory>
   <ts:sizeCategory>0</ts:sizeCategory>
   <ts:buffering><ts:allowed>X</ts:allowed><ts:type>X</ts:type><ts:areaKeyFields>0</ts:areaKeyFields></ts:buffering>
+  <ts:storageType>C</ts:storageType>
+  <ts:loggingEnabled>false</ts:loggingEnabled>
 </ts:tableSettings>"#;
 
 /// Die Ordnerliste einer UI5-App (`/filestore/ui5-bsp/objects/<app>/content`).

@@ -295,6 +295,23 @@ pub struct Aktivierung {
     pub inaktiv: usize,
 }
 
+/// Ein inaktiver Teil aus `GET /sap/bc/adt/activation/inactiveobjects`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InaktivesObjekt {
+    /// Die Adresse, genau wie SAP sie nennt (beim Rahmenprogramm einer Gruppe
+    /// mit `/source/main`). Leer: der Teil hat keine eigene Adresse und wird
+    /// mit einem anderen aktiv.
+    pub uri: String,
+    pub typ: String,
+    pub name: String,
+    /// Das Objekt, zu dem der Teil gehört, z. B. die Funktionsgruppe.
+    pub eltern_uri: String,
+    /// Wer ihn geändert hat.
+    pub benutzer: String,
+    /// Ist der Teil gelöscht (`ioc:deleted`)?
+    pub geloescht: bool,
+}
+
 /// Eine Nachricht einer Nachrichtenklasse (Paket A3, Vorgabe 9).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Nachricht {
@@ -1550,12 +1567,20 @@ pub struct Tabelleneinstellungen {
     /// Die Pufferung, wie das System sie nennt (`full`, `generic`, `single`,
     /// `none`).
     pub pufferung: String,
+    /// `C` (Column Store), `R` (Row Store); leer, wenn nicht festgelegt.
+    pub speicherart: String,
+    /// `true` oder `false`, wie im XML; leer, wenn es fehlt.
+    pub protokollierung: String,
 }
 
 impl Tabelleneinstellungen {
     /// Hat der Leser **nichts** erkannt? Dann ist die Antwortform unbekannt.
     pub fn unbekannt(&self) -> bool {
-        self.datenart.is_empty() && self.groessenkategorie.is_empty() && self.pufferung.is_empty()
+        self.datenart.is_empty()
+            && self.groessenkategorie.is_empty()
+            && self.pufferung.is_empty()
+            && self.speicherart.is_empty()
+            && self.protokollierung.is_empty()
     }
 }
 
@@ -1599,6 +1624,8 @@ pub fn tabelleneinstellungen(xml: &str, tabelle: &str) -> Result<Tabelleneinstel
                 "buffered",
             ])
         }),
+        speicherart: feld(&["storageType"]),
+        protokollierung: feld(&["loggingEnabled"]),
     })
 }
 
@@ -1721,11 +1748,51 @@ pub fn aktivierung(xml: &str) -> Result<Aktivierung, AdtFehler> {
         let art = meldung.art.to_ascii_uppercase();
         art.starts_with('E') || art.starts_with('A') || art.starts_with('X')
     });
+    // Die Massenaktivierung meldet `activationExecuted="true"` in den
+    // Eigenschaften; fehlt sie, gilt die Aktivierung als ausgeführt, solange
+    // keine Meldung sie ablehnt.
+    let ausgefuehrt = baum
+        .alle("properties")
+        .into_iter()
+        .find_map(|eigenschaften| eigenschaften.attr("activationExecuted"))
+        .map(|wert| wert.eq_ignore_ascii_case("true"));
     Ok(Aktivierung {
-        erfolg: !fehler && inaktiv == 0,
+        erfolg: !fehler && inaktiv == 0 && ausgefuehrt != Some(false),
         meldungen,
         inaktiv,
     })
+}
+
+/// Die inaktiven Objekte des angemeldeten Benutzers.
+///
+/// Je `ioc:entry` ein `ioc:object` (wer) mit einem `ioc:ref` (was). Ein Eintrag
+/// kann auch nur einen Auftrag nennen (`ioc:transport`); der zählt nicht.
+pub fn inaktive_objekte(xml: &str) -> Result<Vec<InaktivesObjekt>, AdtFehler> {
+    Ok(baum(xml)?
+        .alle("entry")
+        .into_iter()
+        .filter_map(|eintrag| {
+            let objekt = eintrag.kind("object")?;
+            let verweis = objekt.kind("ref")?;
+            let benutzer = {
+                let am_objekt = attr(objekt, "user");
+                if am_objekt.is_empty() {
+                    attr(verweis, "user")
+                } else {
+                    am_objekt
+                }
+            };
+            Some(InaktivesObjekt {
+                uri: attr(verweis, "uri"),
+                typ: attr(verweis, "type"),
+                name: attr(verweis, "name"),
+                eltern_uri: attr(verweis, "parentUri"),
+                benutzer,
+                geloescht: attr(verweis, "deleted").eq_ignore_ascii_case("true")
+                    || attr(objekt, "deleted").eq_ignore_ascii_case("true"),
+            })
+        })
+        .collect())
 }
 
 /// Eine Nachrichtenklasse lesen (`GET /sap/bc/adt/messageclass/<n>`).

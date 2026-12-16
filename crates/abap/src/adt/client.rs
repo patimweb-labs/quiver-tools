@@ -331,7 +331,12 @@ impl Client {
         *self.token.lock().unwrap_or_else(|gift| gift.into_inner()) = Some(token.to_string());
     }
 
-    fn token_vergessen(&self) {
+    /// Hat dieser Client sich schon angemeldet (und damit eine Sitzung in SAP)?
+    pub(crate) fn hat_token(&self) -> bool {
+        self.token_lesen().is_some()
+    }
+
+    pub(crate) fn token_vergessen(&self) {
         *self.token.lock().unwrap_or_else(|gift| gift.into_inner()) = None;
     }
 

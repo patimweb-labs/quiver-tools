@@ -8,6 +8,13 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.16.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.15.1...v0.16.0) (2026-12-16)
+
+
+### Neu
+
+* **powerbi:** quiver-powerbi – Berichte lesen und Semantikmodelle bauen ([#71](https://github.com/patimweb-labs/quiver-tools/issues/71)) ([60a680b](https://github.com/patimweb-labs/quiver-tools/commit/60a680bf122b63f209ca0fd42e5cdc7d56b1526b))
+
 ## [0.15.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.15.0...v0.15.1) (2026-12-15)
 
 

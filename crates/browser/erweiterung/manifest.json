@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "quiver",
   "short_name": "quiver",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "Lässt einen Agenten über quiver diesen Browser sichtbar steuern – nur in der Tab-Gruppe „quiver“.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAy7qYPNwQiYcTCmpPSKtiuJWDu8H1yUvx0O99Fk6DOfZxqrg64pfXq320u9olcWBdrxFsEu8Sazt3Qi7NwMG2EODngAZSiNmpwpLVs6By1ZzQJclZ20F6TdE0QKaWdAEwzbek0CmdNd6ckYopNmOWAT5fX9mWjYKNOGC6jKTSxHKygKTktirzf/IUkJluRqIFJXQYgvGZkuI9jE5Zc+Pvgy1N5odYDkFShRj5oRXirhroVmpU8z+Hasg6zeLmylXqZyOP022FYAloxu2dySq0s2yiBG+1/nbRe82Mm6zftI4x/Dt4WTPKc7e6twc0dnf8rn8Qwxq37vbrS6cw7k4dpwIDAQAB",
   "minimum_chrome_version": "116",

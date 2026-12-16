@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use http::{HeaderName, HeaderValue};
 use m365_anmeldung::{AnmeldeFehler, Anmeldung as _, Token};
+use quiver_tools_kern::mcp::{durchgereicht, fremdes_werkzeug};
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
     ProtocolVersion, Tool,
@@ -190,9 +191,11 @@ impl Vermittler {
     pub async fn werkzeuge(&self) -> Result<Vec<Tool>, VermittlerFehler> {
         let holen = async {
             let peer = self.peer().await?;
-            peer.list_all_tools()
+            let liste = peer
+                .list_all_tools()
                 .await
-                .map_err(|fehler| self.uebersetzen(fehler))
+                .map_err(|fehler| self.uebersetzen(fehler))?;
+            Ok(liste.into_iter().map(fremdes_werkzeug).collect())
         };
         tokio::time::timeout(FRIST, holen)
             .await
@@ -209,6 +212,7 @@ impl Vermittler {
             .unwrap_or_else(|_| Err(self.server_fehler("keine Antwort in der Frist.")))?;
         peer.call_tool(params)
             .await
+            .map(durchgereicht)
             .map_err(|fehler| self.uebersetzen(fehler))
     }
 

@@ -6,7 +6,7 @@
 //! Kürzen langer Texte.
 
 use rmcp::model::{
-    CallToolResult, ContentBlock, Implementation, JsonObject, Tool, ToolAnnotations,
+    CallToolResult, ContentBlock, Implementation, JsonObject, ResultType, Tool, ToolAnnotations,
 };
 use rmcp::ErrorData as McpError;
 
@@ -36,6 +36,33 @@ impl OhneProfil {
 /// Kurze Textantwort.
 pub fn antwort(text: impl Into<String>) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(text.into())])
+}
+
+/// Die Antwort eines fremden MCP-Servers, so wie Hermes sie annimmt.
+///
+/// Ein Server auf älterem Protokoll lässt `resultType` weg, und fehlend heißt
+/// „complete“. Agenten auf 2026-07-28 (etwa Hermes) verlangen das Feld und
+/// verwerfen sonst die Antwort. Für ältere Agenten streicht rmcp es wieder.
+/// Jeder Vermittler schickt seine Antworten hier durch; selbst gebaute
+/// ([`antwort`]) tragen das Feld schon.
+pub fn durchgereicht(mut ergebnis: CallToolResult) -> CallToolResult {
+    ergebnis.result_type.get_or_insert(ResultType::COMPLETE);
+    ergebnis
+}
+
+/// Ein Werkzeug eines fremden MCP-Servers, so wie Hermes es annimmt.
+///
+/// Ohne `"type": "object"` im Eingabeschema lehnt Hermes die **ganze**
+/// Werkzeugliste ab, also auch die Werkzeuge daneben.
+pub fn fremdes_werkzeug(mut werkzeug: Tool) -> Tool {
+    if !werkzeug.input_schema.contains_key("type") {
+        let schema = std::sync::Arc::make_mut(&mut werkzeug.input_schema);
+        schema.insert("type".to_string(), "object".into());
+        schema
+            .entry("properties")
+            .or_insert_with(|| serde_json::json!({}));
+    }
+    werkzeug
 }
 
 /// Ein Profil holen oder sagen, was der Agent stattdessen sehen soll.
@@ -225,6 +252,21 @@ pub fn kuerzen(text: &str, max_zeichen: usize) -> (String, Option<usize>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fremde_antworten_und_werkzeuge_passen_fuer_hermes() {
+        // So kommt die Antwort eines älteren Servers an: ohne `resultType`.
+        let alt: CallToolResult =
+            serde_json::from_value(serde_json::json!({ "content": [], "isError": true })).unwrap();
+        assert_eq!(alt.result_type, None);
+        let neu = durchgereicht(alt);
+        assert_eq!(neu.result_type, Some(ResultType::COMPLETE));
+        assert_eq!(neu.is_error, Some(true));
+
+        let leer = fremdes_werkzeug(Tool::new("x", "", JsonObject::new()));
+        assert_eq!(leer.input_schema["type"], "object");
+        assert!(leer.input_schema["properties"].is_object());
+    }
 
     #[test]
     fn kuerzen_laesst_kurzes_stehen() {

@@ -91,6 +91,11 @@ fn programme() -> Vec<Programm> {
         quiver_zephyr::ZephyrServer::neu
     );
     mit_zugang!("ZEP", quiver_zep::Zep, quiver_zep::ZepServer::neu);
+    mit_zugang!(
+        "Power BI",
+        quiver_powerbi::PowerBi,
+        quiver_powerbi::PowerBiServer::neu
+    );
     {
         let werkzeug = quiver_drawio::Drawio;
         let zugang = ohne_zugang(&werkzeug);
@@ -259,6 +264,33 @@ fn jeder_name_aus_dem_schema_wird_angenommen() {
                     programm.titel,
                     werkzeug.name,
                     fehler.message
+                );
+            }
+        }
+    }
+}
+
+/// Hermes nimmt eine Werkzeugliste nur mit Objekt-Schemas an und eine Antwort
+/// nur mit `resultType`.
+#[test]
+fn jedes_werkzeug_passt_fuer_hermes() {
+    let laufzeit = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    for programm in programme() {
+        for werkzeug in &programm.werkzeuge {
+            let wer = format!("{}: {}", programm.titel, werkzeug.name);
+            assert_eq!(
+                werkzeug.input_schema.get("type"),
+                Some(&json!("object")),
+                "{wer}"
+            );
+            if let Ok(antwort) = (programm.aufrufen)(&laufzeit, &werkzeug.name, JsonObject::new()) {
+                assert_eq!(
+                    serde_json::to_value(&antwort).unwrap()["resultType"],
+                    "complete",
+                    "{wer}"
                 );
             }
         }

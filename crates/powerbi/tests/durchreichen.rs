@@ -254,6 +254,12 @@ fn namen(server: &PowerBiServer) -> Vec<String> {
 
 async fn text(server: &PowerBiServer, name: &str) -> String {
     let ergebnis = server.aufrufen(name, None).await.unwrap();
+    // Die Attrappe antwortet auf älterem Protokoll ohne das Feld; Hermes
+    // verlangt es.
+    assert_eq!(
+        ergebnis.result_type,
+        Some(rmcp::model::ResultType::COMPLETE)
+    );
     let text = ergebnis.content[0].as_text().unwrap().text.clone();
     assert!(!text.contains("geheim"), "Geheimnis in der Antwort: {text}");
     text

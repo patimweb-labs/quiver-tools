@@ -19,6 +19,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use quiver_tools_kern::mcp::{durchgereicht, fremdes_werkzeug};
 use rmcp::model::{
     CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation, Tool,
 };
@@ -141,6 +142,7 @@ impl Vermittler {
     pub async fn werkzeuge(&self) -> Result<Vec<Tool>, VermittlerFehler> {
         self.mit_wiederholung(true, |peer| async move { peer.list_all_tools().await })
             .await
+            .map(|liste| liste.into_iter().map(fremdes_werkzeug).collect())
     }
 
     /// Ein Werkzeug bei ZEP aufrufen – Namen, Argumente und Antwort unverändert.
@@ -164,7 +166,7 @@ impl Vermittler {
             // wäre nur eine Schleife. Der Agent bekommt den Fehler zu sehen.
             tracing::debug!(werkzeug = %name, fehler = %fehler, "Aufruf bei ZEP gescheitert");
         }
-        ergebnis
+        ergebnis.map(durchgereicht)
     }
 
     /// Den Dienst schließen (nach einem 401 oder beim Beenden).

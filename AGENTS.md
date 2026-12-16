@@ -99,4 +99,6 @@ Weitere Befehle kommen mit dem Code.
 - **Keine `*_setup`-Tools.** Felder beschreibt `Werkzeug::felder()`, `quiver-<tool> eintrag` gibt den
   Bibliothekseintrag aus. Hilfe-Links (z. B. „Token erstellen“) über `Feld::link`.
 - **Vorlagen** liegen unter `~/Documents/Workspaces/pi-*`; Semantik übernehmen, nicht den Code übersetzen.
+- **Hermes-Format:** jedes Eingabeschema hat `"type": "object"`, jede Antwort `resultType`. Wer Antworten
+  fremder Server durchreicht, schickt sie durch `kern::mcp::durchgereicht` und `fremdes_werkzeug`.
 - **Verändernde Tools** tragen `destructiveHint`, lesende `readOnlyHint`.

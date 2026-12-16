@@ -295,6 +295,23 @@ pub struct Aktivierung {
     pub inaktiv: usize,
 }
 
+/// Ein inaktiver Teil aus `GET /sap/bc/adt/activation/inactiveobjects`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InaktivesObjekt {
+    /// Die Adresse, genau wie SAP sie nennt (beim Rahmenprogramm einer Gruppe
+    /// mit `/source/main`). Leer: der Teil hat keine eigene Adresse und wird
+    /// mit einem anderen aktiv.
+    pub uri: String,
+    pub typ: String,
+    pub name: String,
+    /// Das Objekt, zu dem der Teil gehört, z. B. die Funktionsgruppe.
+    pub eltern_uri: String,
+    /// Wer ihn geändert hat.
+    pub benutzer: String,
+    /// Ist der Teil gelöscht (`ioc:deleted`)?
+    pub geloescht: bool,
+}
+
 /// Eine Nachricht einer Nachrichtenklasse (Paket A3, Vorgabe 9).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Nachricht {
@@ -1550,12 +1567,20 @@ pub struct Tabelleneinstellungen {
     /// Die Pufferung, wie das System sie nennt (`full`, `generic`, `single`,
     /// `none`).
     pub pufferung: String,
+    /// `C` (Column Store), `R` (Row Store); leer, wenn nicht festgelegt.
+    pub speicherart: String,
+    /// `true` oder `false`, wie im XML; leer, wenn es fehlt.
+    pub protokollierung: String,
 }
 
 impl Tabelleneinstellungen {
     /// Hat der Leser **nichts** erkannt? Dann ist die Antwortform unbekannt.
     pub fn unbekannt(&self) -> bool {
-        self.datenart.is_empty() && self.groessenkategorie.is_empty() && self.pufferung.is_empty()
+        self.datenart.is_empty()
+            && self.groessenkategorie.is_empty()
+            && self.pufferung.is_empty()
+            && self.speicherart.is_empty()
+            && self.protokollierung.is_empty()
     }
 }
 
@@ -1599,6 +1624,8 @@ pub fn tabelleneinstellungen(xml: &str, tabelle: &str) -> Result<Tabelleneinstel
                 "buffered",
             ])
         }),
+        speicherart: feld(&["storageType"]),
+        protokollierung: feld(&["loggingEnabled"]),
     })
 }
 
@@ -1721,11 +1748,79 @@ pub fn aktivierung(xml: &str) -> Result<Aktivierung, AdtFehler> {
         let art = meldung.art.to_ascii_uppercase();
         art.starts_with('E') || art.starts_with('A') || art.starts_with('X')
     });
+    // Die Massenaktivierung meldet `activationExecuted="true"` in den
+    // Eigenschaften; fehlt sie, gilt die Aktivierung als ausgeführt, solange
+    // keine Meldung sie ablehnt.
+    let ausgefuehrt = baum
+        .alle("properties")
+        .into_iter()
+        .find_map(|eigenschaften| eigenschaften.attr("activationExecuted"))
+        .map(|wert| wert.eq_ignore_ascii_case("true"));
     Ok(Aktivierung {
-        erfolg: !fehler && inaktiv == 0,
+        erfolg: !fehler && inaktiv == 0 && ausgefuehrt != Some(false),
         meldungen,
         inaktiv,
     })
+}
+
+/// Die inaktiven Objekte des angemeldeten Benutzers.
+///
+/// Je `ioc:entry` folgt ein Verweis auf den Teil – in der Regel
+/// `ioc:entry → ioc:object → ioc:ref`, je nach Release auch direkt
+/// `ioc:entry → ioc:ref`. Der Benutzer steht an einem der drei Elemente
+/// (`ioc:user`). Ein Eintrag kann auch nur einen Auftrag nennen
+/// (`ioc:transport`); der zählt nicht.
+///
+/// Stehen im Dokument Verweise, lässt sich aber keiner lesen, ist die
+/// Antwortform unbekannt – dann ist ein Fehler besser als eine leere Liste,
+/// die wie „nichts inaktiv“ aussieht.
+pub fn inaktive_objekte(xml: &str) -> Result<Vec<InaktivesObjekt>, AdtFehler> {
+    let baum = baum(xml)?;
+    let mut ergebnis = Vec::new();
+    for eintrag in baum.alle("entry") {
+        let objekt = eintrag.kind("object");
+        let verweis = objekt
+            .and_then(|objekt| objekt.kind("ref"))
+            .or_else(|| eintrag.kind("ref"));
+        let Some(verweis) = verweis else {
+            continue;
+        };
+        let benutzer = [
+            objekt.map(|objekt| attr(objekt, "user")),
+            Some(attr(verweis, "user")),
+            Some(attr(eintrag, "user")),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|wert| !wert.is_empty())
+        .unwrap_or_default();
+        let geloescht = [
+            attr(verweis, "deleted"),
+            objekt
+                .map(|objekt| attr(objekt, "deleted"))
+                .unwrap_or_default(),
+            attr(eintrag, "deleted"),
+        ]
+        .iter()
+        .any(|wert| wert.eq_ignore_ascii_case("true"));
+        ergebnis.push(InaktivesObjekt {
+            uri: attr(verweis, "uri"),
+            typ: attr(verweis, "type"),
+            name: attr(verweis, "name"),
+            eltern_uri: attr(verweis, "parentUri"),
+            benutzer,
+            geloescht,
+        });
+    }
+    let roh_verweise = baum.alle("ref").len();
+    if roh_verweise > 0 && ergebnis.is_empty() {
+        return Err(AdtFehler::Antwort {
+            text: format!(
+                "Die Inaktiv-Liste enthält {roh_verweise} Verweis(e), aber keiner ließ sich lesen – die Antwortform ist unbekannt."
+            ),
+        });
+    }
+    Ok(ergebnis)
 }
 
 /// Eine Nachrichtenklasse lesen (`GET /sap/bc/adt/messageclass/<n>`).
@@ -1799,6 +1894,44 @@ pub fn discovery_hat(xml: &str, pfad: &str) -> Result<bool, AdtFehler> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Die Inaktiv-Liste: Verweis unter `ioc:object` und direkt unter `ioc:entry`,
+    /// der Benutzer an verschiedenen Stellen – und eine unbekannte Form ist ein
+    /// Fehler, keine leere Liste.
+    #[test]
+    fn die_inaktiv_liste_wird_in_beiden_formen_gelesen() {
+        let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<ioc:inactiveObjects xmlns:ioc="http://www.sap.com/adt/inactivectsobjects"
+  xmlns:adtcore="http://www.sap.com/adt/core">
+  <ioc:entry>
+    <ioc:object adtcore:name="LYTK_KI_QV_FGF01" adtcore:type="FUGR/I" ioc:user="DEVELOPER">
+      <ioc:ref adtcore:uri="/sap/bc/adt/functions/groups/ytk/includes/lytk_ki_qv_fgf01"
+        adtcore:type="FUGR/I" adtcore:name="LYTK_KI_QV_FGF01"
+        adtcore:parentUri="/sap/bc/adt/functions/groups/ytk"/>
+    </ioc:object>
+  </ioc:entry>
+  <ioc:entry>
+    <ioc:ref adtcore:uri="/sap/bc/adt/functions/groups/ytk/fmodules/ytk_fm"
+      adtcore:type="FUGR/FF" adtcore:name="YTK_FM"
+      adtcore:parentUri="/sap/bc/adt/functions/groups/ytk" ioc:user="ANDERER"/>
+  </ioc:entry>
+  <ioc:entry><ioc:transport ioc:number="DEVK900123"/></ioc:entry>
+</ioc:inactiveObjects>"#;
+        let teile = inaktive_objekte(xml).unwrap();
+        assert_eq!(teile.len(), 2);
+        assert_eq!(teile[0].name, "LYTK_KI_QV_FGF01");
+        assert_eq!(teile[0].benutzer, "DEVELOPER");
+        assert_eq!(teile[0].eltern_uri, "/sap/bc/adt/functions/groups/ytk");
+        assert_eq!(teile[1].name, "YTK_FM");
+        assert_eq!(teile[1].benutzer, "ANDERER");
+        assert!(!teile[0].geloescht);
+
+        // Verweise in unbekannter Form: Fehler statt „nichts inaktiv“.
+        let fremd = r#"<ioc:inactiveObjects xmlns:ioc="http://www.sap.com/adt/inactivectsobjects">
+  <ioc:entry><ioc:irgendwas><ioc:ref ioc:uri="/x"/></ioc:irgendwas></ioc:entry>
+</ioc:inactiveObjects>"#;
+        assert!(inaktive_objekte(fremd).is_err());
+    }
 
     const SUCHE: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     <adtcore:objectReferences xmlns:adtcore="http://www.sap.com/adt/core">

@@ -357,6 +357,32 @@ pub fn aktivierung_rumpf(objekt_url: &str, name: &str, hauptinclude: &str) -> St
     )
 }
 
+/// Der Rumpf für die Aktivierung mehrerer Objekte in **einem** Aufruf.
+///
+/// Jeder Verweis ist `(uri, typ, name)`, genau wie SAP ihn in der Inaktiv-Liste
+/// nennt.
+pub fn aktivierung_rumpf_mehrere<'a>(
+    verweise: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
+) -> String {
+    let verweise: String = verweise
+        .into_iter()
+        .map(|(uri, typ, name)| {
+            format!(
+                "<adtcore:objectReference adtcore:uri=\"{}\" adtcore:type=\"{}\" \
+                 adtcore:name=\"{}\"/>",
+                attribut_wert(uri),
+                attribut_wert(typ),
+                attribut_wert(name)
+            )
+        })
+        .collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+         <adtcore:objectReferences xmlns:adtcore=\"http://www.sap.com/adt/core\">{verweise}\
+         </adtcore:objectReferences>"
+    )
+}
+
 // ----------------------------------------------------------- Textelemente
 
 /// Die drei Arten von Textelementen.

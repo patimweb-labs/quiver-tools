@@ -56,7 +56,7 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_test_connection` | read | Log on and report the ADT areas; without `system` all systems | `system` |
 | `abap_search` | read | Search objects by name pattern; returns name, type, package, description and object URL | `query`, `objectType`, `max`, `system` |
 | `abap_object_structure` | read | Type, description, owner, language, includes and the address of the main source | `name`, `type`, `objectUrl`, `system` |
-| `abap_read` | read | The source of an object (class, program, function group, interface, table source). `include` picks a part of a class: `main`, `testclasses`, `definitions`, `implementations`, `macros`. A class without that include says so. The cut is announced at the **start** of the answer with the full length and line count | `name`, `type`, `objectUrl`, `include` (default `main`), `max_chars` (default 20000), `system` |
+| `abap_read` | read | The source of an object (class, program, function group, interface, table source). The main program of a function group can also be read by its name `SAPL<fg>` (or `/NS/SAPL<fg>`). `include` picks a part of a class: `main`, `testclasses`, `definitions`, `implementations`, `macros`. A class without that include says so. The cut is announced at the **start** of the answer with the full length and line count | `name`, `type`, `objectUrl`, `include` (default `main`), `max_chars` (default 20000), `system` |
 | `abap_where_used` | read | Where-used list of an object. The object's own methods, sections and includes are left out (they are not a use); the type of a reference comes from the ADT answer, from the path or from the `#…;type=` marker — never a bare `?` | `name`, `type`, `objectUrl`, `includeSelf` (default false), `system` |
 | `abap_object_types` | read | The object types the search can filter on (`CLAS`, `PROG`, `FUGR`, …) | `system` |
 | `abap_node_contents` | read | Contents of a package or function group (`$TMP` = local objects). Descriptions are matched by object type, not by position, and empty placeholder nodes are dropped | `parentType`, `parentName`, `system` |
@@ -72,24 +72,24 @@ read-only nor destructive; the other eleven writing tools carry
 | `abap_transports` | read | Transport requests, by target. Requests directly under the target **and** under a `tm:project` level are read | `user` (default: the signed-in user, `*` = all), `status` (`modifiable` default, `released`, `all`), `system` |
 | `abap_transport_details` | read | One request with state, owner, tasks and objects | `transportNumber`, `system` |
 | `abap_text_elements` | read | Text symbols, selection texts or headings | `category` (`symbols`/`selections`/`headings`), `name`, `type`, `objectUrl`, `system` |
-| `abap_ddic_get` | read | A domain (`DOMA/DD`) or a data element (`DTEL/DE`) as **XML** — the template for `abap_ddic_put`. Table types are not offered (media type unverified) | `name`, `objectType`, `max_chars` (default 20000), `system` |
+| `abap_ddic_get` | read | A domain (`DOMA/DD`), a data element (`DTEL/DE`) or a table type (`TTYP/DA`) as **XML** — the template for `abap_ddic_put` | `name`, `objectType`, `max_chars` (default 20000), `system` |
 | `abap_messageclass_read` | read | A message class (`MSAG/N`) with description, package and messages: number, text, self-explanatory. A class that does not exist says so | `name`, `system` |
-| `abap_table_settings` | read | Technical settings of a DDIC table: data class, size category, buffering. A tool of its own — `abap_ddic_get` is the template for `abap_ddic_put` and its XML has to stay complete. The media type is **not** verified (the tool asks with `*/*`); unknown shapes come back as raw text | `name`, `max_chars` (default 20000), `system` |
+| `abap_table_settings` | read | Technical settings of a DDIC table: data class, size category, buffering, storage type (Column Store/Row Store) and logging (on/off). A tool of its own — `abap_ddic_get` is the template for `abap_ddic_put` and its XML has to stay complete. The media type is **not** verified (the tool asks with `*/*`); unknown shapes come back as raw text | `name`, `max_chars` (default 20000), `system` |
 | `abap_adt_get` | read | The fallback for everything without a tool of its own: **one GET** on a path below `/sap/bc/adt/`, `query` as query parameters, `accept` (default `*/*`). No scheme, no host, no `..`, no `?`/`#` in `path`; GET only — there is no parameter that turns it into POST/PUT/DELETE, and no free headers. HTML is turned into text, and the cut is announced at the **start**. Use it to find out a media type on the real system (e.g. a table type `TTYP/DA`) | `path`, `query`, `accept` (default `*/*`), `max_chars` (default 20000), `system` |
 | `abap_bsp_read` | read | Files of a UI5 app from the ADT file store: without `path` the folder listing, with `path` one file (`webapp/Component.js`). Slashes inside the app name (a namespace `/abc/zapp`) and between app and file become `%2f`; slashes inside `path` stay separators. Unknown listings come back as raw text | `app`, `path`, `max_chars` (default 20000), `system` |
 | `abap_enhancement_read` | read | A BAdI implementation (`ENHO/XHB`): BAdI definition, implementation name, implementing class with its address, filter values, active yes/no. **Read only** — ADT cannot change an ENHO object (a POST leaves an empty TADIR entry behind), so there is no writing tool. Unknown answer shapes are passed on as raw XML | `name`, `max_chars` (default 20000), `system` |
 | `abap_profile` | read | The systems of the entry, without passwords | – |
 | `abap_lock` | write | Lock an object and return the lock handle | `name`, `type`, `objectUrl`, `accessMode` (default `MODIFY`), `system` |
 | `abap_unlock` | write | Release a lock again | `lockHandle`, `name`, `type`, `objectUrl`, `system` |
-| `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the source is at least half of the stored one, and normalises line endings to exactly one `\r\n`. The source comes from `source` **or** from a file in the work folder (`sourceFile`) — exactly one of the two | `source`, `sourceFile`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
-| `abap_activate` | write | Activate an object and show the messages | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
-| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `FUGR/I`, `TABL/DT`, `TABL/DS`, `TTYP/DA`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package; an include `L<group>F01` (`FUGR/I`) goes under the group its name gives | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (only `FUGR/FF`), `description`, `language` (default `EN`), `transport`, `system` |
+| `abap_write` | write | Save the full source: a class include, a program, a table or structure source, a function group include (`L<fugr>…`, written over the group). Writes only if the new source is not less than half of the stored one — counted in code characters (no whitespace, no comments), and only when the stored source has at least 200 of them; line endings are normalised to exactly one `\r\n`. The source comes from `source` **or** from a file in the work folder (`sourceFile`) — exactly one of the two | `source`, `sourceFile`, `name`, `type`, `objectUrl`, `include` (default `main`), `lockHandle`, `transport`, `allow_shrink` (default false), `system` |
+| `abap_activate` | write | Activate an object and show the messages. Activating a function group activates all its inactive parts (includes, function modules, main program) in one go and reports what stays inactive | `name`, `type`, `objectUrl`, `preauditRequested` (default true), `system` |
+| `abap_create_object` | write | Create `CLAS/OC`, `INTF/OI`, `PROG/P`, `PROG/I`, `FUGR/F`, `FUGR/FF`, `FUGR/I`, `TABL/DT`, `TABL/DS`, `TTYP/DA`, `DTEL/DE`, `DOMA/DD` or `DDLS/DF` in a package. A function module needs `functionGroup` (the group must exist) and takes its package; an include `L<group>F01` (`FUGR/I`) goes under the group its name gives, `functionGroup` is optional there | `objectType`, `name`, `parentName` (not for `FUGR/FF`), `functionGroup` (required for `FUGR/FF`, optional for `FUGR/I`), `description`, `language` (default `EN`), `transport`, `system` |
 | `abap_set_text_elements` | write | Write text elements — **original language only**, ADT cannot write translations | `category`, `elements` (`id`, `text`, `maxLength`), `name`, `type`, `objectUrl`, `lockHandle`, `transport`, `system` |
 | `abap_classrun` | write | Runs a class with `IF_OO_ADT_CLASSRUN` and returns what `out->write( )` produced. **The run can change data**; needs the system's own switch “Ausführen erlauben”, not `write` | `name`, `max_chars` (default 20000), `system` |
-| `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry). The source is saved first and returned as `backup`. Local packages (`$…`, except `$TMP`) can be deleted too | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
-| `abap_ddic_put` | write | Writes the XML of a domain or data element, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
+| `abap_delete` | write | Deletes an object for good: lock, `DELETE`, then TADIR (`DELFLAG = 'X'` or no entry); a package (`DEVC/K`) is checked in TDEVC instead (a local package never has a TADIR entry). The source is saved first and returned as `backup`. Local packages (`$…`, except `$TMP`) can be deleted too; a package with contents is refused by SAP and the message is passed on | `name`, `type`, `objectUrl`, `transport`, `backup` (default true), `system` |
+| `abap_ddic_put` | write | Writes the XML of a domain, a data element or a table type, then activates it. Checks the SAP limits **before** the request: fixed values at most 10 characters, field labels 10/20/40/55 | `name`, `objectType`, `xml`, `transport`, `lockHandle`, `system` |
 | `abap_messageclass_create` | write | Creates a message class (`MSAG/N`) in a local package (`$…`) or a customer package and returns its address. Runs in its own session, which is ended afterwards (else SAP keeps it “currently editing”) | `name`, `package`, `description`, `language` (default `EN`), `transport`, `system` |
-| `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
+| `abap_change_package` | write | Moves an object into another package with ADT's `changepackage` refactoring (`evaluate` → `preview` → `execute` in one stateful session). TADIR confirms afterwards that `DEVCLASS` is the target package; if that check cannot run, the answer is an error. Verified for `CLAS`, `INTF`, `TABL`, `DOMA`, `DTEL` — **not** for `FUGR`, `SHLP`, maintenance views or `TOBJ` (SE03) | `name`, `type`, `objectUrl`, `newPackage`, `transport`, `system` |
 | `abap_package_create` | write | Creates a package (`DEVC/K`) with `POST /sap/bc/adt/packages`. Customer and `$…` packages only; local packages get `LOCAL`, no transport layer and no change recording, transportable ones inherit software component and transport layer from the super package (`TDEVC`) | `name`, `superPackage`, `description`, `packageType` (`development`/`main`), `softwareComponent`, `transportLayer`, `language` (default `EN`), `transport`, `system` |
 | `abap_messages_set` | write | Adds or changes messages of a message class. Runs in a **fresh** session (SAP answers “currently editing” otherwise) and ends it afterwards; with a `lockHandle` in the session that holds the lock. A class that does not exist is an error. **No deleting** | `name`, `messages` (`number`, `text`, `selfExplanatory`), `transport`, `lockHandle`, `system` |
 
@@ -174,11 +174,11 @@ ENDCLASS.
    SAP answers “Parameter rel could not be found”.
 4. **TADIR decides.** Only `DEVCLASS` = the target package counts as moved; a
    `200` alone does not. Anything else is reported as a failure, naming the
-   package TADIR still holds. Like the delete check, the query is a full
-   `SELECT` (`SELECT devclass, dlvunit, pdevclass FROM tdevc …`,
-   `SELECT trkorr, strkorr FROM e070 …`) over the free data preview; if it cannot
-   run after a 2xx `execute`, the move stays a success with the note
-   `Prüfung über TADIR nicht möglich: …`.
+   package TADIR still holds. The check is a full `SELECT` including `devclass`
+   (`SELECT object, obj_name, delflag, devclass FROM tadir …`) over the free data
+   preview; if it cannot run after a 2xx `execute`, the move is **not** reported
+   as a success — the answer is an error saying that the target package is not
+   proven.
 
 Source and target package both have to be a local package (`$…`) or a
 customer package, and an object that already sits in the target is refused
@@ -306,9 +306,9 @@ object, so the lock goes to the class and not to the include.
   and creates nothing; a second POST on an existing include is refused by SAP
   (“could not be successfully created”).
 - **One lock, several includes.** With `lockHandle` from `abap_lock`, main source
-  and test classes can be written one after the other under the same lock —
-  session, cookies and lock survive the tool calls, and one `abap_activate` at the
-  end activates the class.
+  and test classes can be written one after the other under the same lock — the
+  session with its cookies and the lock stay open while the agent holds the
+  handle, and one `abap_activate` at the end activates the class.
 - **`corrNr` is the request, not its task.** A task number makes SAP answer
   “already locked in request”, so the tool walks up `E070-STRKORR` to the request
   and names it in the answer. If no `transport` is passed, the request from the
@@ -342,7 +342,23 @@ include that sits in an ordinary program stays an ordinary include, whatever its
 name looks like.
 
 The namespace rule follows the group: `LZDEMO_FGF01` is checked as `ZDEMO_FG`.
-`abap_activate` is unchanged — it activates the object at its own address.
+
+**Activating a function group activates all its inactive parts in one go.** SAP
+lists them under `GET /sap/bc/adt/activation/inactiveobjects` (media type
+`application/vnd.sap.adt.inactivectsobjects.v1+xml`) with address, type, name,
+parent URI and user. Every part that belongs to the group (its `uri` or
+`parentUri` is the group URL) and was changed by this user goes 1:1 into **one**
+activation request, together with the group itself; parts of other users are
+only named, never activated. Afterwards the list is read again: if anything of
+ours stays inactive, the tool answers with an error naming the parts (and SAP's
+messages, e.g. a syntax error with line number) instead of claiming success. If
+the release does not offer that service (`404`/`406`), the tool falls back to
+`DWINACTIV` and `TFDIR` via the free data preview. Activating a single include by
+its own name still works and activates just that include.
+
+`SAPL<fg>` (and `/NS/SAPL<fg>`) is resolved directly to the function group; a
+search hit whose URI already ends in `/source/main` is cut back to the object
+address before it is read as XML (that address only answers `text/plain`).
 
 ## Source length and line endings
 
@@ -436,7 +452,7 @@ Two rules come from the order SAP expects:
   is open, every other session gets “User … is currently editing …”; that is what
   broke `abap_messageclass_create` → `abap_messages_set` in the acceptance run.
   `abap_messageclass_create`, `abap_create_object` and `abap_package_create`
-  therefore run in a session of their own (`<system>#<role>` next to the write
+  therefore run in a session of their own (with a key of its own next to the write
   session) and **end it on the server** before answering: one request on
   `/sap/bc/adt/compatibility/graph` with `X-sap-adt-sessiontype: stateless` and the
   cookies of that session, which is how `AdtHTTP.dropSession` of the reference
@@ -597,7 +613,7 @@ prints the whole list without passwords.
 
 ## Locks
 
-Locks live in **one stateful session per system** inside the process
+Locks live in a **stateful session per system** inside the process
 (`X-sap-adt-sessiontype: stateful` plus `SAP_SESSIONID_*`): a lock handle is only
 valid in the session that obtained it.
 
@@ -608,8 +624,23 @@ valid in the session that obtained it.
 - If the session times out, the session and its lock table are dropped and the
   answer says “Sitzung abgelaufen, Locks verloren – erneut abap_lock”. A write is
   **never** retried silently.
-- When the process ends (stdin closed or SIGTERM) all known locks are released,
-  at most 5 s; errors only to the log.
+- **No session stays open without a reason.** SAP attaches locks without a lock
+  handle to the stateful session (`TRDIR` after deleting a function group,
+  `E_ABAP_GENPH` after activating), and they only disappear with the session.
+  Every modifying tool call therefore runs in the write session and then ends it
+  on the server (`X-sap-adt-sessiontype: stateless`), even after an error and
+  even when the session was reported as expired — so no locks are left behind for
+  SM12. The session stays open only while the agent holds at least one handle
+  from `abap_lock`; the last `abap_unlock` ends it. A session that has to be
+  discarded as expired is closed first.
+- **One modifying call per system at a time.** A mutex per system makes them run
+  one after the other instead of sharing the session.
+- **“currently editing” / “Editing canceled”.** SAP's message is passed on with a
+  hint to SM12. If our own session was the holder, it is ended and the call is
+  retried once.
+- When the process ends (stdin closed or SIGTERM) all remaining sessions and
+  locks are released, at most 5 s; errors only to the log. A hard kill under
+  Windows releases nothing — the session ends at SAP's timeout or in SM12.
 
 ## Connection test
 

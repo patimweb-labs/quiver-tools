@@ -20,11 +20,16 @@
 //!    timed out“), wird sie samt Lock-Tabelle verworfen und der Aufruf endet mit
 //!    [`AdtFehler::SitzungAbgelaufen`]. Ein Schreibvorgang wird nie
 //!    stillschweigend nachgeschoben.
-//! 2. **Locks werden freigegeben.** Beim Ende des Prozesses gibt
-//!    [`Sitzung::alle_entsperren`] alle bekannten Locks frei, höchstens 5 s;
-//!    Fehler gehen nur ins Log.
+//! 2. **Keine Sitzung bleibt ohne Grund offen.** SAP hängt eigene Sperren an die
+//!    stateful Sitzung (`TRDIR` nach dem Löschen einer Funktionsgruppe,
+//!    `E_ABAP_GENPH` nach dem Aktivieren), die kein Lock-Handle haben und nur
+//!    mit der Sitzung verschwinden. [`Sitzungen::aufraeumen`] beendet sie
+//!    darum nach **jedem** verändernden Aufruf; nur eine Sperre aus `abap_lock`
+//!    hält sie offen. Beim Ende des Prozesses schließt [`Sitzung::schliessen`]
+//!    den Rest, höchstens 5 s; Fehler gehen nur ins Log.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -56,6 +61,9 @@ struct Vermerk {
     /// lokalen Objekten. Damit schreibt ein zweiter Aufruf mit `lockHandle`
     /// ohne `transport` in denselben Auftrag.
     auftrag: String,
+    /// Hält der Agent diese Sperre (`abap_lock`)? Nur dann muss die Sitzung
+    /// über den Aufruf hinaus leben.
+    vom_agenten: bool,
 }
 
 /// Eine stateful Sitzung mit ihren Locks.
@@ -141,8 +149,29 @@ impl Sitzung {
                 name: objekt_name.to_string(),
                 url: objekt_url.to_string(),
                 auftrag: auftrag.trim().to_string(),
+                vom_agenten: false,
             },
         );
+    }
+
+    /// Diese Sperre gehört dem Agenten (`abap_lock`): sie und ihre Sitzung
+    /// bleiben, bis er sie mit `abap_unlock` zurückgibt.
+    pub fn dem_agenten_ueberlassen(&self, objekt_url: &str) {
+        if let Some(vermerk) = griff(&self.locks).get_mut(objekt_url) {
+            vermerk.vom_agenten = true;
+        }
+    }
+
+    /// Hält der Agent in dieser Sitzung noch eine Sperre?
+    pub fn haelt_der_agent(&self) -> bool {
+        griff(&self.locks)
+            .values()
+            .any(|vermerk| vermerk.vom_agenten)
+    }
+
+    /// Kann es diese Sitzung in SAP geben? Ohne Anmeldung war nie eine da.
+    fn angemeldet(&self) -> bool {
+        self.client.hat_token()
     }
 
     /// Der Auftrag, den SAP beim Sperren dieses Objekts gemeldet hat.
@@ -226,6 +255,17 @@ impl Sitzung {
         freigegeben
     }
 
+    /// Alle Locks freigeben und die Sitzung in SAP beenden (Prozessende).
+    pub async fn schliessen(&self) {
+        self.alle_entsperren().await;
+        if !self.angemeldet() {
+            return;
+        }
+        if let Err(fehler) = self.beenden().await {
+            tracing::warn!(system = %self.system.name, "Sitzung nicht beendet: {fehler}");
+        }
+    }
+
     /// Die Sitzung **serverseitig** beenden (Abnahme F3).
     ///
     /// Ein Anlegen (Objekt, Paket, Nachrichtenklasse) setzt in SAP eine
@@ -274,9 +314,14 @@ impl Sitzung {
             }
             // In einer Sitzung kann ein `401` auch „Sitzung abgelaufen“ heißen;
             // was übrig bleibt, ist eine abgelehnte Anmeldung.
-            AdtFehler::Http { status: 401, .. } => AdtFehler::Anmeldung {
-                system: self.system.name.clone(),
-            },
+            AdtFehler::Http { status: 401, .. } => {
+                // Mit diesen Daten nicht noch einmal anfragen, auch nicht zum
+                // Aufräumen: SAP zählt jeden Fehlversuch.
+                self.client.token_vergessen();
+                AdtFehler::Anmeldung {
+                    system: self.system.name.clone(),
+                }
+            }
             _ => fehler,
         }
     }
@@ -300,7 +345,22 @@ impl Sitzungen {
             if !vorhanden.ist_abgelaufen() {
                 return Ok(vorhanden.clone());
             }
-            alle.remove(&system.name);
+            if let Some(alt) = alle.remove(&system.name) {
+                // Auch eine als abgelaufen verworfenene Sitzung kann in SAP
+                // noch leben und Sperren halten – vor dem Verwerfen schließen.
+                if alt.angemeldet() {
+                    if let Ok(laufzeit) = tokio::runtime::Handle::try_current() {
+                        laufzeit.spawn(async move {
+                            if let Err(fehler) = alt.beenden().await {
+                                tracing::warn!(
+                                    system = %alt.system().name,
+                                    "abgelaufene Sitzung nicht beendet: {fehler}"
+                                );
+                            }
+                        });
+                    }
+                }
+            }
         }
         let sitzung = Arc::new(Sitzung::neu(system)?);
         alle.insert(system.name.clone(), sitzung.clone());
@@ -311,13 +371,59 @@ impl Sitzungen {
     pub fn vorhandene(&self, system_name: &str) -> Option<Arc<Sitzung>> {
         griff(&self.sitzungen).get(system_name).cloned()
     }
-    /// Alle Sitzungen, die noch Locks halten.
-    pub fn mit_locks(&self) -> Vec<Arc<Sitzung>> {
+
+    /// Alle Sitzungen, die in SAP noch etwas halten können: ein Lock oder die
+    /// Sitzung selbst mit den Sperren, die SAP ihr angehängt hat.
+    pub fn offene(&self) -> Vec<Arc<Sitzung>> {
         griff(&self.sitzungen)
             .values()
-            .filter(|sitzung| !sitzung.offene_locks().is_empty())
+            .filter(|sitzung| !sitzung.offene_locks().is_empty() || sitzung.angemeldet())
             .cloned()
             .collect()
+    }
+
+    /// Nach einem verändernden Aufruf: jede Sitzung dieses Systems in SAP
+    /// beenden, in der der Agent keine Sperre hält.
+    ///
+    /// Damit fallen auch die Sperren, die SAP selbst an die Sitzung hängt, und
+    /// eine Sperre, deren Freigabe gescheitert ist. Eine als abgelaufen
+    /// gemeldete Sitzung wird ebenso beendet – lebt sie in SAP doch noch, bliebe
+    /// sie sonst mit ihren Sperren verwaist.
+    ///
+    /// Ein Fehler dabei ist kein Fehler des Werkzeugs. Er geht ins Log; die
+    /// Sitzung bleibt in der Tabelle, und der nächste Aufruf versucht es wieder.
+    ///
+    /// Gibt zurück, ob eine Sitzung beendet oder verworfen wurde.
+    pub async fn aufraeumen(&self, system_name: &str) -> bool {
+        let fertig: Vec<(String, Arc<Sitzung>)> = griff(&self.sitzungen)
+            .iter()
+            .filter(|(_, sitzung)| sitzung.system().name == system_name)
+            .filter(|(_, sitzung)| !sitzung.haelt_der_agent())
+            .map(|(schluessel, sitzung)| (schluessel.clone(), sitzung.clone()))
+            .collect();
+        let mut etwas_geschlossen = false;
+        for (schluessel, sitzung) in fertig {
+            if sitzung.angemeldet() {
+                let abgelaufen = sitzung.ist_abgelaufen();
+                if let Err(fehler) = sitzung.beenden().await {
+                    tracing::warn!(
+                        system = %system_name,
+                        "Schreibsitzung nicht beendet: {fehler}"
+                    );
+                    if !abgelaufen && !sitzung.ist_abgelaufen() {
+                        continue;
+                    }
+                }
+            }
+            self.entlassen(&schluessel);
+            etwas_geschlossen = true;
+        }
+        etwas_geschlossen
+    }
+
+    /// Diese Sitzung aus der Tabelle nehmen (über ihren Zeiger).
+    pub fn entlassen_sitzung(&self, sitzung: &Arc<Sitzung>) {
+        griff(&self.sitzungen).retain(|_, vorhanden| !Arc::ptr_eq(vorhanden, sitzung));
     }
 
     /// Eine Sitzung aus der Tabelle nehmen (nach [`Sitzung::beenden`]).
@@ -325,30 +431,23 @@ impl Sitzungen {
         griff(&self.sitzungen).remove(schluessel);
     }
 
-    /// Eine **frische** Sitzung unter einem eigenen Schlüssel (Paket A3).
+    /// Eine **frische** Sitzung unter einem Schlüssel, der nur ihr gehört.
     ///
     /// `abap_messages_set` braucht sie: in derselben Sitzung, in der eine
     /// Nachrichtenklasse angelegt wurde, antwortet SAP mit „currently editing“.
-    /// Die Sitzung liegt darum unter einem eigenen Schlüssel neben der
-    /// Schreibsitzung des Systems. Eine frühere Sitzung unter diesem Schlüssel
-    /// wird entsorgt; ihre Locks werden vorher freigegeben, damit keine Sperre
-    /// stehen bleibt.
-    pub async fn frische(
-        &self,
-        schluessel: &str,
-        system: &System,
-    ) -> Result<Arc<Sitzung>, AdtFehler> {
-        let alt = griff(&self.sitzungen).remove(schluessel);
-        if let Some(alt) = alt {
-            alt.alle_entsperren().await;
-        }
+    /// Jeder Aufruf bekommt einen eigenen Schlüssel – eine frühere Sitzung
+    /// unter demselben Namen gibt es nicht mehr, und die Schreibsitzung des
+    /// Systems bleibt unberührt.
+    pub async fn frische(&self, praefix: &str, system: &System) -> Result<Arc<Sitzung>, AdtFehler> {
+        static NUMMER: AtomicU64 = AtomicU64::new(1);
+        let schluessel = format!("{praefix}#{}", NUMMER.fetch_add(1, Ordering::Relaxed));
         let sitzung = Arc::new(Sitzung::neu(system)?);
-        griff(&self.sitzungen).insert(schluessel.to_string(), sitzung.clone());
+        griff(&self.sitzungen).insert(schluessel, sitzung.clone());
         Ok(sitzung)
     }
 }
 
-/// Alle Locks dieser Sitzungen freigeben, **höchstens** [`FREIGABE_FRIST`].
+/// Diese Sitzungen samt ihren Locks schließen, **höchstens** [`FREIGABE_FRIST`].
 ///
 /// Läuft in einem eigenen Thread mit eigener Laufzeit: der Aufruf kommt aus
 /// `Drop` (stdin zu, normales Ende) oder aus dem SIGTERM-Wächter, und in beiden
@@ -366,7 +465,7 @@ pub fn freigeben_mit_frist(sitzungen: Vec<Arc<Sitzung>>) {
             laufzeit.block_on(async {
                 let _ = tokio::time::timeout(FREIGABE_FRIST, async {
                     for sitzung in &sitzungen {
-                        sitzung.alle_entsperren().await;
+                        sitzung.schliessen().await;
                     }
                 })
                 .await;
@@ -450,7 +549,7 @@ mod tests {
         *griff(&erste.abgelaufen) = true;
         griff(&erste.locks).clear();
         assert!(erste.ist_abgelaufen());
-        assert!(sitzungen.mit_locks().is_empty());
+        assert!(sitzungen.offene().is_empty());
         let zweite = sitzungen.hole(&system()).unwrap();
         assert!(!Arc::ptr_eq(&erste, &zweite));
         assert!(!zweite.ist_abgelaufen());
@@ -458,16 +557,33 @@ mod tests {
     }
 
     #[test]
-    fn nur_sitzungen_mit_locks_werden_beim_ende_freigegeben() {
+    fn nur_offene_sitzungen_werden_beim_ende_geschlossen() {
         let sitzungen = Sitzungen::default();
         let sitzung = sitzungen.hole(&system()).unwrap();
-        assert!(sitzungen.mit_locks().is_empty());
+        assert!(sitzungen.offene().is_empty());
         sitzung.merken("/sap/bc/adt/oo/classes/zcl_demo", "ZCL_DEMO", "LH4711");
-        assert_eq!(sitzungen.mit_locks().len(), 1);
+        assert_eq!(sitzungen.offene().len(), 1);
     }
 
     #[tokio::test]
-    async fn eine_frische_sitzung_ersetzt_die_alte_unter_ihrem_schluessel() {
+    async fn nur_eine_sperre_des_agenten_haelt_die_sitzung() {
+        let sitzungen = Sitzungen::default();
+        let url = "/sap/bc/adt/oo/classes/zcl_demo";
+        let sitzung = sitzungen.hole(&system()).unwrap();
+        sitzung.merken(url, "ZCL_DEMO", "LH1");
+        sitzung.dem_agenten_ueberlassen(url);
+        sitzungen.aufraeumen("dev-100").await;
+        assert!(sitzungen.vorhandene("dev-100").is_some());
+        // Ein anderes System geht das nichts an.
+        sitzungen.aufraeumen("qas-200").await;
+        assert!(sitzungen.vorhandene("dev-100").is_some());
+        sitzung.vergessen(url);
+        sitzungen.aufraeumen("dev-100").await;
+        assert!(sitzungen.vorhandene("dev-100").is_none());
+    }
+
+    #[tokio::test]
+    async fn jede_frische_sitzung_bekommt_einen_eigenen_schluessel() {
         let sitzungen = Sitzungen::default();
         // Die Schreibsitzung des Systems bleibt unberuehrt.
         let schreiben = sitzungen.hole(&system()).unwrap();
@@ -481,7 +597,7 @@ mod tests {
             .frische("dev-100#meldungen", &system())
             .await
             .unwrap();
-        // Eine neue Sitzung – ohne deren Lock-Tabelle.
+        // Zwei eigene Sitzungen, jede ohne die Lock-Tabelle der anderen.
         assert!(!Arc::ptr_eq(&erste, &zweite));
         assert_eq!(zweite.handle_fuer(Some("ZMSG"), None), None);
         // Die Schreibsitzung und ihr Lock sind unveraendert.

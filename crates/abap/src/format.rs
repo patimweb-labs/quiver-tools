@@ -865,11 +865,16 @@ pub fn geloescht(was: &Geloescht<'_>) -> String {
         format!(" ({})", was.typ)
     };
     let mut text = format!("{}{typ} ist gelöscht ({}).", was.name, was.url);
+    let paket = was.typ.to_ascii_uppercase().starts_with("DEVC");
     match was.pruefung {
+        None if paket => text.push_str(" TDEVC bestätigt: kein Eintrag mehr."),
         None => text.push_str(" TADIR bestätigt: DELFLAG = 'X' oder kein Eintrag mehr."),
         // Die Prüfung ließ sich nicht ausführen; das Löschen selbst hat SAP
         // mit 2xx bestätigt. Ein Erfolg darf nie als Fehler zurückkommen.
-        Some(grund) => text.push_str(&format!("\nPrüfung über TADIR nicht möglich: {grund}")),
+        Some(grund) => {
+            let quelle = if paket { "TDEVC" } else { "TADIR" };
+            text.push_str(&format!("\nPrüfung über {quelle} nicht möglich: {grund}"));
+        }
     }
     if let Some(auftrag) = was.auftrag {
         text.push_str(&format!("\nTransport: {auftrag}."));
@@ -946,6 +951,31 @@ pub fn aktivierung(name: &str, ergebnis: &Aktivierung) -> String {
     text
 }
 
+/// `abap_activate` für eine Funktionsgruppe: was mitaktiviert wurde, was
+/// weiter inaktiv blieb und was fremde Hand inaktiv hält.
+pub fn aktivierung_mehrere(
+    name: &str,
+    ergebnis: &Aktivierung,
+    mitaktiviert: &[String],
+    weiter_inaktiv: &[String],
+    fremde_inaktiv: &[String],
+) -> String {
+    let mut text = aktivierung(name, ergebnis);
+    if !mitaktiviert.is_empty() {
+        text.push_str(&format!("\nmitaktiviert: {}", mitaktiviert.join(", ")));
+    }
+    if !weiter_inaktiv.is_empty() {
+        text.push_str(&format!("\nweiter inaktiv: {}", weiter_inaktiv.join(", ")));
+    }
+    if !fremde_inaktiv.is_empty() {
+        text.push_str(&format!(
+            "\nvon anderer Hand inaktiv (nicht aktiviert): {}",
+            fremde_inaktiv.join(", ")
+        ));
+    }
+    text
+}
+
 /// `abap_create_object`: die Adresse des neuen Objekts.
 pub fn neues_objekt(typ: &str, name: &str, paket: &str, url: &str) -> String {
     if typ == "TTYP/DA" {
@@ -976,9 +1006,12 @@ pub fn neuer_funktionsbaustein(name: &str, gruppe: &str, url: &str) -> String {
 /// `abap_create_object` für ein Include einer Funktionsgruppe.
 pub fn neues_fugr_include(name: &str, gruppe: &str, url: &str) -> String {
     format!(
-        "FUGR/I {name} in der Funktionsgruppe {gruppe} angelegt: {url}\nDen Quelltext mit \
-         abap_write unter diesem Namen schreiben und das Include danach mit abap_activate \
-         **selbst** aktivieren – über die Gruppe bleibt es inaktiv."
+        "FUGR/I {name} in der Funktionsgruppe {gruppe} angelegt: {url}\nSAP hat `INCLUDE {}.` ans \
+         Ende des Rahmenprogramms `SAPL{}` gehängt, das Rahmenprogramm ist jetzt inaktiv. Den \
+         Quelltext mit abap_write unter diesem Namen schreiben; abap_activate auf die Gruppe \
+         aktiviert Include und Rahmenprogramm in einem Aufruf.",
+        name.to_lowercase(),
+        gruppe.to_uppercase()
     )
 }
 
@@ -1055,21 +1088,14 @@ pub struct PaketGewechselt<'a> {
     pub pakete: usize,
     /// Gab es im Entwurf einen Platz für den Auftrag?
     pub transport_gesetzt: bool,
-    /// Konnte TADIR nicht geprüft werden? Dann bleibt der Wechsel ein Erfolg,
-    /// die Antwort sagt aber, dass er nicht belegt ist.
-    pub pruefung: Option<&'a str>,
 }
 
 /// `abap_change_package`: das Objekt ist umgehängt, belegt durch TADIR.
 pub fn paket_gewechselt(was: &PaketGewechselt<'_>) -> String {
     let mut text = format!(
-        "{} ist von {} nach {} gewechselt ({})",
-        was.name, was.altes_paket, was.neues_paket, was.url
+        "{} ist von {} nach {} gewechselt ({}) – TADIR bestätigt: DEVCLASS = {}.",
+        was.name, was.altes_paket, was.neues_paket, was.url, was.neues_paket
     );
-    match was.pruefung {
-        None => text.push_str(" – TADIR bestätigt das."),
-        Some(grund) => text.push_str(&format!("\nPrüfung über TADIR nicht möglich: {grund}")),
-    }
     match was.auftrag {
         Some(auftrag) if was.transport_gesetzt => {
             text.push_str(&format!("\nTransport: {auftrag}."));
@@ -1362,9 +1388,21 @@ pub fn tabelleneinstellungen(
             wert.to_string()
         }
     };
+    let speicherart = match daten.speicherart.trim().to_ascii_uppercase().as_str() {
+        "C" => "Column Store".to_string(),
+        "R" => "Row Store".to_string(),
+        "" => "nicht festgelegt".to_string(),
+        sonst => sonst.to_string(),
+    };
+    let protokollierung = match daten.protokollierung.trim().to_ascii_lowercase().as_str() {
+        "true" | "x" => "an".to_string(),
+        "false" => "aus".to_string(),
+        "" => "(keine Angabe im XML)".to_string(),
+        sonst => sonst.to_string(),
+    };
     let mut text = format!(
         "Technische Einstellungen von {} ({url}):\n  Datenart: {}\n  Größenkategorie: {}\n  \
-         Pufferung: {}",
+         Pufferung: {}\n  Speicherart: {speicherart}\n  Protokollierung: {protokollierung}",
         daten.name,
         leer(&daten.datenart),
         leer(&daten.groessenkategorie),

@@ -52,6 +52,7 @@ uses the old name (right column) – see the section above.
 | `M365_WRITE_ONENOTE` | `M365_SCHREIBEN_ONENOTE` |
 | `M365_VAULT` | `M365_TRESOR` |
 | `M365_TIMEZONE` | `M365_ZEITZONE` |
+| `POWERBI_WRITE` | `POWERBI_SCHREIBEN` |
 | `ZEP_VAULT` | `ZEP_TRESOR` |
 | `ZEP_STATE` | `ZEP_ZUSTAND` |
 

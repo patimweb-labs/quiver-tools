@@ -1,7 +1,7 @@
 <h1 align="center">quiver-tools</h1>
 
 <p align="center">
-  <strong>Seventeen MCP tools for real work — mail, calendar, CRM, wiki, tickets, servers, SAP, diagrams, 3D, reverse engineering, call transcripts.</strong><br>
+  <strong>Twenty MCP tools for real work — mail, calendar, CRM, BI, wiki, tickets, servers, SAP, diagrams, 3D, reverse engineering, call transcripts.</strong><br>
   Pure Rust, one small program each, distributed and configured by
   <a href="https://github.com/patimweb-labs/mcp-quiver">mcp-quiver</a>.
 </p>
@@ -17,6 +17,7 @@
 | --- | --- |
 | [**Microsoft 365**](docs/tools/m365.md) | mail, calendar, files, Teams, Planner, To Do, contacts, OneNote — over Microsoft Graph |
 | [**Dynamics 365**](docs/tools/dynamics.md) | accounts, contacts, opportunities, leads and history in Dynamics 365 Sales; add notes and tasks — over the Dataverse Web API |
+| [**Power BI**](docs/tools/powerbi.md) | find and query reports and semantic models with DAX; build and change models once writing is allowed — through Microsoft's official MCP servers |
 | [**E-mail**](docs/tools/email.md) | read, search, send and sort mail over IMAP and SMTP (Gmail, Proton Bridge, any server) |
 | [**Outline**](docs/tools/outline.md) | read, search, write, move and comment pages in an Outline wiki |
 | [**Confluence**](docs/tools/confluence.md) | spaces, pages, comments, attachments, labels and CQL search |

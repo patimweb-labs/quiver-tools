@@ -50,6 +50,7 @@ quiver-dynamics = { path = "../dynamics" }
 quiver-tonfeder = { path = "../tonfeder" }
 quiver-browser = { path = "../browser" }
 quiver-web = { path = "../web" }
+quiver-powerbi = { path = "../powerbi" }
 serde_json = "1"
 tokio = { version = "1", features = [
   "rt-multi-thread",

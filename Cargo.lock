@@ -3425,6 +3425,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "quiver-powerbi"
+version = "0.15.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures",
+ "http",
+ "m365-anmeldung",
+ "quiver-tools-kern",
+ "reqwest 0.13.5",
+ "rmcp",
+ "serde_json",
+ "sse-stream",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "quiver-rea"
 version = "0.15.1"
 dependencies = [
@@ -3518,6 +3537,7 @@ dependencies = [
  "quiver-jira",
  "quiver-m365",
  "quiver-outline",
+ "quiver-powerbi",
  "quiver-skills",
  "quiver-ssh",
  "quiver-tonfeder",

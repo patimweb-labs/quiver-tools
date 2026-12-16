@@ -82,6 +82,7 @@ Unter **Authentifizierung** zusätzlich `http://localhost` eintragen (der Port i
 | Kontakte, Personen | `Contacts.ReadWrite`, `People.Read` | nein |
 | OneNote | `Notes.ReadWrite.All` | nein |
 | Dynamics 365 (`quiver-dynamics`) | **Dynamics CRM** → `user_impersonation` (nicht Graph: eigene API in der Auswahl) | nein |
+| Power BI (`quiver-powerbi`) | **Power BI Service** → `Item.Read.All`, `Item.Execute.All`; zum Bauen von Modellen zusätzlich `SemanticModel.ReadWrite.All`, `Workspace.Read.All` ([powerbi.md](../tools/powerbi.md)) | je nach Mandant |
 
 Dann **Administratorzustimmung erteilen**. (Ob Benutzer den übrigen Rechten selbst zustimmen dürfen, entscheidet die Richtlinie im Tenant.)
 

@@ -107,6 +107,11 @@ fn programme() -> Vec<Programm> {
             "Tonfeder fragt initialize und tools/list an der laufenden App (Adresse, Token)",
         ),
         bau(
+            &quiver_powerbi::PowerBi,
+            true,
+            "Power BI holt die Werkzeuglisten der Microsoft-Server (ohne Browser)",
+        ),
+        bau(
             &quiver_web::Web,
             true,
             "Web probiert die eingestellte Suche (SearXNG oder Brave) einmal aus",

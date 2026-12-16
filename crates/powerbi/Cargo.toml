@@ -1,0 +1,42 @@
+[package]
+name = "quiver-powerbi"
+description = "Power BI als MCP-Tool: Berichte und Semantikmodelle lesen, Modelle bauen – über die offiziellen Microsoft-Server, angemeldet über Microsoft Entra ID."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-powerbi"
+path = "src/main.rs"
+
+[dependencies]
+quiver-tools-kern = { path = "../kern" }
+m365-anmeldung.workspace = true
+anyhow.workspace = true
+futures = { version = "0.3", default-features = false }
+http = "1"
+# Das reqwest von rmcp (0.13), nicht das des Arbeitsbereichs (0.12): der eigene
+# HTTP-Client in `transport` umhüllt genau diesen Typ. TLS kommt über das
+# rmcp-Feature `reqwest`.
+reqwest13 = { package = "reqwest", version = "0.13", default-features = false }
+rmcp = { version = "3.11", features = [
+  "client",
+  "macros",
+  "schemars",
+  "server",
+  "transport-io",
+  "transport-streamable-http-client-reqwest",
+  "reqwest",
+] }
+serde_json.workspace = true
+sse-stream = "0.2"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+axum = "0.8"
+rmcp = { version = "3.11", features = ["transport-streamable-http-server"] }
+tokio = { workspace = true, features = ["process"] }

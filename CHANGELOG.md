@@ -8,6 +8,13 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.17.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.16.1...v0.17.0) (2026-12-17)
+
+
+### Neu
+
+* **personio:** Personio über den offiziellen MCP, angemeldet im Browser ([#75](https://github.com/patimweb-labs/quiver-tools/issues/75)) ([53e0c30](https://github.com/patimweb-labs/quiver-tools/commit/53e0c302a4e8ffddfe95c4c75dcc72da066e5633))
+
 ## [0.16.1](https://github.com/patimweb-labs/quiver-tools/compare/v0.16.0...v0.16.1) (2026-12-16)
 
 

@@ -97,6 +97,14 @@ fn programme() -> Vec<Programm> {
                 .werkzeuge(),
         },
         Programm {
+            titel: "Personio",
+            felder: quiver_personio::Personio.felder(),
+            werkzeuge: quiver_personio::PersonioServer::neu(ohne_zugang(
+                &quiver_personio::Personio,
+            ))
+            .werkzeuge(),
+        },
+        Programm {
             titel: "Web",
             felder: quiver_web::Web.felder(),
             // Mit Suche, damit auch web_suchen geprüft wird.

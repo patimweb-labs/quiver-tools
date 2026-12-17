@@ -53,14 +53,16 @@ uses the old name (right column) – see the section above.
 | `M365_VAULT` | `M365_TRESOR` |
 | `M365_TIMEZONE` | `M365_ZEITZONE` |
 | `POWERBI_WRITE` | `POWERBI_SCHREIBEN` |
+| `PERSONIO_WRITE` | `PERSONIO_SCHREIBEN` |
 | `ZEP_VAULT` | `ZEP_TRESOR` |
 | `ZEP_STATE` | `ZEP_ZUSTAND` |
 
 `M365_VAULT` accepts `memory` (in-memory vault); the old value `speicher` still
-works. `ZEP_VAULT` behaves the same way.
+works. `ZEP_VAULT` and `PERSONIO_VAULT` behave the same way.
 
 Unchanged (already English): `M365_CLIENT_ID`, `M365_TENANT`, `M365_SCOPES`,
 `M365_AUTHORITY`, `M365_GRAPH_URL`, `M365_ACCESS_TOKEN`, `M365_BROWSER`,
+`PERSONIO_URL`, `PERSONIO_SCOPES`, `PERSONIO_REDIRECT_URIS`,
 `RUST_LOG`, `HOME`, `USERPROFILE`, `XDG_STATE_HOME`, `QUIVER_KEY`,
 `QUIVER_TOOL_DATA`.
 

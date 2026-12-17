@@ -96,6 +96,11 @@ fn programme() -> Vec<Programm> {
         quiver_powerbi::PowerBi,
         quiver_powerbi::PowerBiServer::neu
     );
+    mit_zugang!(
+        "Personio",
+        quiver_personio::Personio,
+        quiver_personio::PersonioServer::neu
+    );
     {
         let werkzeug = quiver_drawio::Drawio;
         let zugang = ohne_zugang(&werkzeug);

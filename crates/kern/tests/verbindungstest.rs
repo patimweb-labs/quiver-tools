@@ -112,6 +112,11 @@ fn programme() -> Vec<Programm> {
             "Power BI holt die Werkzeuglisten der Microsoft-Server (ohne Browser)",
         ),
         bau(
+            &quiver_personio::Personio,
+            true,
+            "Personio holt die Werkzeugliste des Personio-MCP (ohne Browser)",
+        ),
+        bau(
             &quiver_web::Web,
             true,
             "Web probiert die eingestellte Suche (SearXNG oder Brave) einmal aus",

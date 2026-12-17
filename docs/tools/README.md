@@ -9,6 +9,7 @@ allows writing, and what is special about that tool.
 | Microsoft 365 | `quiver-m365` | [m365.md](m365.md) — mail, calendar, files, SharePoint, Teams, Planner, To Do, contacts, OneNote over Graph |
 | Dynamics 365 | `quiver-dynamics` | [dynamics.md](dynamics.md) — accounts, contacts, opportunities, leads, history over the Dataverse Web API |
 | Power BI | `quiver-powerbi` | [powerbi.md](powerbi.md) — query reports and semantic models, build models; through Microsoft's MCP servers |
+| Personio | `quiver-personio` | [personio.md](personio.md) — employees, absences, departments, pay, recruiting; through Personio's MCP server, signed in in the browser |
 | E-mail | `quiver-email` | [email.md](email.md) — IMAP and SMTP, Gmail, Proton Bridge, any server |
 | Outline | `quiver-outline` | [outline.md](outline.md) — pages, search, comments, export |
 | Confluence | `quiver-confluence` | [confluence.md](confluence.md) — spaces, pages, comments, attachments, labels, CQL |

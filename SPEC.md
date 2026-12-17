@@ -21,6 +21,7 @@ Jedes Tool ist ein eigenes Programm (MCP über stdio); alle teilen sich einen Ke
 | Tonfeder (Gespräche) | `quiver-tonfeder` | Vermittler zum lokalen MCP-Server der Tonfeder-App (`127.0.0.1:29813`), nur lesend | – |
 | Web (lesen und suchen) | `quiver-web` | Referenz-Server `fetch` (modelcontextprotocol/servers), Suche über SearXNG oder Brave (ADR 0022) | 41 |
 | Power BI | `quiver-powerbi` | Vermittler zu Microsofts MCP-Servern Fabric IQ (lesen) und Power BI Authoring (Modelle bauen, nur mit Schreibschalter), Anmeldung aus `crates/m365-anmeldung` (ADR 0023) | 42 |
+| Personio | `quiver-personio` | Vermittler zum offiziellen Personio-MCP (HR: Mitarbeitende, Abwesenheiten, Gehälter, Bewerbungen; Schreiben nur mit Schreibschalter), Anmeldung im Browser mit PKCE (ADR 0024) | 43 |
 
 ## 2. Zugangsdaten gehen nie durch den Agenten
 
@@ -143,7 +144,7 @@ Geheimnis drucken.
 
 ## 2f. Ausnahme: Anmeldung im Browser (Microsoft Entra ID)
 
-`quiver-m365`, `quiver-dynamics`, `quiver-powerbi` und `quiver-zep` haben **keine** Zugangsdaten-Felder für das
+`quiver-m365`, `quiver-dynamics`, `quiver-powerbi`, `quiver-personio` und `quiver-zep` haben **keine** Zugangsdaten-Felder für das
 Konto: die Anmeldung läuft im Browser (Entra ID: Authorization Code + PKCE, Rückleitung auf
 `http://127.0.0.1:<port>`, öffentlicher Client ohne Secret). Der Bibliothekseintrag trägt dafür
 den Block `anmeldung` mit drei Unterbefehlen; im Kern kommt er aus `Werkzeug::anmeldung()`:
@@ -230,6 +231,7 @@ crates/tonfeder   quiver-tonfeder  (Vermittler zum MCP der Tonfeder-App)
 crates/browser    quiver-browser   (Aufgabe 40: MCP-Server, Native Host, Erweiterung unter erweiterung/)
 crates/web        quiver-web       (Aufgabe 41: Seiten lesen, Links, Suche – nur öffentliche Adressen)
 crates/powerbi    quiver-powerbi   (Aufgabe 42: Vermittler zu Fabric IQ und Power BI Authoring)
+crates/personio   quiver-personio  (Aufgabe 43: Vermittler zum offiziellen Personio-MCP, Anmeldung im Browser)
 assets/           tokens.css und Schriften aus mcp-quiver (für die Oberfläche von quiver, nicht dieses Repos)
 ```
 

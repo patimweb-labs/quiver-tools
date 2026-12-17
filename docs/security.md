@@ -11,7 +11,7 @@ Every tool that changes something has a switch in the quiver window. It is
 
 | Tool | Switch | Notes |
 | --- | --- | --- |
-| `outline`, `email`, `zep`, `powerbi` | `schreiben` | one access, one switch |
+| `outline`, `email`, `zep`, `powerbi`, `personio` | `schreiben` | one access, one switch |
 | `ssh`, `abap`, `devops`, `jira`, `confluence`, `zephyr` | `schreiben` | per entry of the list (connection, system, organisation, site, access) |
 | `microsoft-365` | `M365_WRITE` plus one per area | mail, calendar, files, Teams, Planner/To Do, contacts, OneNote |
 | `drawio`, `excalidraw` | `schreiben` | **on** by default: these two only write inside the working folder the user chose |
@@ -40,6 +40,13 @@ The Power BI broker works the same way for Microsoft's reading server. With the
 switch off, the server that builds models is not contacted at all. There a 401 is
 answered with a fresh token and one repeat, for writes too: a 401 means the request
 was refused, not carried out ([ADR 0023](adr/0023-powerbi.md)).
+
+The Personio broker goes by the central rule: anything the Personio MCP does not
+mark as `read_only_hint = true` needs the switch, and with the switch off no
+request leaves the machine. The tool names are not written into our code because
+Personio may change them; Personio itself gates its one changing tool behind a
+second, server-side *Write access* switch
+([ADR 0024](adr/0024-personio.md)).
 
 `<tool>_profile` prints only an explicit allowlist of harmless fields (addresses,
 host, port, project, folder, switches). A typo in a field type can no longer print

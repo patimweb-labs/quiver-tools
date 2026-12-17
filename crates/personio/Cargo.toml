@@ -1,0 +1,53 @@
+[package]
+name = "quiver-personio"
+description = "Personio (HR) als MCP-Tool: der offizielle Personio-MCP, Werkzeuge durchgereicht, angemeldet im Browser."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "quiver-personio"
+path = "src/main.rs"
+
+[dependencies]
+quiver-tools-kern = { path = "../kern" }
+# Nur der verschlüsselte Tresor (DateiTresor, SpeicherTresor, Tresor) und die
+# Anmelde-Fassade (Token, AnmeldeFehler, Browser) – dieselbe wie bei Dynamics
+# und Power BI.
+m365-anmeldung.workspace = true
+anyhow.workspace = true
+base64 = "0.22"
+futures = { version = "0.3", default-features = false }
+http = "1"
+open = "5"
+rand = "0.9"
+reqwest.workspace = true
+# Das reqwest von rmcp (0.13), nicht das des Arbeitsbereichs (0.12): der eigene
+# HTTP-Client in `transport` umhüllt genau diesen Typ. TLS kommt über das
+# rmcp-Feature `reqwest`.
+reqwest13 = { package = "reqwest", version = "0.13", default-features = false }
+rmcp = { version = "3.11", features = [
+  "client",
+  "macros",
+  "schemars",
+  "server",
+  "transport-io",
+  "transport-streamable-http-client-reqwest",
+  "reqwest",
+] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sse-stream = "0.2"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url = "2"
+
+[dev-dependencies]
+axum = "0.8"
+rmcp = { version = "3.11", features = ["transport-streamable-http-server"] }
+tempfile = "3"
+tokio = { workspace = true, features = ["process"] }

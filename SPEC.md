@@ -261,3 +261,10 @@ Dazu zwei Tests, die mehr als einen Fall abdecken:
 (`Zugang::mit_umgebung`, kein Prozesszustand), der Kindprozess-Test setzt sie als echte Variablen und
 prüft beide Fälle: gesetzte Umgebung und fehlende (Hinweistext). `eintrag` wird gegen eine Kopie von
 `quiver_domain::Eintrag` deserialisiert.
+
+## Herkunft der Release-Dateien
+
+GitHub Actions attestiert die Archive und JSON-Listen vor dem Upload. So können
+Betreiber Herkunft und Inhalt je Datei prüfen. Der Preis ist ein zusätzlicher
+Artefakttransfer zwischen der Ausführung der Tools und dem Veröffentlichungsjob.
+Nur der getrennte Veröffentlichungsjob erhält die Berechtigung zum Attestieren.

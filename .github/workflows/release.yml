@@ -356,9 +356,9 @@ jobs:
           retention-days: 7
           path: dist/*.tar.gz
 
-  # Der einzige Job mit Schreibrechten am Release: Prüfsummen und Release.
-  veroeffentlichen:
-    name: Prüfsummen und Release
+  # Die Programme für ENTRIES.json laufen nur im Lesejob.
+  vorbereiten:
+    name: Archive und Listen vorbereiten
     needs: [version, uebernehmen, pakete]
     # Nur mit Tag **und** mit allen gebauten Archiven. Bei einem Pull Request,
     # bei „Run workflow“ und bei einem Push nach main ohne neues Release setzt
@@ -375,7 +375,7 @@ jobs:
        (needs.pakete.result == 'skipped' && needs.uebernehmen.outputs.wiederverwenden == 'ja'))
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       # Für `verteilung/eintraege.sh` (Bibliothekseinträge) — das Skript liegt
       # im Baum, nicht in den Artefakten.
@@ -470,12 +470,10 @@ jobs:
           verteilung/eintraege.sh "$programme" "$VERSION" release/ENTRIES.json
           rm -rf "$programme"
 
-      - name: Prüfsummen
+      - name: Archivgrößen
         working-directory: release
         run: |
           set -euo pipefail
-          sha256sum -- * > SHA256SUMS
-          cat SHA256SUMS
           # Die Größe je Archiv für den Release-Text. Bewusst **außerhalb** von
           # `release/`: sonst läge die Tabelle als weiteres Anhängsel ohne
           # Prüfsumme daneben. Und bewusst nur `*.tar.gz`: `SHA256SUMS` liegt
@@ -551,6 +549,7 @@ jobs:
 
           ```bash
           sha256sum -c SHA256SUMS
+          gh attestation verify ENTRIES.json --repo patimweb-labs/quiver-tools
           ```
           TEXT
           # `sed … > neu` statt `sed -i`: die BSD-Variante unter macOS nimmt
@@ -559,6 +558,44 @@ jobs:
           sed "s|@VERSION@|$VERSION|g" release-notizen.md > release-notizen.neu
           mv release-notizen.neu release-notizen.md
           cat release-notizen.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-vorbereitung
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+          path: |
+            release/
+            release-notizen.md
+
+  veroeffentlichen:
+    name: Prüfsummen und Release
+    needs: [version, vorbereiten]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.version.outputs.veroeffentlichen == 'ja' && needs.vorbereiten.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-vorbereitung
+      - name: Prüfsummen der endgültigen Dateien
+        working-directory: release
+        run: |
+          set -euo pipefail
+          test -s ENTRIES.json
+          test -s PROGRAMME.json
+          test ! -e SHA256SUMS
+          sha256sum -- * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-checksums: release/SHA256SUMS
 
       # Ergänzt ein vorhandenes Release (release-please hat den Text
       # geschrieben) und legt sonst eines an. Der eigene Block steht unter einer

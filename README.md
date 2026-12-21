@@ -106,3 +106,10 @@ instead of waiting for someone to re-enter it by hand
 ## License
 
 [MIT](LICENSE)
+
+### Verify release provenance
+
+For releases built with attestations, run
+`gh attestation verify PROGRAMME.json --repo patimweb-labs/quiver-tools`.
+Replace the file name with a downloaded archive or `ENTRIES.json` to check
+that file. See [release verification](docs/release.md#signierte-herkunftsnachweise).

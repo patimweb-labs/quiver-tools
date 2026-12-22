@@ -52,6 +52,7 @@ quiver-browser = { path = "../browser" }
 quiver-web = { path = "../web" }
 quiver-powerbi = { path = "../powerbi" }
 quiver-personio = { path = "../personio" }
+quiver-sap = { path = "../sap" }
 serde_json = "1"
 tokio = { version = "1", features = [
   "rt-multi-thread",

@@ -268,3 +268,17 @@ GitHub Actions attestiert die Archive und JSON-Listen vor dem Upload. So können
 Betreiber Herkunft und Inhalt je Datei prüfen. Der Preis ist ein zusätzlicher
 Artefakttransfer zwischen der Ausführung der Tools und dem Veröffentlichungsjob.
 Nur der getrennte Veröffentlichungsjob erhält die Berechtigung zum Attestieren.
+
+## SAP Cloud Foundry
+
+Die getrennten Programme `quiver-btp` und `quiver-cpi` verwenden dieselbe Bibliothek
+`quiver-sap`. Der bestehende Anmeldevertrag öffnet nur bei `anmelden` eine lokale
+Browserseite. Das persönliche Cloud-Foundry-SSO autorisiert einmalig den Abruf
+eines bestimmten Service Keys. Ohne feste GUID listet die Anmeldung passende
+Schlüssel der Region nach CF-Organisation, Space und Instanz auf. Erst die
+Auswahl löst den Abruf der Schlüsseldaten aus. Pro Werkzeug und Region gibt
+es eine interaktiv gewählte Sitzung. Die API arbeitet mit dessen technischen Rechten.
+Nur das befristete API-Token samt Ziel und Ablauf kommt verschlüsselt in den
+Tresor. Dadurch ist nach Ablauf ein neuer Einmalcode nötig. Die Werkzeuge
+haben feste API-Pfade und Ausgabefelder. Schreiben ist je Programm separat
+gesperrt, bei CPI zusätzlich je iFlow und Parameter. Siehe [SAP](docs/tools/sap.md).

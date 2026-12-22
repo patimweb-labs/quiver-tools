@@ -220,6 +220,18 @@ const PROGRAMME: &[Programm] = &[
         umgebung: Some(&[]),
     },
     Programm {
+        id: "btp",
+        name: "btp",
+        felder: &["region", "binding", "schreiben"],
+        umgebung: Some(&[]),
+    },
+    Programm {
+        id: "cpi",
+        name: "cpi",
+        felder: &["region", "binding", "schreiben", "parameters"],
+        umgebung: Some(&[]),
+    },
+    Programm {
         id: "web",
         name: "web",
         felder: &[
@@ -289,6 +301,8 @@ fn eintraege() -> Vec<(&'static str, Value)> {
         bau("tonfeder", &quiver_tonfeder::Tonfeder),
         bau("powerbi", &quiver_powerbi::PowerBi),
         bau("personio", &quiver_personio::Personio),
+        bau("btp", &quiver_sap::Sap::Btp),
+        bau("cpi", &quiver_sap::Sap::Cpi),
         bau("web", &quiver_web::Web),
         // Der Eintrag von zep entsteht in seinem eigenen Modul (Anmeldevertrag
         // `anmeldung` für den Knopf im quiver-Fenster, Aufgabe 21).
@@ -423,6 +437,8 @@ fn der_anmeldevertrag_steht_nur_bei_den_richtigen_werkzeugen() {
             "browser",
             "powerbi",
             "personio",
+            "btp",
+            "cpi",
             "zep"
         ]
     );

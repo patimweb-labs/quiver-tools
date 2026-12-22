@@ -11,7 +11,8 @@ Every tool that changes something has a switch in the quiver window. It is
 
 | Tool | Switch | Notes |
 | --- | --- | --- |
-| `outline`, `email`, `zep`, `powerbi`, `personio` | `schreiben` | one access, one switch |
+| `outline`, `email`, `zep`, `powerbi`, `personio`, `btp` | `schreiben` | one access, one switch |
+| `cpi` | `schreiben` plus `parameters` | only the listed iFlow parameters may be written |
 | `ssh`, `abap`, `devops`, `jira`, `confluence`, `zephyr` | `schreiben` | per entry of the list (connection, system, organisation, site, access) |
 | `microsoft-365` | `M365_WRITE` plus one per area | mail, calendar, files, Teams, Planner/To Do, contacts, OneNote |
 | `drawio`, `excalidraw` | `schreiben` | **on** by default: these two only write inside the working folder the user chose |

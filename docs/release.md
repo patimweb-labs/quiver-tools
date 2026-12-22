@@ -313,3 +313,19 @@ Request, „Run workflow“) durch.
 
 `actionlint` prüft den Workflow; die Ergänzung für den Intel-Läufer steht in
 `.github/actionlint.yaml`.
+
+## Signierte Herkunftsnachweise
+
+Der Job `vorbereiten` erzeugt die Archive und Listen mit Leserechten.
+Der getrennte Veröffentlichungsjob führt keine Tool-Programme aus. Er bildet
+die Prüfsummen nach dem Übertragen und attestiert alle darin aufgeführten
+Dateien über GitHub Actions. Dafür benötigt er zusätzlich `id-token: write`
+und `attestations: write`. Schlägt die Attestierung fehl, entfällt der Upload.
+
+```bash
+gh attestation verify PROGRAMME.json --repo patimweb-labs/quiver-tools
+gh attestation verify ENTRIES.json --repo patimweb-labs/quiver-tools
+```
+
+Derselbe Befehl funktioniert mit einem einzelnen heruntergeladenen Archiv.
+Frühere Releases erhalten keine rückwirkende Attestierung.

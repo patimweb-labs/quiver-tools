@@ -26,6 +26,9 @@ members = [
   "crates/web",
   "crates/powerbi",
   "crates/personio",
+  "crates/sap",
+  "crates/cpi",
+  "crates/btp",
 ]
 
 [workspace.package]

@@ -45,6 +45,8 @@ dort fällt auf.
 | `quiver-dynamics` | an | fragt `WhoAmI` mit der Anmeldung; öffnet **keinen** Browser, ohne Anmeldung kommt der Hinweis auf „Anmelden“ |
 | `quiver-powerbi` | an | holt die Werkzeugliste des lesenden Servers und, mit Schreibschalter, die des Servers zum Bauen; öffnet **keinen** Browser |
 | `quiver-personio` | an | holt die Werkzeugliste des Personio-MCP (ohne Browser, Hinweis auf „Anmelden“) |
+| `quiver-btp` | an | listet die Subaccount-Destinations mit dem Token aus der Anmeldung (ohne Browser, Hinweis auf „Anmelden“) |
+| `quiver-cpi` | an | listet die Integrationspakete mit dem Token aus der Anmeldung (ohne Browser, Hinweis auf „Anmelden“) |
 | `quiver-tonfeder` | an | `initialize` und `tools/list` an der laufenden Tonfeder-App (Adresse, Token) |
 | `quiver-web` | an | sucht einmal über die eingestellte Suche (SearXNG oder Brave); ist keine eingerichtet, meldet er nur „Lesen bereit“ |
 | `quiver-blender` | an | fragt das Add-on im laufenden Blender (Host, Port) |

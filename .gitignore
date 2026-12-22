@@ -1,5 +1,6 @@
 target/
 target-pi/
+graph-out/
 .env
 .DS_Store
 dist/

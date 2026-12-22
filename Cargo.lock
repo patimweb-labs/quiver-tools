@@ -3231,6 +3231,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "quiver-btp"
+version = "0.17.0"
+dependencies = [
+ "quiver-sap",
+ "tokio",
+]
+
+[[package]]
 name = "quiver-confluence"
 version = "0.17.0"
 dependencies = [
@@ -3247,6 +3255,14 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "quiver-cpi"
+version = "0.17.0"
+dependencies = [
+ "quiver-sap",
+ "tokio",
 ]
 
 [[package]]
@@ -3493,6 +3509,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "quiver-sap"
+version = "0.17.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "m365-anmeldung",
+ "open",
+ "quiver-tools-kern",
+ "rand 0.9.5",
+ "reqwest 0.12.28",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "quiver-skills"
 version = "0.17.0"
 dependencies = [
@@ -3566,6 +3600,7 @@ dependencies = [
  "quiver-outline",
  "quiver-personio",
  "quiver-powerbi",
+ "quiver-sap",
  "quiver-skills",
  "quiver-ssh",
  "quiver-tonfeder",

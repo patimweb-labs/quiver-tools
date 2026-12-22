@@ -101,6 +101,16 @@ fn programme() -> Vec<Programm> {
         quiver_personio::Personio,
         quiver_personio::PersonioServer::neu
     );
+    mit_zugang!(
+        "btp",
+        quiver_sap::Sap::Btp,
+        (|z| quiver_sap::Server(quiver_sap::Sap::Btp, z))
+    );
+    mit_zugang!(
+        "cpi",
+        quiver_sap::Sap::Cpi,
+        (|z| quiver_sap::Server(quiver_sap::Sap::Cpi, z))
+    );
     {
         let werkzeug = quiver_drawio::Drawio;
         let zugang = ohne_zugang(&werkzeug);

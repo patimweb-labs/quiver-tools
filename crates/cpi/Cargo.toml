@@ -1,0 +1,13 @@
+[package]
+name = "quiver-cpi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "quiver-cpi"
+path = "src/main.rs"
+
+[dependencies]
+quiver-sap = { path = "../sap" }
+tokio.workspace = true

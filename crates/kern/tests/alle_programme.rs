@@ -105,6 +105,18 @@ fn programme() -> Vec<Programm> {
             .werkzeuge(),
         },
         Programm {
+            titel: quiver_sap::Sap::Btp.titel(),
+            felder: quiver_sap::Sap::Btp.felder(),
+            werkzeuge: quiver_sap::Server(quiver_sap::Sap::Btp, ohne_zugang(&quiver_sap::Sap::Btp))
+                .werkzeuge(),
+        },
+        Programm {
+            titel: quiver_sap::Sap::Cpi.titel(),
+            felder: quiver_sap::Sap::Cpi.felder(),
+            werkzeuge: quiver_sap::Server(quiver_sap::Sap::Cpi, ohne_zugang(&quiver_sap::Sap::Cpi))
+                .werkzeuge(),
+        },
+        Programm {
             titel: "Web",
             felder: quiver_web::Web.felder(),
             // Mit Suche, damit auch web_suchen geprüft wird.

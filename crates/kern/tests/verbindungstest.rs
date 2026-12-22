@@ -116,6 +116,8 @@ fn programme() -> Vec<Programm> {
             true,
             "Personio holt die Werkzeugliste des Personio-MCP (ohne Browser)",
         ),
+        bau(&quiver_sap::Sap::Btp, true, "SAP-Lesezugriff ohne Browser"),
+        bau(&quiver_sap::Sap::Cpi, true, "SAP-Lesezugriff ohne Browser"),
         bau(
             &quiver_web::Web,
             true,

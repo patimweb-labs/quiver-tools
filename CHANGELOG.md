@@ -8,6 +8,13 @@ Pflegt `release-please` aus den Conventional Commits; von Hand kommt nur der
 Eintrag zur ersten Version hierher. Der Tag ist `v<Version>` und muss zur
 Version in `[workspace.package]` passen.
 
+## [0.18.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.17.0...v0.18.0) (2026-12-22)
+
+
+### Neu
+
+* **sap:** SAP BTP und Integration Suite – quiver-btp und quiver-cpi ([#78](https://github.com/patimweb-labs/quiver-tools/issues/78)) ([32278fe](https://github.com/patimweb-labs/quiver-tools/commit/32278fe0db3700e317b4800c350f5e0a48316b02))
+
 ## [0.17.0](https://github.com/patimweb-labs/quiver-tools/compare/v0.16.1...v0.17.0) (2026-12-17)
 
 
